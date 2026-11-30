@@ -23,18 +23,26 @@ const isOwnDataRoute = (to) => OWN_DATA_ROUTES.has(String(to).split("?")[0]);
 
 /** Older sessions stored objects; accept both shapes. */
 const keysOf = (list) =>
-  (Array.isArray(list) ? list : []).map((m) => (typeof m === "string" ? m : (m?.key ?? m?.module_key))).filter(Boolean);
+  (Array.isArray(list) ? list : [])
+    .map((m) => (typeof m === "string" ? m : (m?.key ?? m?.module_key)))
+    .filter(Boolean);
 
 export const isAdminRole = (role) =>
   ["SUPER_ADMIN", "SUPERADMIN", "COMPANY_ADMIN", "ADMIN"].includes(String(role ?? "").trim().toUpperCase());
 
-const isSuperRole = (role) => ["SUPER_ADMIN", "SUPERADMIN"].includes(String(role ?? "").toUpperCase());
-const hasAssignedView = (moduleKey, modules) =>
-  (Array.isArray(modules) ? modules : []).some((module) => module.key === moduleKey &&
-    (module.submodules ?? []).some((submodule) => (submodule.screens ?? []).some((screen) => screen.view)));
-const moduleGrantedByRole = (moduleKey, modules, permissions) =>
-  hasAssignedView(moduleKey, modules) ||
-  (Array.isArray(permissions) && permissions.some((permission) => String(permission).startsWith(`${moduleKey}.`)));
+const isSuperRole = (role) =>
+  ["SUPER_ADMIN", "SUPERADMIN"].includes(String(role ?? "").toUpperCase());
+
+// Modules every admin portal gets even when the Super Admin has not enabled them for the company (absent from
+// `permitted_modules`). Recruitment screens still run on the browser store, so no backend module guard applies yet.
+// TODO: once the backend enables these by default for every company, drop this list.
+const DEFAULT_ADMIN_MODULES = ["recruitment"];
+
+/** `permitted_modules` keys plus the default admin modules for Company / Super Admin sessions. */
+const effectiveModules = (permitted, role) => {
+  const keys = keysOf(permitted);
+  return isAdminRole(role) ? [...new Set([...keys, ...DEFAULT_ADMIN_MODULES])] : keys;
+};
 
 /**
  * Super Admin with no company picked is in organisation mode: the server answers 400 "Select a company" for every
@@ -69,6 +77,14 @@ export function useOrgMode() {
 export function canDo(permission, s = useSessionStore.getState()) {
   if (!s.isAuthenticated) return true; // mock / signed-out preview
   if (isAdminRole(s.role)) return true; // admins hold everything in their scope; the backend still enforces
+  // HR prepares monthly payroll runs; approval and processing remain separate permissions.
+  if (permission === "payroll.run") {
+    const roles = [s.role, ...(Array.isArray(s.roles) ? s.roles : [])].map((role) =>
+      String(typeof role === "string" ? role : (role?.name ?? "")).trim(),
+    );
+    if (roles.some((name) => /\bhr\b|human resource|\bchro\b|payroll admin/i.test(name)))
+      return true;
+  }
   const list = Array.isArray(s.permissions) ? s.permissions : [];
   if (list.includes("*") || list.includes(permission)) return true;
 
@@ -451,7 +467,7 @@ registerNavExtension((_user, pathname) => {
   // Pages covered by the permission screen are shown ONLY through screen grants (above), never by module or portal alone.
   if (!isAdminRole(s.role) && isCatalogRoute(pathname)) return false;
   const key = moduleOfRoute(pathname);
-  const permitted = keysOf(s.permittedModules);
+  const permitted = effectiveModules(s.permittedModules, s.role);
   // The organisation page of a screen ticked for one of the user's roles (also pages that belong to no module,
   // such as Timesheets or the Holiday Calendar). A page of a module the company switched off stays closed.
   if (
@@ -460,7 +476,7 @@ registerNavExtension((_user, pathname) => {
   )
     return true;
   if (!key || !permitted.includes(key)) return false;
-  return adminPortal || grantedModules(s).has(key);
+  return adminPortal || isAdminRole(s.role) || grantedModules(s).has(key);
 });
 
 /** Hook form of `routeGrantedByScreens`. */
@@ -478,6 +494,7 @@ export function useRouteModuleOk(pathname) {
   const role = useSessionStore((s) => s.role);
   const apiSession = useSessionStore((s) => s.isAuthenticated);
   const loaded = useSessionStore((s) => s.accessLoaded);
+  const role = useSessionStore((s) => s.role);
   const orgMode = useOrgMode();
   if (orgMode) return isOrgModePath(pathname);
   if (isOwnDataRoute(pathname)) return true;
@@ -485,8 +502,7 @@ export function useRouteModuleOk(pathname) {
   if (isAdminRole(role)) return true;
   if (routeGrantedByScreens(pathname, { assignedModules })) return true;
   const key = moduleOfRoute(pathname);
-  if (key && !isAdminRole(role) && moduleGrantedByRole(key, assignedModules, permissions)) return true;
-  return !key || keysOf(permitted).includes(key);
+  return !apiSession || !loaded || !key || effectiveModules(permitted, role).includes(key);
 }
 
 /** Returns `(to) => boolean`: true when the route's module is enabled (or the route has no module). */
@@ -512,9 +528,7 @@ export function useModuleAccess() {
   }, [apiSession]);
   const role = useSessionStore((s) => s.role);
   const permissions = useSessionStore((s) => s.permissions);
-  const assignedModules = useSessionStore((s) => s.assignedModules);
-  const accessLoaded = useSessionStore((s) => s.accessLoaded);
-  const keys = new Set(keysOf(permitted));
+  const keys = new Set(effectiveModules(permitted, role));
   const orgMode = useOrgMode();
   return (to) => {
     if (!apiSession) return true; // mock / signed-out preview: no API session to gate by

@@ -77,6 +77,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CompanyAdminDialog } from "@/features/employees/components/CompanyAdminDialog";
+import { DeleteEmployeeDialog } from "@/features/employees/components/DeleteEmployeeDialog";
 import {
   canManageCompanyAdmins,
   companyIdFor,
@@ -170,31 +171,19 @@ function Employees() {
   const me = useCurrentUser();
   const session = useSessionStore();
   const roleUpper = String(session.role || me?.role || "").toUpperCase();
-  const canOnEmployeeScreen = useCanScreen();
-  const employeeScreenCode = (screenKey) => `employee.employee-management.${screenKey}`;
-  const canViewEmployeeScreen = (screenKey) =>
-    canOnEmployeeScreen(employeeScreenCode(screenKey), "View");
-  const employeeTabs = [
-    { value: "all", screen: "all-employees" },
-    { value: "promotions", screen: "employee-promotions" },
-    { value: "transfers", screen: "employee-transfers" },
-    { value: "resignations", screen: "employee-resignations" },
-    { value: "terminations", screen: "employee-terminations" },
-    { value: "warnings", screen: "employee-warnings" },
-    { value: "complaints", screen: "employee-complaints" },
-    { value: "referrals", screen: "employee-referrals" },
-    { value: "insurance", screen: "employee-insurance" },
-    { value: "retirement", screen: "employee-retirement" },
-  ];
-  const visibleEmployeeTabs = employeeTabs.filter((tab) => canViewEmployeeScreen(tab.screen));
-  // Employee actions are granted per screen by the role's permission matrix.
-  const canCreateOnAllEmployees =
-    canOnEmployeeScreen(employeeScreenCode("all-employees"), "Create");
-  const canEditOnAllEmployees =
-    canOnEmployeeScreen(employeeScreenCode("all-employees"), "Edit");
-  const canExportAllEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Export");
-  const canBulkUploadEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Bulk Upload");
-  const canDownloadEmployeeForm = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Download");
+  const isEmployeeRole = roleUpper === "EMPLOYEE";
+  // `permissions` from the backend: add / edit need "employee.edit" (module level), admins hold it by scope.
+  const canDo = useCan();
+  const canManagePeople =
+    (can(me.role, "employee.manage") || canCreateEmployee(session.role)) &&
+    !isEmployeeRole &&
+    canDo("employee.edit");
+  // Delete is for admin accounts only — never an employee, whatever their roles grant. The server enforces the
+  // same rule and also refuses your own record and other admin accounts.
+  const canDeletePeople = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPERADMIN", "COMPANY_ADMIN", "COMPANYADMIN", "BRANCH_ADMIN", "BRANCHADMIN"].includes(
+    String(session.role || "").toUpperCase(),
+  );
+  const [deletingEmployee, setDeletingEmployee] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
   // Always show the live record — the dialog kept the row captured at click time, so a promotion / transfer made from
@@ -709,6 +698,17 @@ function Employees() {
                                 <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
                               </Button>
                             )}
+                            {canDeletePeople && !isOwnRow(e, session.userId) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs font-medium text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
+                                onClick={() => setDeletingEmployee(e)}
+                                aria-label={`Delete ${e.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                              </Button>
+                            )}
                             {canSetCompanyAdmin ? (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
@@ -852,6 +852,22 @@ function Employees() {
         onDone={() => fetchBackendEmployees()}
       />
 
+      <DeleteEmployeeDialog
+        employee={deletingEmployee}
+        onClose={() => setDeletingEmployee(null)}
+        onDone={(gone) => {
+          setChecked((p) => {
+            const n = new Set(p);
+            n.delete(gone.id);
+            return n;
+          });
+          if (picked?.id === gone.id) setPicked(null);
+          // Deleting the last row of a page would leave an empty page behind.
+          if (rows.length === 1 && page > 1) setPage(page - 1);
+          else fetchBackendEmployees();
+        }}
+      />
+
       {/* Details Dialog */}
       <Dialog open={!!selected} onOpenChange={(o) => !o && setSelected(null)}>
         <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto p-6">
@@ -969,7 +985,7 @@ const LEGAL_KEYS = new Set([
   "pan_number", "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "driving_license_number", "passport_number",
   "nominee_name", "pension_scheme", "family_details", "service_book_number",
   "aadhaar_card", "pan_card", "driving_license", "passport", "resume", "offer_letter", "appointment_letter",
-  "educational_certificate", "address_proof", "passport_photo", "e_signature", "employer_signature",
+  "educational_certificate", "address_proof", "photo", "e_signature", "employer_signature",
 ]);
 const EDUCATION_KEYS = new Set(["qualification", "institution", "year_of_passing", "education_score"]);
 
@@ -1368,6 +1384,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [apiOrgName, setApiOrgName] = useState("");
   const [firstNameVal, setFirstNameVal] = useState(init.firstName ?? "");
   const [lastNameVal, setLastNameVal] = useState(init.lastName ?? "");
+  // Account holder name follows First + Last name until the admin types their own (e.g. a different bank spelling).
+  // A saved name counts as typed, so editing an employee never overwrites it; clearing the box resumes auto-fill.
+  const [bankHolderVal, setBankHolderVal] = useState(init.bankHolder ?? "");
+  const [bankHolderTyped, setBankHolderTyped] = useState(!!init.bankHolder);
+  const bankHolderShown = bankHolderTyped ? bankHolderVal : `${firstNameVal} ${lastNameVal}`.trim();
   const [emailAttempt, setEmailAttempt] = useState(0);
   useEffect(() => {
     if (isEdit) return undefined;
@@ -1442,10 +1463,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   }, [isEdit, employee?.id]);
 
   // Signed view URLs expire (~15 min), so a fresh one is fetched each time a preview opens.
-  const previewExistingDoc = async (type, label) => {
+  const previewExistingDoc = async (type, label, directUrl) => {
     try {
       const res = await getEmployeeDocuments(employee.id);
       const d = (res?.documents ?? []).find((x) => x.document_type === type);
+      // The photo is not in the documents list; the employee record carries a signed image link instead.
+      if (!d && directUrl) {
+        setDocPreview({ title: label, src: resolveApiUrl(directUrl), isPdf: false });
+        return;
+      }
       const src = resolveApiUrl(d?.view_url);
       if (!src) {
         toast.error("This document is not available to preview.");
@@ -1666,7 +1692,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       dob: v.dob,
       doj: v.doj,
       ctc: localCtc,
-      workEmail: v.workEmail,
+      // Edit never sends the work email (it is locked on PATCH), so it is not checked either: the duplicate check
+      // found the employee's own address and blocked every edit with "… is already issued to another employee".
+      workEmail: isEdit ? "" : v.workEmail,
     });
     if (validationError) {
       return fail(
@@ -2660,12 +2688,20 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
                 />
+                {/* Sent as "photo": the backend saves it as the employee photo, which Form XIII prints in its
+                    photograph box (it ignored the old "passport_photo" name, so no photo was ever saved). */}
                 <FileUpload
-                  name="passport_photo"
+                  name="photo"
                   label="Passport Photo"
-                  existing={existingDocs["passport_photo"]}
-                  onPreviewExisting={() => previewExistingDoc("passport_photo", "passport_photo")}
-                  file={docFiles["passport_photo"]}
+                  hint="JPG, PNG or WEBP · max 2 MB"
+                  existing={
+                    existingDocs["photo"] ??
+                    (employee?.profile_photo_url ? { file_name: "Passport photo" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc("photo", "Passport Photo", employee?.profile_photo_url)
+                  }
+                  file={docFiles["photo"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
                 />
@@ -2726,7 +2762,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
               <FieldRow>
                 <Field label="Account Holder Name" required>
-                  <Input name="bankHolder" defaultValue={init.bankHolder} placeholder="As per bank records" />
+                  <Input
+                    name="bankHolder"
+                    value={bankHolderShown}
+                    onChange={(e) => {
+                      setBankHolderVal(e.target.value);
+                      setBankHolderTyped(e.target.value.trim() !== "");
+                    }}
+                    placeholder="Filled from First + Last name"
+                  />
                 </Field>
                 <Field label="Bank Name" required>
                   <Input name="bankName" defaultValue={init.bankName} placeholder="HDFC Bank" />
