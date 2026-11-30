@@ -529,6 +529,8 @@ export function useModuleAccess() {
   }, [apiSession]);
   const role = useSessionStore((s) => s.role);
   const permissions = useSessionStore((s) => s.permissions);
+  const assignedModules = useSessionStore((s) => s.assignedModules);
+  const accessLoaded = useSessionStore((s) => s.accessLoaded);
   const keys = new Set(effectiveModules(permitted, role));
   const orgMode = useOrgMode();
   return (to) => {
