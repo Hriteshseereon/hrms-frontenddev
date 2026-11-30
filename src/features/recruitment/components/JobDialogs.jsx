@@ -1,0 +1,460 @@
+// Create / edit and view dialogs of a job post (/recruitment/job-postings).
+import { useState } from "react";
+import { Download, Loader2, Pencil } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { careerLink } from "@/features/recruitment/data/careers_adapter";
+import {
+  apiErrorText,
+  formOfJob,
+  jdField,
+  jobLocation,
+  locationField,
+  removeJdField,
+  toFields,
+} from "@/features/recruitment/data/job_posting_adapter";
+import {
+  createJob,
+  downloadJd,
+  moveJob,
+  updateJob,
+} from "@/features/recruitment/integration/useJobPostings";
+import {
+  ensureJobLocation,
+  useJobFormOptions,
+} from "@/features/recruitment/integration/useJobFormOptions";
+import { cn } from "@/lib/utils";
+
+const NONE = "none";
+const JD_MAX = 10 * 1024 * 1024;
+
+export const jdProblem = (file) =>
+  !/\.(pdf|docx)$/i.test(file.name)
+    ? "The JD must be a PDF or DOCX file."
+    : file.size > JD_MAX
+      ? "The JD must be 10 MB or smaller."
+      : null;
+
+export const inr = (v) => (v === "" || v == null ? "" : `₹${Number(v).toLocaleString("en-IN")}`);
+export const range = (a, b, fmt = (x) => x) =>
+  a === "" && b === "" ? "—" : a !== "" && b !== "" ? `${fmt(a)} – ${fmt(b)}` : fmt(a || b);
+
+const localToday = () => {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+};
+
+function problemOf(form, job) {
+  const { minExp, maxExp, minSalary, maxSalary, positions, deadline } = form;
+  if (minExp !== "" && maxExp !== "" && Number(minExp) > Number(maxExp))
+    return "Minimum experience cannot exceed the maximum.";
+  if (minSalary !== "" && maxSalary !== "" && Number(minSalary) > Number(maxSalary))
+    return "Minimum salary cannot exceed the maximum.";
+  if (positions !== "" && !(Number.isInteger(Number(positions)) && Number(positions) >= 1))
+    return "Number of positions must be a whole number, at least 1.";
+  if ([minExp, maxExp, minSalary, maxSalary].some((v) => v !== "" && Number(v) < 0))
+    return "Experience and salary cannot be negative.";
+  if (deadline && deadline < localToday() && deadline !== job?.deadline)
+    return "The application deadline cannot be in the past.";
+  return null;
+}
+
+/** Creates a job, or edits `job` when given. `onSaved(row, created)` runs after the backend saved it. */
+export function JobDialog({ job, onClose, onSaved }) {
+  const options = useJobFormOptions(true);
+  const [form, setForm] = useState(() => formOfJob(job));
+  const [locationId, setLocationId] = useState(job ? job.locationId : "");
+  const [jd, setJd] = useState(null);
+  const [removeJd, setRemoveJd] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+
+  // A new job is at its branch's (or company's) address. An existing job keeps its saved location unless changed.
+  const address = jobLocation(options, form.branchId);
+  const moved = Boolean(job) && form.branchId !== job.branchId;
+  // Another branch means another address: the saved one no longer applies.
+  const saved = job?.locationId && !moved ? { id: job.locationId, name: job.location } : null;
+  const locations = [
+    ...(saved ? [saved] : []),
+    ...(address && !(saved && saved.name.toLowerCase() === address.name.toLowerCase())
+      ? [address]
+      : []),
+  ];
+  const location = locations.find((l) => l.id === locationId) ?? (saved || address);
+  // A value switched off in Master Data is still shown on the job that has it.
+  const withSaved = (list, id, name) =>
+    id && name && !list.some((x) => x.id === id) ? [{ id, name }, ...list] : list;
+  const optional = (list) => (list.length ? [{ id: NONE, name: "None" }, ...list] : []);
+  const pick = (k) => (v) => set(k, v === NONE ? "" : v);
+
+  const problem = problemOf(form, job) ?? (jd ? jdProblem(jd) : null);
+  const valid = form.title.trim() && form.jobTypeId && location && form.positions && !problem;
+
+  async function submit() {
+    if (busy || !valid) return;
+    setBusy(true);
+    setError("");
+    try {
+      const fields = toFields(form, job);
+      if (moved) await moveJob(job, form.branchId);
+      if (location.source) Object.assign(fields, locationField(await ensureJobLocation(location)));
+      if (jd) Object.assign(fields, jdField(jd));
+      else if (removeJd) Object.assign(fields, removeJdField());
+      if (job && !moved && !Object.keys(fields).length) {
+        onClose();
+        return;
+      }
+      const row = job ? await updateJob(job.id, fields) : await createJob(fields, form.branchId);
+      onSaved(row, !job);
+    } catch (err) {
+      setError(
+        err?.response || err?.isAxiosError
+          ? apiErrorText(err, "The job could not be saved.")
+          : err.message,
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{job ? "Edit job" : "Create job"}</DialogTitle>
+          <DialogDescription>
+            Fields marked <span className="text-destructive">*</span> are required.
+          </DialogDescription>
+        </DialogHeader>
+
+        <Section title="Job details" first>
+          <F label="Job ID">
+            <Input
+              value={job?.code ?? ""}
+              placeholder="Generated from the job title"
+              readOnly
+              disabled
+              className="font-mono"
+            />
+          </F>
+          <F label="Job title" required>
+            <Input
+              value={form.title}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="e.g. Senior React Developer"
+            />
+          </F>
+          <F label="Department">
+            <MasterPick
+              value={form.departmentId}
+              onChange={pick("departmentId")}
+              options={optional(withSaved(options.departments, job?.departmentId, job?.department))}
+              loading={options.loading}
+              error={options.errors.departments}
+              placeholder="Select department"
+              empty="No departments."
+            />
+          </F>
+          <F label="Job type" required>
+            <MasterPick
+              value={form.jobTypeId}
+              onChange={pick("jobTypeId")}
+              options={withSaved(options.jobTypes, job?.jobTypeId, job?.jobType)}
+              loading={options.loading}
+              error={options.errors.jobTypes}
+              placeholder="Select job type"
+              empty="No job types. Add them in Master Data › Recruitment Master."
+            />
+          </F>
+          <F label="Branch">
+            <MasterPick
+              value={form.branchId}
+              onChange={pick("branchId")}
+              options={
+                // The API can move a job to a branch, but has no way to clear it.
+                job?.branchId
+                  ? withSaved(options.branches, job.branchId, job.branch)
+                  : options.branches.length
+                    ? [{ id: NONE, name: "No branch (whole company)" }, ...options.branches]
+                    : []
+              }
+              loading={options.loading}
+              error={options.errors.branches}
+              placeholder={job ? "No branch (whole company)" : "Select branch"}
+              empty="No data"
+            />
+          </F>
+          <F label="Location" required>
+            <MasterPick
+              value={location?.id ?? ""}
+              onChange={setLocationId}
+              options={locations}
+              loading={options.loading}
+              error={form.branchId || saved ? null : options.errors.company}
+              placeholder="No address found"
+              empty={
+                form.branchId
+                  ? "This branch has no address. Add it in Edit Branch."
+                  : "The company has no address. Add it in Edit Company › Address & Contact."
+              }
+            />
+          </F>
+          <F label="Number of positions" required>
+            <Input
+              type="number"
+              min={1}
+              value={form.positions}
+              onChange={(e) => set("positions", e.target.value)}
+            />
+          </F>
+          <F label="Priority">
+            <MasterPick
+              value={form.priority}
+              onChange={pick("priority")}
+              options={optional(withSaved(options.priorities, job?.priority, job?.priority))}
+              loading={options.loading}
+              error={options.errors.priorities}
+              placeholder="Select priority"
+              empty="No data"
+            />
+          </F>
+          <F label="Application deadline">
+            <Input
+              type="date"
+              min={localToday()}
+              value={form.deadline}
+              onChange={(e) => set("deadline", e.target.value)}
+            />
+          </F>
+        </Section>
+
+        <Section title="Requirements">
+          <F label="Min experience (yrs)">
+            <Input
+              type="number"
+              value={form.minExp}
+              onChange={(e) => set("minExp", e.target.value)}
+            />
+          </F>
+          <F label="Max experience (yrs)">
+            <Input
+              type="number"
+              value={form.maxExp}
+              onChange={(e) => set("maxExp", e.target.value)}
+            />
+          </F>
+          <F label="Required skills" full>
+            <Input
+              value={form.skills}
+              onChange={(e) => set("skills", e.target.value)}
+              placeholder="Comma separated — e.g. React, Node.js, SQL (used for ATS scoring)"
+            />
+          </F>
+        </Section>
+
+        <Section title="Compensation">
+          <F label="Min salary (₹ / year)">
+            <Input
+              type="number"
+              value={form.minSalary}
+              onChange={(e) => set("minSalary", e.target.value)}
+            />
+          </F>
+          <F label="Max salary (₹ / year)">
+            <Input
+              type="number"
+              value={form.maxSalary}
+              onChange={(e) => set("maxSalary", e.target.value)}
+            />
+          </F>
+          <F label="Pay grade" full>
+            <MasterPick
+              value={form.gradeId}
+              onChange={pick("gradeId")}
+              options={optional(withSaved(options.grades, job?.gradeId, job?.grade))}
+              loading={options.loading}
+              error={options.errors.grades}
+              placeholder="Select pay grade"
+              empty="No pay grades."
+            />
+          </F>
+        </Section>
+
+        <Section title="Description">
+          <F label="Job summary (shown on the careers page)" full>
+            <Textarea
+              rows={3}
+              value={form.description}
+              onChange={(e) => set("description", e.target.value)}
+            />
+          </F>
+          <F label="Job description (JD) file: PDF or DOCX, up to 10 MB" full>
+            <Input
+              type="file"
+              accept=".pdf,.docx"
+              className="text-xs"
+              onChange={(e) => setJd(e.target.files?.[0] ?? null)}
+            />
+            {job?.jdFile && !jd && (
+              <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+                <span className={removeJd ? "line-through" : ""}>Current file: {job.jdFile}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs"
+                  onClick={() => setRemoveJd((v) => !v)}
+                >
+                  {removeJd ? "Keep file" : "Remove file"}
+                </Button>
+              </p>
+            )}
+          </F>
+        </Section>
+
+        {(problem || error) && (
+          <div role="alert" className="text-destructive text-sm">
+            {problem || error}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            disabled={!valid || busy || options.loading}
+            className="bg-gradient-emerald text-white"
+            onClick={submit}
+          >
+            {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+            {job ? "Save changes" : "Create job"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ViewJobDialog({ job, onClose, onEdit }) {
+  const details = [
+    ["Status", job.status],
+    ["Company", job.companyName],
+    ["Department", job.department],
+    ["Job type", job.jobType],
+    ["Branch", job.branch],
+    ["Location", job.location],
+    ["Positions", job.positions],
+    ["Priority", job.priority],
+    ["Application deadline", job.deadline],
+    ["Experience (yrs)", range(job.minExp, job.maxExp)],
+    ["Salary (per year)", range(job.minSalary, job.maxSalary, inr)],
+    ["Pay grade", job.grade],
+    ["Applicants", String(job.applicantCount)],
+    ["Created", job.createdOn],
+    ["Required skills", job.skills, true],
+    ["Job summary", job.description, true],
+    ["Apply link", careerLink(job.id), true],
+  ];
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{job.title}</DialogTitle>
+          <DialogDescription className="font-mono">{job.code}</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+          {details.map(([k, v, full]) => (
+            <div key={k} className={full ? "sm:col-span-2" : ""}>
+              <dt className="text-muted-foreground text-xs">{k}</dt>
+              <dd className="break-words whitespace-pre-line">{v || "—"}</dd>
+            </div>
+          ))}
+        </dl>
+        <DialogFooter>
+          {job.jdFile && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                downloadJd(job).catch((e) =>
+                  toast.error(apiErrorText(e, "Could not download the JD.")),
+                )
+              }
+            >
+              <Download className="h-4 w-4" /> {job.jdFile}
+            </Button>
+          )}
+          <Button variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          <Button className="bg-gradient-emerald text-white" onClick={onEdit}>
+            <Pencil className="h-4 w-4" /> Edit
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Section({ title, first, children }) {
+  return (
+    <div className={cn("space-y-3", !first && "border-t pt-4")}>
+      <div className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+        {title}
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
+    </div>
+  );
+}
+
+/** Dropdown of backend records: the value is the record id. */
+function MasterPick({ value, onChange, options, loading, error, placeholder, empty }) {
+  return (
+    <>
+      <Select value={value} onValueChange={onChange} disabled={loading}>
+        <SelectTrigger>
+          <SelectValue placeholder={loading ? "Loading…" : placeholder} />
+        </SelectTrigger>
+        <SelectContent>
+          {options.length === 0 && (
+            <div className="text-muted-foreground px-3 py-2 text-sm">{empty}</div>
+          )}
+          {options.map((o) => (
+            <SelectItem key={o.id} value={o.id}>
+              {o.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {error && <p className="text-destructive text-[11px]">{error}</p>}
+    </>
+  );
+}
+
+function F({ label, required, full, children }) {
+  return (
+    <div className={`space-y-1.5 ${full ? "sm:col-span-2" : ""}`}>
+      <Label className="text-muted-foreground text-xs font-medium">
+        {label} {required && <span className="text-destructive">*</span>}
+      </Label>
+      {children}
+    </div>
+  );
+}

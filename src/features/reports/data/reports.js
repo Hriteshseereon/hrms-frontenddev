@@ -19,12 +19,15 @@ import {
 import { useDirectory } from "@/features/employees/data/employee-directory";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
 import {
-  JOB_POSTINGS,
-  INTERVIEWS,
-  ASSESSMENTS,
-  OFFERS,
-  SEED_CANDIDATES,
-} from "@/features/recruitment/data/recruitment-data";
+  useOrgScopeFilter,
+  useScopedApplicants,
+  useScopedJobPosts,
+} from "@/features/recruitment/data/recruitment-engine";
+import {
+  useAssessmentParams,
+  useOffers,
+  useScorecards,
+} from "@/features/recruitment/data/onboarding-data";
 import { timesheetStore } from "@/features/timesheets/data/timesheet-data";
 import { reimbursementStore, insuranceStore } from "@/features/finance/data/claims-data";
 import { teamReviewStore, managerStore } from "@/features/organization/data/manager-data";
@@ -100,6 +103,13 @@ export function useReports(fy = "FY 2026-27") {
 }
 
 function useBaseReports(fy = "FY 2026-27") {
+  const jobPosts = useScopedJobPosts();
+  const applicants = useScopedApplicants();
+  const interviews = applicants.flatMap((a) => a.interviews.map((i) => ({ ...i, candidate: a.name })));
+  const assessmentParams = useAssessmentParams();
+  const scorecards = useScorecards().filter((s) => applicants.some((a) => a.id === s.candidateId));
+  const inOrg = useOrgScopeFilter();
+  const offers = useOffers().filter((o) => inOrg(o.orgId));
   // Working scope (company / branch, or the group in the collective view). Every people-linked record is kept only
   // when its company — or its employee's company and branch — is in scope; the base reports used to show every
   // company's leave, payroll, appraisals and cases to any company admin, HOD or manager.
@@ -703,8 +713,8 @@ function useBaseReports(fy = "FY 2026-27") {
         "Deadline",
       ],
       dateColumn: 9,
-      rows: JOB_POSTINGS.map((j) => [
-        j.id,
+      rows: jobPosts.map((j) => [
+        j.code || j.id,
         j.title,
         j.jobType,
         j.location,
@@ -716,10 +726,10 @@ function useBaseReports(fy = "FY 2026-27") {
         j.deadline,
       ]),
       summary: [
-        { label: "Postings", value: String(JOB_POSTINGS.length) },
+        { label: "Postings", value: String(jobPosts.length) },
         {
           label: "Open positions",
-          value: String(JOB_POSTINGS.reduce((s, j) => s + (Number(j.positions) || 0), 0)),
+          value: String(jobPosts.reduce((s, j) => s + (Number(j.positions) || 0), 0)),
         },
       ],
     },
@@ -740,22 +750,22 @@ function useBaseReports(fy = "FY 2026-27") {
         "Expected CTC",
         "Stage",
       ],
-      rows: SEED_CANDIDATES.map((c) => [
-        c.id,
-        c.name,
-        c.position,
-        c.jobType,
-        c.source,
-        c.experience,
-        c.currentCtc,
-        c.expectedCtc,
-        c.stage,
+      rows: applicants.map((a) => [
+        a.id,
+        a.name,
+        a.jobTitle,
+        jobPosts.find((j) => j.id === a.jobId)?.jobType ?? "—",
+        a.source,
+        `${a.experienceYears} yrs`,
+        inr(a.currentCtc),
+        inr(a.expectedCtc),
+        a.stage,
       ]),
       summary: [
-        { label: "Candidates", value: String(SEED_CANDIDATES.length) },
+        { label: "Candidates", value: String(applicants.length) },
         {
           label: "In interview",
-          value: String(SEED_CANDIDATES.filter((c) => c.stage === "Interviewing").length),
+          value: String(applicants.filter((a) => a.stage === "Interviewing").length),
         },
       ],
     },
@@ -776,18 +786,18 @@ function useBaseReports(fy = "FY 2026-27") {
         "Feedback",
       ],
       dateColumn: 4,
-      rows: INTERVIEWS.map((i) => [
+      rows: interviews.map((i) => [
         i.id,
         i.candidate,
         i.round,
         i.type,
-        i.scheduledAt,
-        i.duration,
-        i.location,
-        i.interviewers,
-        i.feedback,
+        i.date,
+        `${i.durationMin} min`,
+        i.venue || i.link || i.mode,
+        i.panel,
+        i.feedback || "—",
       ]),
-      summary: [{ label: "Interviews", value: String(INTERVIEWS.length) }],
+      summary: [{ label: "Interviews", value: String(interviews.length) }],
     },
     {
       key: "assessments",
@@ -800,25 +810,28 @@ function useBaseReports(fy = "FY 2026-27") {
         "Round",
         "Criteria",
         "Score",
-        "Rating",
         "Recommendation",
         "Remarks",
       ],
-      rows: ASSESSMENTS.map((a) => [
-        a.id,
-        a.candidate,
-        a.round,
-        a.criteria,
-        a.score,
-        a.rating,
-        a.recommendation,
-        a.remarks,
+      rows: scorecards.map((s) => [
+        s.id,
+        s.candidate,
+        s.round,
+        s.scores
+          .map((x) => assessmentParams.find((p) => p.id === x.paramId)?.name)
+          .filter(Boolean)
+          .join(", "),
+        `${s.weightedPct}%`,
+        s.recommendation,
+        s.remarks,
       ]),
       summary: [
-        { label: "Assessments", value: String(ASSESSMENTS.length) },
+        { label: "Assessments", value: String(scorecards.length) },
         {
           label: "Recommended",
-          value: String(ASSESSMENTS.filter((a) => a.recommendation === "Proceed").length),
+          value: String(
+            scorecards.filter((s) => ["Proceed", "Strong hire"].includes(s.recommendation)).length,
+          ),
         },
       ],
     },
@@ -829,15 +842,15 @@ function useBaseReports(fy = "FY 2026-27") {
       roles: RECRUITMENT_ROLES,
       description: "Offer letters issued and their acceptance status",
       columns: ["Ref", "Candidate", "Position", "Department", "Salary", "Status"],
-      rows: OFFERS.map((o) => [
+      rows: offers.map((o) => [
         o.id,
         o.candidate,
         o.position,
-        o.department,
-        o.salary,
+        o.department || "—",
+        inr(o.ctc),
         o.status || "—",
       ]),
-      summary: [{ label: "Offers", value: String(OFFERS.length) }],
+      summary: [{ label: "Offers", value: String(offers.length) }],
     },
     {
       key: "training",

@@ -33,7 +33,7 @@ const isSuperRole = (role) =>
   ["SUPER_ADMIN", "SUPERADMIN"].includes(String(role ?? "").toUpperCase());
 
 // Modules every admin portal gets even when the Super Admin has not enabled them for the company (absent from
-// `permitted_modules`). Recruitment screens still run on the browser store, so no backend module guard applies yet.
+// `permitted_modules`). The backend still refuses the recruitment masters (job types, locations) when the module is off.
 // TODO: once the backend enables these by default for every company, drop this list.
 const DEFAULT_ADMIN_MODULES = ["recruitment"];
 

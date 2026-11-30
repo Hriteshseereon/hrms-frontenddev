@@ -3,6 +3,12 @@
 // (feature catalog) and tests/route-matrix.mjs (verification).
 export const PAGES = [
   {
+    path: "/careers/:jobId",
+    shell: "bare",
+    title: "Apply for a job",
+    load: () => import("@/features/recruitment/views/CareersApplyView"),
+  },
+  {
     path: "/candidate/:token",
     shell: "bare",
     title: "Your offer — Seereon",
@@ -473,6 +479,12 @@ export const PAGES = [
     shell: "org",
     title: "Job Postings",
     load: () => import("@/features/recruitment/views/RecruitmentPostingsView"),
+  },
+  {
+    path: "/org/recruitment/postings/:jobId/form",
+    shell: "org",
+    title: "Application Form",
+    load: () => import("@/features/recruitment/views/RecruitmentJobFormView"),
   },
   {
     path: "/org/reports",

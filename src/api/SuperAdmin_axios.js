@@ -69,6 +69,8 @@ if (import.meta.env.DEV) {
 
 /** Makes the open screen show the "module not available" / "no access" notice (see OrgShell, EmployeeShell). */
 function flagAccessError(reason, request, detailText) {
+  // A caller that shows the refusal itself (a dropdown inside a form) keeps its screen.
+  if (request?.skipAccessNotice) return;
   const info = `${String(request?.method ?? "get").toUpperCase()} ${request?.url ?? ""} — ${detailText}`;
   import("@/features/auth/data/session-store").then((m) =>
     m.useSessionStore.setState({ accessError: { reason, path: window.location.pathname, info } }),

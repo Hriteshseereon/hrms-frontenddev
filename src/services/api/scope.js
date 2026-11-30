@@ -80,7 +80,12 @@ export function applyScopeRules(config) {
 
   const master = isMasterDataUrl(url);
   // Company / organisation scope never travels as a query parameter; branch filters are kept except on masters.
-  config.params = without(config.params, master ? [...COMPANY_KEYS, ...BRANCH_KEYS] : COMPANY_KEYS);
+  // A job posting's branch is chosen on its form and sent in the query.
+  const keepBranch = /^\/?recruitment\/job-postings(?:[/?]|$)/.test(url);
+  config.params = without(
+    config.params,
+    master && !keepBranch ? [...COMPANY_KEYS, ...BRANCH_KEYS] : COMPANY_KEYS,
+  );
   if (master && /^(post|put|patch)$/i.test(config.method ?? ""))
     config.data = without(config.data, [...COMPANY_KEYS, ...BRANCH_KEYS]);
   return config;

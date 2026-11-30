@@ -5,6 +5,8 @@ import { AttachmentChips } from "@/components/common/AttachmentViewer";
 import { attachmentOf, attachmentStore, isImageName, isPdfName } from "@/lib/attachments";
 import { captureFiles } from "@/lib/attachments";
 import Link from "@/lib/router";
+import { careerLink } from "@/features/recruitment/data/careers_adapter";
+import { useJobPostings } from "@/features/recruitment/integration/useJobPostings";
 import {
   Search,
   Sparkles,
@@ -17,6 +19,7 @@ import {
   Info,
   ArrowLeft,
   Briefcase,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -58,6 +61,9 @@ import {
 import { ScheduleInterviewDialog } from "@/features/recruitment/components/InterviewDialogs";
 import { exportLetterPdf } from "@/lib/export-utils";
 
+/** Applied through the apply link (its first history entry is written by the candidate, not by an HR user). */
+const selfApplied = (a) => Boolean(a.selfApplied) || a.history?.[0]?.by === "Candidate";
+
 const act = (r) => toast[r.ok ? "success" : "error"](r.message);
 
 /**
@@ -66,6 +72,7 @@ const act = (r) => toast[r.ok ? "success" : "error"](r.message);
  */
 export function CandidatesWorkspace({ lockedJobId } = {}) {
   const me = useCurrentUser();
+  const { loading, error } = useJobPostings();
   // Scoped to the entity in view (applicants of every entity were listed and could be shortlisted by any entity).
   const jobs = useScopedJobPosts();
   const all = useScopedApplicants();
@@ -106,7 +113,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
       <Card className="shadow-card">
         <CardContent className="text-muted-foreground space-y-3 p-10 text-center text-sm">
           <div>
-            Job post <b className="font-mono">{lockedJobId}</b> was not found for this company.
+            {loading ? "Loading job…" : error || "This job post was not found for this company."}
           </div>
           <Button asChild size="sm" variant="outline">
             <Link href="/org/recruitment/postings">
@@ -147,7 +154,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                   <SelectItem value="all">All job posts</SelectItem>
                   {jobs.map((j) => (
                     <SelectItem key={j.id} value={j.id}>
-                      {j.title} · {j.id}
+                      {j.title} · {j.code || j.id}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -267,7 +274,9 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                   {!lockedJobId && (
                     <td className="p-3 text-xs">
                       {a.jobTitle}
-                      <div className="text-muted-foreground">{a.jobId}</div>
+                      <div className="text-muted-foreground">
+                        {jobs.find((j) => j.id === a.jobId)?.code || a.jobId}
+                      </div>
                     </td>
                   )}
                   <td className="p-3 text-xs whitespace-nowrap">{a.appliedOn}</td>
@@ -328,14 +337,18 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                       >
                         <FileText className="h-3.5 w-3.5" /> CV
                       </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 text-xs"
-                        onClick={() => setEdit(a)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
+                      {/* What a candidate submitted through the apply link is theirs; HR edits only its own entries. */}
+                      {!selfApplied(a) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 text-xs"
+                          aria-label={`Edit ${a.name}`}
+                          onClick={() => setEdit(a)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                       {a.stage === "Applied" && (
                         <Button
                           size="sm"
@@ -426,7 +439,7 @@ function JobHeader({ job, total, onAdd }) {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold">{job.title}</h2>
               <Badge variant="outline" className="font-mono text-[11px]">
-                {job.id}
+                {job.code || job.id}
               </Badge>
               <Badge
                 variant="outline"
@@ -445,6 +458,19 @@ function JobHeader({ job, total, onAdd }) {
             <div className="text-2xl font-bold">{total}</div>
             <div className="text-muted-foreground text-xs">applicants</div>
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={st !== "Open"}
+            onClick={() =>
+              navigator.clipboard.writeText(careerLink(job.id)).then(
+                () => toast.success("Apply link copied"),
+                () => toast.error("Could not copy the link"),
+              )
+            }
+          >
+            <Link2 className="h-4 w-4" /> Copy apply link
+          </Button>
           <Button
             size="sm"
             variant="outline"
@@ -506,6 +532,16 @@ function CvDialog({ a, onClose }) {
               </DialogDescription>
             </DialogHeader>
             <UploadedCv name={a.cvFile} />
+            {a.answers?.length > 0 && (
+              <dl className="border-border space-y-3 rounded-xl border p-5 text-sm">
+                {a.answers.map((x) => (
+                  <div key={x.id}>
+                    <dt className="text-muted-foreground text-xs">{x.question}</dt>
+                    <dd className="whitespace-pre-line">{x.answer.join(", ")}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <div className="border-border bg-muted/20 space-y-3 rounded-xl border p-5 font-serif text-sm">
               <div>
                 <div className="text-xl font-bold">{a.name}</div>
