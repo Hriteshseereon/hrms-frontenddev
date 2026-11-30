@@ -1,3 +1,4 @@
+/* eslint-disable no-undef */
 // Sidebar module gating: a menu item is shown only when its module key is in `permitted_modules` (list of key strings
 // from login / GET /me). Routes that belong to no module (dashboard, profile, settings, …) are always shown.
 import { createContext, createElement, useContext, useEffect } from "react";
@@ -494,7 +495,7 @@ export function useRouteModuleOk(pathname) {
   const role = useSessionStore((s) => s.role);
   const apiSession = useSessionStore((s) => s.isAuthenticated);
   const loaded = useSessionStore((s) => s.accessLoaded);
-  const role = useSessionStore((s) => s.role);
+  // const role = useSessionStore((s) => s.role);
   const orgMode = useOrgMode();
   if (orgMode) return isOrgModePath(pathname);
   if (isOwnDataRoute(pathname)) return true;
