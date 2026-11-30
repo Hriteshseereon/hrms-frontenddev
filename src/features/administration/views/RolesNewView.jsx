@@ -36,6 +36,12 @@ const SCREEN_ACTIONS = Object.fromEntries(
   RBAC_MODULES.flatMap((m) => m.submodules.flatMap((s) => s.screens.map((sc) => [screenId(m.key, s.key, sc.key), actionsForScreen(sc)]))),
 );
 
+// Several cards share one permission module key ("payroll": Payroll + Claims, "workplace": Projects + Tasks) because the
+// key is part of the saved screen_code. The wizard therefore tracks cards by this id, never by `module.key` alone.
+const moduleUid = (module) => `${module.key}::${module.name}`;
+const moduleScreenIds = (module) =>
+  module.submodules.flatMap((submodule) => submodule.screens.map((screen) => screenId(module.key, submodule.key, screen.key)));
+
 function CreateRole() {
   const { edit } = useSearch(validateSearch);
   const me = useCurrentUser();
@@ -113,16 +119,17 @@ function RoleWizard({ existing }) {
     const saved = existing?.permissions ?? {};
     return RBAC_MODULES.filter((module) => module.submodules.some((submodule) =>
       submodule.screens.some((screen) => PERMISSION_ACTIONS.some((action) => saved[screenId(module.key, submodule.key, screen.key)]?.[action])),
-    )).map((module) => module.key);
+    )).map((module) => moduleUid(module));
   });
   const [selectedModuleKey, setSelectedModuleKey] = useState(() => {
     const saved = existing?.permissions ?? {};
-    return RBAC_MODULES.find((module) => module.submodules.some((submodule) =>
+    const first = RBAC_MODULES.find((module) => module.submodules.some((submodule) =>
       submodule.screens.some((screen) => PERMISSION_ACTIONS.some((action) => saved[screenId(module.key, submodule.key, screen.key)]?.[action])),
-    ))?.key ?? RBAC_MODULES[0]?.key;
+    )) ?? RBAC_MODULES[0];
+    return first ? moduleUid(first) : undefined;
   });
   const [selectedSubmoduleKey, setSelectedSubmoduleKey] = useState(() => {
-    const module = RBAC_MODULES.find((item) => item.key === selectedModuleKey) ?? RBAC_MODULES[0];
+    const module = RBAC_MODULES.find((item) => moduleUid(item) === selectedModuleKey) ?? RBAC_MODULES[0];
     return module?.submodules[0]?.key;
   });
   const [submitting, setSubmitting] = useState(false);
@@ -194,11 +201,12 @@ function RoleWizard({ existing }) {
     () => Object.keys(perms).filter((id) => PERMISSION_ACTIONS.some((action) => perms[id]?.[action])),
     [perms],
   );
-  const activeModule = RBAC_MODULES.find((module) => module.key === selectedModuleKey) ?? RBAC_MODULES[0];
+  const activeModule = RBAC_MODULES.find((module) => moduleUid(module) === selectedModuleKey) ?? RBAC_MODULES[0];
   const activeSubmodule = activeModule?.submodules.find((submodule) => submodule.key === selectedSubmoduleKey) ?? activeModule?.submodules[0];
 
   const toggleModule = (moduleKey, checked) => {
-    const module = RBAC_MODULES.find((item) => item.key === moduleKey);
+    // `moduleKey` is the card id from moduleUid(), unique per card.
+    const module = RBAC_MODULES.find((item) => moduleUid(item) === moduleKey);
     if (!module) return;
     if (checked) {
       setSelectedModuleKeys((current) => current.includes(moduleKey) ? current : [...current, moduleKey]);
@@ -207,11 +215,12 @@ function RoleWizard({ existing }) {
       return;
     }
     setSelectedModuleKeys((current) => current.filter((key) => key !== moduleKey));
-    const ids = module.submodules.flatMap((submodule) => submodule.screens.map((screen) => screenId(module.key, submodule.key, screen.key)));
+    const ids = moduleScreenIds(module);
     setPerms((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !ids.includes(id))));
     if (selectedModuleKey === moduleKey) {
-      const next = RBAC_MODULES.find((item) => item.key !== moduleKey && selectedModuleKeys.includes(item.key));
-      setSelectedModuleKey(next?.key ?? RBAC_MODULES.find((item) => item.key !== moduleKey)?.key);
+      const next = RBAC_MODULES.find((item) => moduleUid(item) !== moduleKey && selectedModuleKeys.includes(moduleUid(item)))
+        ?? RBAC_MODULES.find((item) => moduleUid(item) !== moduleKey);
+      setSelectedModuleKey(next ? moduleUid(next) : undefined);
       setSelectedSubmoduleKey(next?.submodules[0]?.key);
     }
   };
@@ -226,7 +235,7 @@ function RoleWizard({ existing }) {
       : step === 1
         ? selectedModuleKeys.length > 0
         : step === 2
-          ? configuredScreenIds.some((id) => selectedModuleKeys.some((moduleKey) => id.startsWith(`${moduleKey}.`)))
+          ? RBAC_MODULES.some((module) => selectedModuleKeys.includes(moduleUid(module)) && moduleScreenIds(module).some((id) => configuredScreenIds.includes(id)))
           : true;
 
   const submit = async () => {
@@ -411,19 +420,19 @@ function RoleWizard({ existing }) {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => RBAC_MODULES.forEach((module) => toggleModule(module.key, true))}>Select all</Button>
+                <Button variant="outline" size="sm" onClick={() => RBAC_MODULES.forEach((module) => toggleModule(moduleUid(module),true))}>Select all</Button>
                 <Button variant="ghost" size="sm" onClick={() => { setSelectedModuleKeys([]); setPerms({}); }}>Clear</Button>
               </div>
             </CardContent>
           </Card>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {RBAC_MODULES.map((module, index) => (
-            <Fragment key={module.key}>
-              <div role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleModule(module.key, !selectedModuleKeys.includes(module.key)); } }} onClick={() => toggleModule(module.key, !selectedModuleKeys.includes(module.key))} className={cn("w-full cursor-pointer rounded-xl border p-4 text-left transition-colors hover:border-primary", selectedModuleKeys.includes(module.key) ? "border-primary bg-primary/5" : "border-border bg-card")}>
+            <Fragment key={moduleUid(module)}>
+              <div role="button" tabIndex={0} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleModule(moduleUid(module),!selectedModuleKeys.includes(moduleUid(module))); } }} onClick={() => toggleModule(moduleUid(module),!selectedModuleKeys.includes(moduleUid(module)))} className={cn("w-full cursor-pointer rounded-xl border p-4 text-left transition-colors hover:border-primary", selectedModuleKeys.includes(moduleUid(module)) ? "border-primary bg-primary/5" : "border-border bg-card")}>
                 <div className="flex items-start gap-3">
-                  <Checkbox checked={selectedModuleKeys.includes(module.key)} onCheckedChange={(checked) => toggleModule(module.key, Boolean(checked))} onClick={(event) => event.stopPropagation()} />
+                  <Checkbox checked={selectedModuleKeys.includes(moduleUid(module))} onCheckedChange={(checked) => toggleModule(moduleUid(module),Boolean(checked))} onClick={(event) => event.stopPropagation()} />
                   <div className="min-w-0 flex-1"><div className="font-semibold text-sm">{module.name}</div><div className="text-muted-foreground mt-1 text-xs">{module.submodules.length} submodules · {module.submodules.reduce((count, submodule) => count + submodule.screens.length, 0)} screens</div></div>
-                  {selectedModuleKeys.includes(module.key) && <Badge variant="outline">{module.submodules.reduce((count, submodule) => count + submodule.screens.filter((screen) => PERMISSION_ACTIONS.some((action) => perms[screenId(module.key, submodule.key, screen.key)]?.[action])).length, 0)} selected</Badge>}
+                  {selectedModuleKeys.includes(moduleUid(module)) && <Badge variant="outline">{module.submodules.reduce((count, submodule) => count + submodule.screens.filter((screen) => PERMISSION_ACTIONS.some((action) => perms[screenId(module.key, submodule.key, screen.key)]?.[action])).length, 0)} selected</Badge>}
                 </div>
               </div>
             </Fragment>
@@ -438,10 +447,10 @@ function RoleWizard({ existing }) {
           <Card className="shadow-card">
             <CardContent className="space-y-3 p-3">
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Selected modules</div>
-              {RBAC_MODULES.filter((module) => selectedModuleKeys.includes(module.key)).map((module) => (
-                <div key={module.key} className="space-y-1">
-                  <button type="button" onClick={() => { setSelectedModuleKey(module.key); setSelectedSubmoduleKey(module.submodules[0]?.key); }} className={cn("w-full rounded-md px-3 py-2 text-left text-sm font-semibold", activeModule.key === module.key ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>{module.name}</button>
-                  {activeModule.key === module.key && module.submodules.map((submodule) => {
+              {RBAC_MODULES.filter((module) => selectedModuleKeys.includes(moduleUid(module))).map((module) => (
+                <div key={moduleUid(module)} className="space-y-1">
+                  <button type="button" onClick={() => { setSelectedModuleKey(moduleUid(module)); setSelectedSubmoduleKey(module.submodules[0]?.key); }} className={cn("w-full rounded-md px-3 py-2 text-left text-sm font-semibold", activeModule === module ? "bg-primary text-primary-foreground" : "hover:bg-muted")}>{module.name}</button>
+                  {activeModule === module && module.submodules.map((submodule) => {
                     const ids = submodule.screens.map((screen) => screenId(module.key, submodule.key, screen.key));
                     const granted = ids.filter((id) => PERMISSION_ACTIONS.some((action) => perms[id]?.[action])).length;
                     return <button key={submodule.key} type="button" onClick={() => setSelectedSubmoduleKey(submodule.key)} className={cn("ml-2 flex w-[calc(100%-0.5rem)] items-center justify-between rounded-md px-3 py-2 text-left text-xs", activeSubmodule.key === submodule.key ? "bg-muted font-semibold text-foreground" : "text-muted-foreground hover:bg-muted/60")}>{submodule.name}<span>{granted}/{submodule.screens.length}</span></button>;
@@ -522,7 +531,7 @@ function RoleWizard({ existing }) {
               if (screensWithPerms.length === 0) return null;
 
               return (
-                <Card key={m.key} className="shadow-card">
+                <Card key={moduleUid(m)} className="shadow-card">
                   <CardContent className="p-4 space-y-2">
                     <div className="flex items-center justify-between font-semibold text-xs border-b pb-2">
                       <span>{m.name}</span>
