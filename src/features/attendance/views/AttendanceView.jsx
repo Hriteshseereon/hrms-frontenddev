@@ -12,6 +12,7 @@ import {
   AttendanceReportApiTab,
   WorkHoursApiTab,
 } from "@/features/attendance/components/AttendanceReportApiTabs";
+import { AttendanceSheetUploadTab } from "@/features/attendance/components/AttendanceSheetUploadTab";
 import { EmployeeAttendanceTab } from "@/features/attendance/components/EmployeeAttendanceTab";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
@@ -20,6 +21,7 @@ import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-acc
 // (admin roles and the signed-out demo are handled by the permission layer).
 const ATTENDANCE_TABS = [
   { value: "log", label: "Attendance", screen: "attendance.daily.attendance-log" },
+  { value: "upload", label: "Attendance Sheet Upload", screen: "attendance.daily.attendance-upload" },
   { value: "report", label: "Attendance Report", screen: "attendance.daily.attendance-report" },
   { value: "hours", label: "Work Hours & Overtime", screen: "attendance.daily.work-hours-overtime" },
   { value: "wages", label: "Daily Wages", screen: "attendance.daily.daily-wages" },
@@ -42,6 +44,7 @@ function AttendancePage() {
 
   const content = {
     log: apiSession ? <EmployeeAttendanceTab canManage={canCorrectPunches} /> : <AttendanceLogTab />,
+    upload: <AttendanceSheetUploadTab />,
     report: apiSession ? <AttendanceReportApiTab /> : <AttendanceReportTab />,
     hours: apiSession ? <WorkHoursApiTab /> : <WorkHoursTab />,
     wages: <DailyWagesTab />,
