@@ -182,4 +182,50 @@ export const attendanceApi = {
   },
 };
 
+/**
+ * Attendance sheet upload — original vs updated attendance (backend: app/api/v1/attendance_sheet.py).
+ * An upload stores every row in BOTH tables (attendance_sheet_original and attendance_sheet_updated). An edit only
+ * changes the updated table; the original table is written by uploads alone. Each edit / revert is appended to the
+ * updated row's `history`. Company scope comes from the login, like the rest of /attendance.
+ *
+ *   POST /attendance/sheet-uploads                  <- multipart/form-data, field `file` (.xlsx / .txt / .csv)
+ *                                                   -> { format, punches, rows, created, replaced, dates, rejected: [{ line, raw, reason }] }
+ *   GET  /attendance/sheet-uploads/dates            -> { dates: ["2026-11-28", ...] }
+ *   GET  /attendance/sheet-uploads/original?date=   -> { items: [Row] }
+ *   GET  /attendance/sheet-uploads/updated?date=    -> { items: [Row + { is_edited, edit_reason, edited_by, edited_at, history }] }
+ *   PUT  /attendance/sheet-uploads/updated/{id}     <- { in_time, out_time, reason }   -> updated Row
+ *   POST /attendance/sheet-uploads/updated/{id}/revert                                 -> updated Row
+ * The file is read and paired into day rows on the server (app/services/attendance_sheet_parser.py).
+ */
+export const attendanceSheetApi = {
+  upload: async (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    const { data } = await axios.post(`${BASE}/sheet-uploads`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  },
+  listDates: async () => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/dates`);
+    return data;
+  },
+  getOriginal: async (date) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/original`, { params: { date } });
+    return data;
+  },
+  getUpdated: async (date) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/updated`, { params: { date } });
+    return data;
+  },
+  editRow: async (id, body) => {
+    const { data } = await axios.put(`${BASE}/sheet-uploads/updated/${id}`, body);
+    return data;
+  },
+  revertRow: async (id) => {
+    const { data } = await axios.post(`${BASE}/sheet-uploads/updated/${id}/revert`, {});
+    return data;
+  },
+};
+
 export default attendanceApi;

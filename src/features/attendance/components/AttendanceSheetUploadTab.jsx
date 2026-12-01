@@ -1,5 +1,11 @@
 // Attendance sheet upload — HR drops the biometric exports (daily device .TXT, audit-trail .xlsx), the punches are
-// paired into one in / out row per employee per day and reviewed here before they go to the register.
+// paired into one in / out row per employee per day, and HR revises single rows in the table.
+// Original vs revised with an audit trail: the sheet's times are never changed; every edit is a new revision
+// (who, when, why) on top, and the History dialog lists all versions of a row.
+// Two tables on screen: "Original data" (the sheet as uploaded, read-only) and "Updated data" (same rows, editable).
+// Storage: the database through attendanceSheetApi. An upload is stored in both tables (original + updated); an edit
+// only changes the updated table. If the server does not answer (or in the signed-out preview) the screen falls back
+// to keeping the sheet in this browser.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -11,6 +17,7 @@ import {
   Pencil,
   Check,
   RotateCcw,
+  History,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -25,9 +32,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
+import { useSessionStore } from "@/features/auth/data/session-store";
+import { attendanceSheetApi } from "@/api/attendanceApi";
 import {
   DAY_STATUS,
   applyCorrection,
@@ -44,11 +54,63 @@ const STORE_KEY = "hrms.attendance-sheet-upload.v1";
 function readStore() {
   try {
     const data = JSON.parse(localStorage.getItem(STORE_KEY) ?? "null");
-    return data && Array.isArray(data.files) ? data : null;
+    if (!data || !Array.isArray(data.files)) return null;
+    // Older saves kept one correction per row; every row now holds its list of revisions.
+    const corrections = Object.fromEntries(
+      Object.entries(data.corrections ?? {}).map(([key, value]) => [
+        key,
+        Array.isArray(value) ? value : [{ ...value, reason: "", by: "", at: null, reverted: false }],
+      ]),
+    );
+    return { ...data, corrections };
   } catch {
     return null;
   }
 }
+const listIn = (res, key) => (Array.isArray(res) ? res : (res?.[key] ?? res?.data?.[key] ?? res?.items ?? []));
+const errorText = (err) => {
+  const detail = err?.response?.data?.detail ?? err?.response?.data?.message;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg; // FastAPI's [{ loc, msg }] shape
+  return typeof detail === "string" ? detail : (err?.message ?? "Something went wrong");
+};
+// A row of the original table -> the day row the table renders (hours and status worked out from its times).
+const fromServerRow = (o) => {
+  const punches = (o.punches ?? []).map((p) => ({
+    time: String(p.time ?? "").slice(0, 5),
+    direction: p.direction ?? null,
+    device: p.device_id ?? "",
+    location: p.location ?? "",
+    punchSno: p.punch_sno ?? "",
+    mode: p.punch_mode ?? "",
+  }));
+  const date = String(o.date ?? "").slice(0, 10);
+  const stub = {
+    key: `${o.emp_code}|${date}`,
+    code: String(o.emp_code ?? ""),
+    date,
+    punches,
+    devices: o.device ?? "",
+    location: o.location ?? "",
+    punchSno: o.punch_sno ?? "",
+    extra: punches.length > 2,
+  };
+  const timed = applyCorrection(stub, { inTime: String(o.in_time ?? "").slice(0, 5), outTime: String(o.out_time ?? "").slice(0, 5) });
+  return { ...timed, corrected: false, sheetIn: undefined, sheetOut: undefined };
+};
+const fromServerRevision = (r) => ({
+  inTime: String(r.in_time ?? "").slice(0, 5),
+  outTime: String(r.out_time ?? "").slice(0, 5),
+  reason: r.reason ?? "",
+  reverted: Boolean(r.reverted),
+  by: r.by ?? "",
+  at: r.at ?? null,
+});
+/** The revision in force for a row: the latest one, unless that one went back to the original. */
+const currentRevision = (list) => {
+  const last = list?.[list.length - 1];
+  return last && !last.reverted ? last : null;
+};
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" }) : "—");
 const todayIso = () => new Date().toLocaleDateString("en-CA");
 const STATUS_TONE = {
   [DAY_STATUS.ok]: "border-primary/30 bg-primary/10 text-primary",
@@ -64,9 +126,12 @@ export function AttendanceSheetUploadTab() {
   const [stored] = useState(readStore);
   const inputRef = useRef(null);
   const [files, setFiles] = useState(() => stored?.files ?? []); // [{ name, format, punches, rejected }]
-  // HR's corrections on top of the sheet: row key ("code|date") -> { inTime, outTime }.
+  // Revisions on top of the sheet, oldest first: row key ("code|date") -> [{ inTime, outTime, reason, by, at, reverted }].
   const [corrections, setCorrections] = useState(() => stored?.corrections ?? {});
-  const [editing, setEditing] = useState(null); // { key, inTime, outTime } for the row being corrected
+  const [editing, setEditing] = useState(null); // { key, inTime, outTime, reason } for the row being revised
+  const [view, setView] = useState("updated"); // which table is shown: "original" (as uploaded) or "updated"
+  const [historyKey, setHistoryKey] = useState(null); // row whose version history is open
+  const userName = useSessionStore((s) => s.fullName) || "You";
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [q, setQ] = useState("");
@@ -74,34 +139,99 @@ export function AttendanceSheetUploadTab() {
   const [day, setDay] = useState(() => stored?.day ?? todayIso());
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
+
+  // "server" once the database endpoints answer; "local" (this browser only) otherwise.
+  const signedIn = useSessionStore((s) => s.isAuthenticated);
+  const [mode, setMode] = useState(signedIn ? "checking" : "local");
+  const server = mode === "server";
+  const [serverDates, setServerDates] = useState([]);
+  // The selected day from the server: rows of the original table, and per row the updated table's id and history.
+  const [serverDay, setServerDay] = useState({ rows: [], corrections: {}, ids: {} });
+  const [serverRejected, setServerRejected] = useState([]);
+  const [loadingDay, setLoadingDay] = useState(false);
+  const [reload, setReload] = useState(0);
+
   useEffect(() => {
+    if (!signedIn) return undefined;
+    let alive = true;
+    attendanceSheetApi
+      .listDates()
+      .then((res) => {
+        if (!alive) return;
+        const dates = listIn(res, "dates").map((d) => String(d).slice(0, 10)).sort();
+        setServerDates(dates);
+        setMode("server");
+        if (dates.length) setDay(dates[dates.length - 1]);
+      })
+      .catch(() => alive && setMode("local"));
+    return () => {
+      alive = false;
+    };
+  }, [signedIn]);
+
+  useEffect(() => {
+    if (!server || !day) return undefined;
+    let alive = true;
+    setLoadingDay(true);
+    Promise.all([attendanceSheetApi.getOriginal(day), attendanceSheetApi.getUpdated(day)])
+      .then(([original, updated]) => {
+        if (!alive) return;
+        const fixes = {};
+        const ids = {};
+        listIn(updated, "items").forEach((u) => {
+          const key = `${u.emp_code}|${String(u.date).slice(0, 10)}`;
+          ids[key] = u.id;
+          fixes[key] = (u.history ?? []).map(fromServerRevision);
+        });
+        setServerDay({ rows: listIn(original, "items").map(fromServerRow), corrections: fixes, ids });
+      })
+      .catch((err) => alive && toast.error(`Could not load ${displayDate(day)}: ${errorText(err)}`))
+      .finally(() => alive && setLoadingDay(false));
+    return () => {
+      alive = false;
+    };
+  }, [server, day, reload]);
+
+  useEffect(() => {
+    if (mode !== "local") return;
     try {
       if (files.length) localStorage.setItem(STORE_KEY, JSON.stringify({ files, corrections, day }));
       else localStorage.removeItem(STORE_KEY);
     } catch {
       // Storage full or blocked: the sheet still works for this visit, it just will not be kept.
     }
-  }, [files, corrections, day]);
+  }, [mode, files, corrections, day]);
 
-  const punches = useMemo(() => files.flatMap((f) => f.punches), [files]);
-  const rejected = useMemo(() => files.flatMap((f) => f.rejected), [files]);
-  const allRows = useMemo(() => buildDayRows(punches), [punches]);
-  const days = useMemo(() => [...new Set(allRows.map((r) => r.date))], [allRows]);
+  const localPunches = useMemo(() => files.flatMap((f) => f.punches), [files]);
+  const localRejected = useMemo(() => files.flatMap((f) => f.rejected), [files]);
+  const rejected = server ? serverRejected : localRejected;
+  const fixes = server ? serverDay.corrections : corrections;
+  const localRows = useMemo(() => buildDayRows(localPunches), [localPunches]);
+  const allRows = server ? serverDay.rows : localRows;
+  const localDays = useMemo(() => [...new Set(allRows.map((r) => r.date))], [allRows]);
+  const days = server ? serverDates : localDays;
+  const hasData = server ? serverDates.length > 0 : files.length > 0;
   const rows = useMemo(
-    () => allRows.filter((r) => r.date === day).map((r) => applyCorrection(r, corrections[r.key])),
-    [allRows, day, corrections],
+    () =>
+      allRows
+        .filter((r) => r.date === day)
+        .map((r) => ({ ...applyCorrection(r, currentRevision(fixes[r.key])), history: fixes[r.key] ?? [], original: r })),
+    [allRows, day, fixes],
   );
+  // The table on screen: the sheet's own rows, or the same rows with the edits applied.
+  const updatedView = view === "updated";
+  const viewRows = useMemo(() => (updatedView ? rows : rows.map((r) => r.original)), [rows, updatedView]);
   const correctedCount = rows.filter((r) => r.corrected).length;
-  const count = (s) => rows.filter((r) => r.status === s).length;
+  const count = (s) => viewRows.filter((r) => r.status === s).length;
   const filtered = useMemo(
     () =>
-      rows.filter(
+      viewRows.filter(
         (r) =>
           (status === "all" ||
             (status === "extra" ? r.extra : status === "corrected" ? r.corrected : r.status === status)) &&
           (!q || r.code.toLowerCase().includes(q.trim().toLowerCase())),
       ),
-    [rows, status, q],
+    [viewRows, status, q],
   );
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -112,6 +242,35 @@ export function AttendanceSheetUploadTab() {
     if (!picked.length) return;
     setBusy(true);
     try {
+      if (server) {
+        // The file itself goes to the server, which reads it and stores every row in both tables:
+        // original (never edited) and updated (the working copy).
+        const results = [];
+        for (const file of picked) {
+          try {
+            results.push({ name: file.name, ...(await attendanceSheetApi.upload(file)) });
+          } catch (error) {
+            toast.error(`${file.name}: ${errorText(error)}`);
+          }
+        }
+        if (!results.length) return;
+        setServerRejected(
+          results.flatMap((r) => (r.rejected ?? []).map((line) => ({ ...line, file: r.name }))),
+        );
+        const dates = listIn(await attendanceSheetApi.listDates(), "dates").map((d) => String(d).slice(0, 10)).sort();
+        setServerDates(dates);
+        setReload((n) => n + 1);
+        setPage(1);
+        const fileDays = [...new Set(results.flatMap((r) => r.dates ?? []))].sort();
+        if (fileDays.length && !fileDays.includes(day)) {
+          const latest = fileDays[fileDays.length - 1];
+          setDay(latest);
+          toast.info(`Attendance date set to ${displayDate(latest)}, the date in the file`);
+        }
+        const total = results.reduce((t, r) => t + (r.rows ?? 0), 0);
+        toast.success(`${total} attendance row(s) saved from ${results.length} file(s)`);
+        return;
+      }
       const read = [];
       for (const file of picked) {
         if (files.some((f) => f.name === file.name)) {
@@ -136,46 +295,84 @@ export function AttendanceSheetUploadTab() {
         toast.success(`${good.reduce((t, f) => t + f.punches.length, 0)} punches read from ${good.length} file(s)`);
       }
     } catch (error) {
-      toast.error(`Could not read the file: ${error?.message ?? "unknown error"}`);
+      toast.error(`Could not read the file: ${errorText(error)}`);
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
     }
   }
 
-  const saveEdit = () => {
+  // Adds one revision to a row (never replaces an earlier one). `reverted` puts the original sheet times back in force.
+  const addRevision = async (key, { inTime = "", outTime = "", reason, reverted = false }) => {
+    const revision = { inTime, outTime, reason, reverted, by: userName, at: new Date().toISOString() };
+    if (server) {
+      const id = serverDay.ids[key];
+      try {
+        // Only the updated table changes; the server appends the change to the row's history.
+        const saved = reverted
+          ? await attendanceSheetApi.revertRow(id)
+          : await attendanceSheetApi.editRow(id, { in_time: inTime || null, out_time: outTime || null, reason });
+        const history = (saved?.history ?? []).map(fromServerRevision);
+        setServerDay((prev) => ({
+          ...prev,
+          corrections: { ...prev.corrections, [key]: history.length ? history : [...(prev.corrections[key] ?? []), revision] },
+        }));
+      } catch (err) {
+        toast.error(`Not saved: ${errorText(err)}`);
+        return false;
+      }
+    } else {
+      setCorrections((prev) => ({ ...prev, [key]: [...(prev[key] ?? []), revision] }));
+    }
+    return true;
+  };
+
+  const saveEdit = async () => {
     if (!editing) return;
     if (!editing.inTime && !editing.outTime) {
       toast.error("Enter the in time or the out time");
       return;
     }
-    setCorrections((prev) => ({ ...prev, [editing.key]: { inTime: editing.inTime, outTime: editing.outTime } }));
+    if (!editing.reason.trim()) {
+      toast.error("Enter the reason for this change");
+      return;
+    }
+    const ok = await addRevision(editing.key, {
+      inTime: editing.inTime,
+      outTime: editing.outTime,
+      reason: editing.reason.trim(),
+    });
+    if (!ok) return;
     setEditing(null);
-    toast.success("Attendance corrected");
+    toast.success("Updated data saved. Original data is unchanged.");
   };
 
-  const undoCorrection = (key) =>
-    setCorrections((prev) => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
+  const revertToOriginal = async (key) => {
+    if (await addRevision(key, { reason: "Reverted to original", reverted: true })) {
+      toast.success("Original attendance restored");
+    }
+  };
+
+  const historyRow = historyKey ? rows.find((r) => r.key === historyKey) : null;
 
   const downloadAttendance = () =>
     exportCsv(
       `attendance-${day}`,
-      ["Emp code", "Date", "In", "Out", "Hours", "Punch SNo", "Status", "Corrected", "Sheet in", "Sheet out"],
+      ["Emp code", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
       rows.map((r) => [
         r.code,
         displayDate(r.date),
-        r.inTime ?? "",
-        r.outTime ? `${r.outTime}${r.nextDay ? " (next day)" : ""}` : "",
+        (r.corrected ? r.sheetIn : r.inTime) ?? "",
+        (r.corrected ? r.sheetOut : r.outTime) ?? "",
+        r.corrected ? (r.inTime ?? "") : "",
+        r.corrected && r.outTime ? `${r.outTime}${r.nextDay ? " (next day)" : ""}` : "",
         r.worked == null ? "" : hoursLabel(r.worked),
         r.punchSno ?? "",
         r.status,
-        r.corrected ? "Yes" : "No",
-        r.corrected ? (r.sheetIn ?? "") : "",
-        r.corrected ? (r.sheetOut ?? "") : "",
+        r.corrected ? (r.history[r.history.length - 1].by ?? "") : "",
+        r.corrected ? when(r.history[r.history.length - 1].at) : "",
+        r.corrected ? (r.history[r.history.length - 1].reason ?? "") : "",
+        r.history.length + 1,
       ]),
     );
 
@@ -195,11 +392,14 @@ export function AttendanceSheetUploadTab() {
         <CardContent className="space-y-4 p-5">
           <div>
             <div className="font-semibold">Daily attendance sheet upload</div>
-            <p className="text-muted-foreground text-sm">
-              Upload the day's punch file from the biometric device once. After that, correct any
-              employee's in or out time directly in the table below.
-            </p>
+           
           </div>
+          {/* {mode === "local" && signedIn && (
+            <div className="border-gold/40 bg-gold/10 rounded-lg border px-4 py-3 text-xs">
+              The server did not answer for attendance sheets (restart the backend if it was just updated).
+              Until it does, the uploaded sheet and the edits are kept in this browser only.
+            </div>
+          )} */}
           {canUpload && (
             <div
               role="button"
@@ -236,7 +436,7 @@ export function AttendanceSheetUploadTab() {
               />
             </div>
           )}
-          {files.length > 0 && (
+          {!server && files.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {files.map((f) => (
                 <Badge key={f.name} variant="outline" className="gap-1.5 py-1 pr-1 pl-2.5">
@@ -259,19 +459,51 @@ export function AttendanceSheetUploadTab() {
         </CardContent>
       </Card>
 
-      {files.length > 0 && (
+      {hasData && (
         <>
           {/* Step 2 — summary */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Tile label="Punches" value={rows.reduce((t, r) => t + r.punches.length, 0)} />
-            <Tile label="Employees" value={new Set(rows.map((r) => r.code)).size} />
+            <Tile label="Punches" value={viewRows.reduce((t, r) => t + r.punches.length, 0)} />
+            <Tile label="Employees" value={viewRows.length} />
             <Tile label="Attendance date" value={displayDate(day)} />
-            <Tile label="Complete" value={count(DAY_STATUS.ok)} tone="text-primary" hint={correctedCount ? `${correctedCount} corrected` : ""} />
+            <Tile label="Complete" value={count(DAY_STATUS.ok)} tone="text-primary" hint={updatedView && correctedCount ? `${correctedCount} edited` : ""} />
             <Tile label="Missing out" value={count(DAY_STATUS.noOut)} tone="text-gold" />
             <Tile label="Rejected lines" value={rejected.length + count(DAY_STATUS.noIn)} tone="text-destructive" />
           </div>
 
-          {/* Step 3 — review */}
+          {/* Step 3 — the two tables */}
+          <div className="border-border bg-muted/40 inline-flex rounded-lg border p-1">
+            {[
+              ["original", "Original data"],
+              ["updated", "Updated data"],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={cn(
+                  "rounded-md px-4 py-1.5 text-sm font-medium transition-colors",
+                  view === value ? "bg-background text-primary shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => {
+                  setView(value);
+                  setEditing(null);
+                  setPage(1);
+                  if (value === "original" && status === "corrected") setStatus("all");
+                }}
+              >
+                {label}
+                {value === "updated" && correctedCount > 0 && (
+                  <span className="text-muted-foreground ml-1.5 text-xs">({correctedCount} edited)</span>
+                )}
+              </button>
+            ))}
+          </div>
+          {/* <p className="text-muted-foreground -mt-2 text-xs">
+            {updatedView
+              ? "Updated data: the uploaded rows with your edits. Editing here never changes the original data."
+              : "Original data: exactly as uploaded from the file. This table cannot be edited."}
+          </p> */}
+
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="border-border bg-muted/40 flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border px-3">
@@ -309,7 +541,7 @@ export function AttendanceSheetUploadTab() {
                   <SelectItem value={DAY_STATUS.noOut}>Missing out</SelectItem>
                   <SelectItem value={DAY_STATUS.noIn}>Missing in</SelectItem>
                   <SelectItem value="extra">More than two punches</SelectItem>
-                  <SelectItem value="corrected">Corrected</SelectItem>
+                  {updatedView && <SelectItem value="corrected">Edited</SelectItem>}
                 </SelectContent>
               </Select>
               {canExport && (
@@ -325,7 +557,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(canEdit ? ["Action"] : [])].map((h) => (
+                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(canEdit && updatedView ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -336,12 +568,12 @@ export function AttendanceSheetUploadTab() {
                   {visible.length === 0 && (
                     <tr>
                       <td colSpan={11} className="text-muted-foreground p-8 text-center">
-                        No rows match these filters.
+                        {loadingDay ? "Loading…" : "No rows match these filters."}
                       </td>
                     </tr>
                   )}
                   {visible.map((r) => {
-                    const edit = editing?.key === r.key ? editing : null;
+                    const edit = updatedView && editing?.key === r.key ? editing : null;
                     return (
                     <tr key={r.key} className={cn("hover:bg-muted/30", edit && "bg-primary/5")}>
                       <td className="p-3 font-medium">{r.code}</td>
@@ -367,7 +599,6 @@ export function AttendanceSheetUploadTab() {
                             className="h-8 w-[120px]"
                             value={edit.outTime}
                             onChange={(e) => setEditing({ ...edit, outTime: e.target.value })}
-                            onKeyDown={(e) => e.key === "Enter" && saveEdit()}
                           />
                         ) : (
                           <>
@@ -393,19 +624,23 @@ export function AttendanceSheetUploadTab() {
                           {r.status}
                         </Badge>
                         {r.corrected && (
-                          <Badge
-                            variant="outline"
-                            className="ml-1.5"
-                            title={`In the sheet: in ${r.sheetIn ?? "none"}, out ${r.sheetOut ?? "none"}`}
-                          >
-                            Corrected
+                          <Badge variant="outline" className="ml-1.5">
+                            Edited
                           </Badge>
                         )}
                       </td>
-                      {canEdit && (
+                      {canEdit && updatedView && (
                         <td className="p-3 whitespace-nowrap">
                           {edit ? (
                             <div className="flex items-center gap-1">
+                              <Input
+                                aria-label="Reason for the change"
+                                placeholder="Reason (required)"
+                                className="h-8 w-[180px]"
+                                value={edit.reason}
+                                onChange={(e) => setEditing({ ...edit, reason: e.target.value })}
+                                onKeyDown={(e) => e.key === "Enter" && saveEdit()}
+                              />
                               <Button size="sm" className="bg-gradient-emerald h-8 text-white" onClick={saveEdit}>
                                 <Check className="h-4 w-4" /> Save
                               </Button>
@@ -419,19 +654,26 @@ export function AttendanceSheetUploadTab() {
                                 size="sm"
                                 variant="outline"
                                 className="h-8"
-                                onClick={() => setEditing({ key: r.key, inTime: r.inTime ?? "", outTime: r.outTime ?? "" })}
+                                onClick={() =>
+                                  setEditing({ key: r.key, inTime: r.inTime ?? "", outTime: r.outTime ?? "", reason: "" })
+                                }
                               >
-                                <Pencil className="h-3.5 w-3.5" /> Correct
+                                <Pencil className="h-3.5 w-3.5" /> Edit
                               </Button>
+                              {r.history.length > 0 && (
+                                <Button size="sm" variant="ghost" className="h-8" onClick={() => setHistoryKey(r.key)}>
+                                  <History className="h-3.5 w-3.5" /> History
+                                </Button>
+                              )}
                               {r.corrected && (
                                 <Button
                                   size="sm"
                                   variant="ghost"
                                   className="h-8"
-                                  title="Go back to the times in the sheet"
-                                  onClick={() => undoCorrection(r.key)}
+                                  title="Put the original sheet times back in force (recorded in the history)"
+                                  onClick={() => revertToOriginal(r.key)}
                                 >
-                                  <RotateCcw className="h-3.5 w-3.5" /> Undo
+                                  <RotateCcw className="h-3.5 w-3.5" /> Revert
                                 </Button>
                               )}
                             </div>
@@ -483,6 +725,58 @@ export function AttendanceSheetUploadTab() {
           )}
         </>
       )}
+
+      <Dialog open={!!historyRow} onOpenChange={(open) => !open && setHistoryKey(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Attendance history: {historyRow?.code} · {historyRow ? displayDate(historyRow.date) : ""}
+            </DialogTitle>
+          </DialogHeader>
+          {historyRow && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
+                  <tr>
+                    {["Version", "In", "Out", "Reason", "Changed by", "Changed at"].map((h) => (
+                      <th key={h} className="p-2 text-left whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-border divide-y">
+                  <tr>
+                    <td className="p-2 font-medium">Original</td>
+                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetIn : historyRow.inTime) ?? "—"}</td>
+                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetOut : historyRow.outTime) ?? "—"}</td>
+                    <td className="text-muted-foreground p-2">Uploaded sheet</td>
+                    <td className="p-2">—</td>
+                    <td className="p-2">—</td>
+                  </tr>
+                  {historyRow.history.map((v, i) => (
+                    <tr key={i} className={cn(i === historyRow.history.length - 1 && "bg-primary/5")}>
+                      <td className="p-2 font-medium whitespace-nowrap">
+                        Revision {i + 1}
+                        {i === historyRow.history.length - 1 && (
+                          <Badge variant="outline" className="ml-1.5">
+                            Current
+                          </Badge>
+                        )}
+                      </td>
+                      <td className="p-2">{v.reverted ? "Original" : v.inTime || "—"}</td>
+                      <td className="p-2">{v.reverted ? "Original" : v.outTime || "—"}</td>
+                      <td className="p-2">{v.reason || "—"}</td>
+                      <td className="p-2 whitespace-nowrap">{v.by || "—"}</td>
+                      <td className="p-2 whitespace-nowrap">{when(v.at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
