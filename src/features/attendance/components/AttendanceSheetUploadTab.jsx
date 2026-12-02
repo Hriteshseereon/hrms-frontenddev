@@ -18,6 +18,7 @@ import {
   Check,
   RotateCcw,
   History,
+  LockKeyhole,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -127,6 +128,32 @@ const STATUS_TONE = {
   [DAY_STATUS.noIn]: "border-destructive/30 bg-destructive/10 text-destructive",
 };
 
+// What one upload holds. The period is chosen before the file; a file with other dates is refused.
+const UPLOAD_PERIODS = [
+  { id: "day", label: "Day wise" },
+  { id: "week", label: "Week wise" },
+  { id: "month", label: "Month wise" },
+];
+const isoOf = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00`);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  d.setDate(d.getDate() + n);
+  return isoOf(d);
+};
+/** First and last date (yyyy-mm-dd) of the upload: the day, the week `iso`..`to` (at most 7 days) or the calendar
+ *  month that contains `iso`. null while the choice is incomplete or not valid. */
+const uploadWindow = (period, iso, to) => {
+  const d = new Date(`${iso}T00:00:00`);
+  if (!iso || Number.isNaN(d.getTime())) return null;
+  if (period === "week") return to && to >= iso && to <= addDays(iso, 6) ? [iso, to] : null;
+  if (period === "month")
+    return [isoOf(new Date(d.getFullYear(), d.getMonth(), 1)), isoOf(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
+  return [iso, iso];
+};
+const ddmmyyyy = (iso) => iso.split("-").reverse().join("/");
+
 export function AttendanceSheetUploadTab() {
   const access = useScreenAccess("attendance.daily.attendance-upload");
   const canUpload = access.can("Bulk Upload");
@@ -143,6 +170,9 @@ export function AttendanceSheetUploadTab() {
   const [person, setPerson] = useState(null); // employee whose day / week / month window is open: { id, code }
   const userName = useSessionStore((s) => s.fullName) || "You";
   const [busy, setBusy] = useState(false);
+  const [uploadPeriod, setUploadPeriod] = useState(""); // "day" | "week" | "month": chosen before the file
+  const [uploadDate, setUploadDate] = useState(todayIso); // the day, the week's from date, or a date in the month
+  const [uploadTo, setUploadTo] = useState(() => addDays(todayIso(), 6)); // week wise: the to date
   const [dragging, setDragging] = useState(false);
   const [q, setQ] = useState("");
   // Attendance is uploaded one day at a time: only punches of this date are reviewed.
@@ -156,7 +186,7 @@ export function AttendanceSheetUploadTab() {
   const server = mode === "server";
   const [serverDates, setServerDates] = useState([]);
   // The selected day from the server: rows of the original table, and per row the updated table's id and history.
-  const [serverDay, setServerDay] = useState({ rows: [], corrections: {}, ids: {} });
+  const [serverDay, setServerDay] = useState({ rows: [], corrections: {}, ids: {}, locked: false });
   const [serverRejected, setServerRejected] = useState([]);
   const [loadingDay, setLoadingDay] = useState(false);
   const [reload, setReload] = useState(0);
@@ -193,7 +223,12 @@ export function AttendanceSheetUploadTab() {
           ids[key] = u.id;
           fixes[key] = (u.history ?? []).map(fromServerRevision);
         });
-        setServerDay({ rows: listIn(original, "items").map(fromServerRow), corrections: fixes, ids });
+        setServerDay({
+          rows: listIn(original, "items").map(fromServerRow),
+          corrections: fixes,
+          ids,
+          locked: Boolean(updated?.locked), // the month is locked for payroll: no more corrections
+        });
       })
       .catch((err) => alive && toast.error(`Could not load ${displayDate(day)}: ${errorText(err)}`))
       .finally(() => alive && setLoadingDay(false));
@@ -230,6 +265,8 @@ export function AttendanceSheetUploadTab() {
   );
   // The table on screen: the sheet's own rows, or the same rows with the edits applied.
   const updatedView = view === "updated";
+  const dayLocked = server && Boolean(serverDay.locked);
+  const mayEdit = canEdit && !dayLocked;
   const viewRows = useMemo(() => (updatedView ? rows : rows.map((r) => r.original)), [rows, updatedView]);
   const correctedCount = rows.filter((r) => r.corrected).length;
   const count = (s) => viewRows.filter((r) => r.status === s).length;
@@ -247,9 +284,28 @@ export function AttendanceSheetUploadTab() {
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
+  const uploadRange = uploadPeriod ? uploadWindow(uploadPeriod, uploadDate, uploadTo) : null;
+  const weekProblem =
+    uploadPeriod !== "week" || uploadRange || !uploadDate || !uploadTo
+      ? ""
+      : uploadTo < uploadDate
+        ? "The to date cannot be before the from date."
+        : "A week is at most 7 days. Use Month wise for a longer file.";
+  const uploadReady = Boolean(uploadRange);
+  const uploadRangeText = !uploadRange
+    ? ""
+    : uploadPeriod === "day"
+      ? ddmmyyyy(uploadRange[0])
+      : `${ddmmyyyy(uploadRange[0])} to ${ddmmyyyy(uploadRange[1])}`;
+
   async function addFiles(list) {
     const picked = [...(list ?? [])];
     if (!picked.length) return;
+    if (!uploadReady) {
+      toast.error(weekProblem || "First choose Day wise, Week wise or Month wise and its date");
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
     setBusy(true);
     try {
       if (server) {
@@ -258,7 +314,7 @@ export function AttendanceSheetUploadTab() {
         const results = [];
         for (const file of picked) {
           try {
-            results.push({ name: file.name, ...(await attendanceSheetApi.upload(file)) });
+            results.push({ name: file.name, ...(await attendanceSheetApi.upload(file, uploadPeriod, uploadDate, uploadTo)) });
           } catch (error) {
             toast.error(`${file.name}: ${errorText(error)}`);
           }
@@ -291,7 +347,17 @@ export function AttendanceSheetUploadTab() {
           toast.info(`${file.name} is already added`);
           continue;
         }
-        read.push(await readPunchFile(file));
+        const parsed = await readPunchFile(file);
+        const outside = [...new Set(parsed.punches.map((p) => p.date))]
+          .filter((d) => d < uploadRange[0] || d > uploadRange[1])
+          .sort();
+        if (outside.length) {
+          toast.error(
+            `${file.name}: nothing was uploaded. The file has attendance outside ${uploadRangeText}: ${outside.slice(0, 5).map(ddmmyyyy).join(", ")}`,
+          );
+          continue;
+        }
+        read.push(parsed);
       }
       const empty = read.filter((f) => f.punches.length === 0);
       empty.forEach((f) => toast.error(`${f.name}: no punches found. ${f.rejected[0]?.reason ?? ""}`));
@@ -405,7 +471,7 @@ export function AttendanceSheetUploadTab() {
       <Card className="shadow-card">
         <CardContent className="space-y-4 p-5">
           <div>
-            <div className="font-semibold">Daily attendance sheet upload</div>
+            <div className="font-semibold">Attendance sheet upload</div>
            
           </div>
           {/* {mode === "local" && signedIn && (
@@ -415,11 +481,83 @@ export function AttendanceSheetUploadTab() {
             </div>
           )} */}
           {canUpload && (
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <div className="text-muted-foreground mb-1.5 text-xs">1. What does the file hold?</div>
+                <div className="bg-muted/50 inline-flex rounded-lg border p-1">
+                  {UPLOAD_PERIODS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      aria-pressed={uploadPeriod === p.id}
+                      onClick={() => setUploadPeriod(p.id)}
+                      className={cn(
+                        "rounded-md px-3 py-1.5 text-sm transition-colors",
+                        uploadPeriod === p.id
+                          ? "bg-background text-primary font-medium shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {uploadPeriod && (
+                <label className="block">
+                  <div className="text-muted-foreground mb-1.5 text-xs">
+                    2. {uploadPeriod === "day" ? "Date" : uploadPeriod === "week" ? "From date" : "Month"}
+                  </div>
+                  {uploadPeriod === "month" ? (
+                    <Input
+                      type="month"
+                      value={uploadDate.slice(0, 7)}
+                      onChange={(e) => setUploadDate(e.target.value ? `${e.target.value}-01` : "")}
+                      className="h-9 w-[190px]"
+                    />
+                  ) : (
+                    <Input
+                      type="date"
+                      value={uploadDate}
+                      onChange={(e) => {
+                        setUploadDate(e.target.value);
+                        // a new from date moves the to date along: 7 days, from date included
+                        if (uploadPeriod === "week") setUploadTo(addDays(e.target.value, 6));
+                      }}
+                      className="h-9 w-[190px]"
+                    />
+                  )}
+                </label>
+              )}
+              {uploadPeriod === "week" && (
+                <label className="block">
+                  <div className="text-muted-foreground mb-1.5 text-xs">To date</div>
+                  <Input
+                    type="date"
+                    value={uploadTo}
+                    min={uploadDate || undefined}
+                    max={uploadDate ? addDays(uploadDate, 6) : undefined}
+                    onChange={(e) => setUploadTo(e.target.value)}
+                    className="h-9 w-[190px]"
+                  />
+                </label>
+              )}
+              {weekProblem && <div className="text-destructive pb-2 text-xs">{weekProblem}</div>}
+              {uploadRange && (
+                <div className="pb-2 text-xs">
+                  The file must hold attendance of <span className="font-semibold">{uploadRangeText}</span> only
+                  .
+                </div>
+              )}
+            </div>
+          )}
+          {canUpload && (
             <div
               role="button"
               tabIndex={0}
-              onClick={() => inputRef.current?.click()}
-              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && inputRef.current?.click()}
+              aria-disabled={!uploadReady}
+              onClick={() => (uploadReady ? inputRef.current?.click() : toast.error(weekProblem || "First choose Day wise, Week wise or Month wise"))}
+              onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && uploadReady && inputRef.current?.click()}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -433,11 +571,18 @@ export function AttendanceSheetUploadTab() {
               className={cn(
                 "flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition-colors",
                 dragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/60 hover:bg-muted/30",
+                !uploadReady && "cursor-not-allowed opacity-60",
               )}
             >
               <UploadCloud className="text-primary h-9 w-9" />
               <div className="text-sm font-medium">
-                {busy ? "Reading file…" : "Drag and drop files here, or click to browse"}
+                {busy
+                  ? "Reading file…"
+                  : uploadReady
+                    ? "3. Drag and drop files here, or click to browse"
+                    : uploadPeriod
+                      ? "Choose the date first"
+                      : "Choose Day wise, Week wise or Month wise first"}
               </div>
               <div className="text-muted-foreground text-xs">Accepted: .txt, .csv, .xlsx, .xls</div>
               <input
@@ -518,6 +663,13 @@ export function AttendanceSheetUploadTab() {
               : "Original data: exactly as uploaded from the file. This table cannot be edited."}
           </p> */}
 
+          {dayLocked && (
+            <div className="border-gold/40 bg-gold/10 flex items-center gap-2 rounded-lg border px-4 py-3 text-sm">
+              <LockKeyhole className="text-gold h-4 w-4 shrink-0" />
+              Attendance for this month is locked for payroll. Corrections are not allowed.
+            </div>
+          )}
+
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="border-border bg-muted/40 flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border px-3">
@@ -571,7 +723,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(canEdit && updatedView ? ["Action"] : [])].map((h) => (
+                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -656,7 +808,7 @@ export function AttendanceSheetUploadTab() {
                           </Badge>
                         )}
                       </td>
-                      {canEdit && updatedView && (
+                      {mayEdit && updatedView && (
                         <td className="p-3 whitespace-nowrap">
                           {edit ? (
                             <div className="flex items-center gap-1">

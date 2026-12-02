@@ -161,6 +161,13 @@ export const attendanceApi = {
     const { data } = await axios.get(`${BASE}/work-hours`, { ...requestOptions, params });
     return data;
   },
+  // Monthly summary for the payroll lock, counted from attendance_sheet_updated (the table with HR's corrections):
+  // -> { month, locked, lock_on, lock_day, auto_lock_enabled, totals, employees: [{ present, absent, leave,
+  //      half_days, overtime_hours, short_hours, working_days, edited_days, days: [...] }] }. No late marks.
+  getLockSummary: async (month, requestOptions = {}) => {
+    const { data } = await axios.get(`${BASE}/lock-summary`, { ...requestOptions, params: { month } });
+    return data;
+  },
   // The company comes from the login (or X-Company-Id for a Super Admin); no scope is sent here.
   getLocks: async (requestOptions = {}) => {
     const { data } = await axios.get(`${BASE}/locks`, requestOptions);
@@ -172,6 +179,15 @@ export const attendanceApi = {
   },
   unlockPayrollMonth: async (period) => {
     const { data } = await axios.delete(`${BASE}/locks/${encodeURIComponent(period)}`);
+    return data;
+  },
+  // Automatic lock: the previous month is locked at 00:00 on `day` of every month. -> { enabled, day, next_lock_at, next_period }
+  getAutoLock: async () => {
+    const { data } = await axios.get(`${BASE}/auto-lock`);
+    return data;
+  },
+  putAutoLock: async (body) => {
+    const { data } = await axios.put(`${BASE}/auto-lock`, body);
     return data;
   },
 
@@ -199,9 +215,15 @@ export const attendanceApi = {
  * The file is read and paired into day rows on the server (app/services/attendance_sheet_parser.py).
  */
 export const attendanceSheetApi = {
-  upload: async (file) => {
+  // `period` is what the file holds: "day" | "week" | "month"; `date` is a date inside it (yyyy-mm-dd).
+  // For a week, `date` is the from date and `to` the to date (at most 7 days).
+  // The server refuses a file that has attendance outside that period.
+  upload: async (file, period, date, to) => {
     const form = new FormData();
     form.append("file", file);
+    if (period) form.append("period", period);
+    if (date) form.append("date", date);
+    if (period === "week" && to) form.append("to", to);
     const { data } = await axios.post(`${BASE}/sheet-uploads`, form, {
       headers: { "Content-Type": "multipart/form-data" },
     });
