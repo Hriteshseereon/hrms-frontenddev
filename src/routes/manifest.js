@@ -9,6 +9,12 @@ export const PAGES = [
     load: () => import("@/features/recruitment/views/CareersApplyView"),
   },
   {
+    path: "/careers/apply/:slug/:reference",
+    shell: "bare",
+    title: "Apply for a job",
+    load: () => import("@/features/recruitment/views/CareersApplyView"),
+  },
+  {
     path: "/candidate/:token",
     shell: "bare",
     title: "Your offer — Seereon",

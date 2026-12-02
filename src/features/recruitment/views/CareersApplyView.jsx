@@ -8,8 +8,11 @@ import {
   FORM_FIELDS,
   scalePoints,
 } from "@/features/recruitment/data/application-form";
-import { CV_MAX_BYTES, CV_TYPES } from "@/features/recruitment/data/careers_adapter";
-import { applyToJob, getPublicJob } from "@/features/recruitment/integration/careersIntegration";
+import {
+  applyToJob,
+  getPublicJob,
+  jobIdOfLink,
+} from "@/features/recruitment/integration/careersIntegration";
 import { cn } from "@/lib/utils";
 
 const EMPTY = {
@@ -28,44 +31,32 @@ const EMPTY = {
   consent: false,
 };
 
-/** Same rule as HR's Add applicant: optional +91 / 0, then 10 digits starting 6-9. */
-const PHONE = /^(\+91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}$/;
+/** The API's rule; spaces and hyphens are removed before sending. */
+const isPhone = (v) => /^\+?\d{10,15}$/.test(v.replace(/[\s-]/g, ""));
 const REQUIRED = "This is a required question";
-const splitSkills = (s) =>
-  s
-    .split(",")
-    .map((x) => x.trim())
-    .filter(Boolean);
+const cvFormats = (job) => job.cvTypes.map((t) => t.slice(1).toUpperCase()).join(" or ");
 
-function validate(f, cv, jobForm, answers) {
+function validate(f, cv, job, answers) {
   const e = {};
   if (!f.name.trim()) e.name = REQUIRED;
   if (!f.email.trim()) e.email = REQUIRED;
   else if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = "Must be a valid email address";
   if (!f.phone.trim()) e.phone = REQUIRED;
-  else if (!PHONE.test(f.phone.trim())) e.phone = "Must be a valid 10-digit mobile number";
-  Object.assign(e, answerErrors(jobForm, f, answers));
+  else if (!isPhone(f.phone)) e.phone = "Must be a valid mobile number of 10 to 15 digits";
+  Object.assign(e, answerErrors(job.form, f, answers));
   if (!cv) e.cv = REQUIRED;
-  else if (!CV_TYPES.some((x) => cv.name.toLowerCase().endsWith(x)))
-    e.cv = "Upload a PDF, DOC or DOCX file";
-  else if (cv.size > CV_MAX_BYTES) e.cv = "The file must be 5 MB or smaller";
+  else if (!job.cvTypes.some((x) => cv.name.toLowerCase().endsWith(x)))
+    e.cv = `Upload a ${cvFormats(job)} file`;
+  else if (cv.size > job.cvMaxMb * 1024 * 1024)
+    e.cv = `The file must be ${job.cvMaxMb} MB or smaller`;
   if (!f.consent) e.consent = REQUIRED;
   return e;
 }
 
-const span = (a, b, fmt = String) =>
-  a == null && b == null
-    ? ""
-    : a != null && b != null
-      ? `${fmt(a)} – ${fmt(b)}`
-      : a != null
-        ? `From ${fmt(a)}`
-        : `Up to ${fmt(b)}`;
-const rupees = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
-
 export default function CareersApplyView() {
   const { jobId } = useParams();
-  return <CareersApply key={jobId} jobId={jobId} />;
+  const id = jobId ?? jobIdOfLink();
+  return <CareersApply key={id} jobId={id} />;
 }
 
 function CareersApply({ jobId }) {
@@ -134,27 +125,27 @@ function CareersApply({ jobId }) {
   async function submit(ev) {
     ev.preventDefault();
     if (busy) return;
-    const found = validate(form, cv, job.form, answers);
+    const found = validate(form, cv, job, answers);
     setErrors(found);
     setSubmitError("");
     if (showFirst(found)) return;
     setBusy(true);
     try {
-      const r = await applyToJob(jobId, { ...form, skills: splitSkills(form.skills) }, answers, cv);
+      const r = await applyToJob(job, form, answers, cv);
       setReference(r.reference);
       window.scrollTo(0, 0);
     } catch (e) {
-      if (e.code === "form_changed") {
+      setSubmitError(e.message);
+      // HR may have changed the form or closed the job after the candidate opened the page.
+      if (["invalid", "conflict", "not_found"].includes(e.code)) {
         try {
           const fresh = await getPublicJob(jobId);
           setJob(fresh);
-          setErrors(validate(form, cv, fresh.form, answers));
-        } catch {
-          // keep the message below; the candidate can reload the page
+          setErrors(validate(form, cv, fresh, answers));
+        } catch (gone) {
+          if (gone.code !== "failed") setLoadError(gone);
         }
       }
-      if (e.code === "closed") setJob((j) => ({ ...j, accepting: false }));
-      setSubmitError(e.message);
     } finally {
       setBusy(false);
     }
@@ -166,6 +157,11 @@ function CareersApply({ jobId }) {
       loadError.code === "not_found" ? (
         <TitleCard title="This job link is not valid">
           <p>Please check the link or ask the recruiter for a new one.</p>
+        </TitleCard>
+      ) : loadError.code === "closed" ? (
+        <TitleCard title={heading || "Job application"}>
+          <p className="font-medium">Applications are closed</p>
+          <p>This form is no longer accepting responses.</p>
         </TitleCard>
       ) : (
         <TitleCard title="We could not load this job">
@@ -180,13 +176,6 @@ function CareersApply({ jobId }) {
           {job.form.confirmation || "Your response has been recorded."}
         </p>
         {reference && <p className="mt-2">Reference: {reference}</p>}
-      </TitleCard>
-    );
-  else if (!job.accepting)
-    body = (
-      <TitleCard title={heading}>
-        <p className="font-medium">Applications are closed</p>
-        <p>This form is no longer accepting responses.</p>
       </TitleCard>
     );
   else
@@ -258,7 +247,7 @@ function CareersApply({ jobId }) {
         <QCard
           name="cv"
           label="CV / Resume"
-          help="Upload 1 supported file: PDF, DOC or DOCX. Max 5 MB."
+          help={`Upload 1 supported file: ${cvFormats(job)}. Max ${job.cvMaxMb} MB.`}
           required
           error={errors.cv}
         >
@@ -266,7 +255,7 @@ function CareersApply({ jobId }) {
             id="apply-cv"
             ref={fileInput}
             type="file"
-            accept={CV_TYPES.join(",")}
+            accept={job.cvTypes.join(",")}
             className="sr-only"
             tabIndex={-1}
             aria-labelledby="label-cv"
@@ -309,7 +298,10 @@ function CareersApply({ jobId }) {
               checked={form.consent}
               onChange={(e) => set("consent", e.target.checked)}
             />
-            I confirm these details are correct and agree to their use for this recruitment.
+            <span>
+              {job.declaration ||
+                "I confirm these details are correct and agree to their use for this recruitment."}
+            </span>
           </label>
         </QCard>
 
@@ -336,8 +328,8 @@ function CareersApply({ jobId }) {
           </button>
         </div>
         <p className="text-xs text-[#70757a]">
-          Never submit passwords through this form. Your details are sent to
-          {job.company ? ` ${job.company}` : " the company"} for this job application.
+          Never submit passwords through this form. Your details are sent to the company for this
+          job application.
         </p>
       </form>
     );
@@ -369,18 +361,9 @@ function TitleCard({ title, children }) {
 }
 
 function JobFacts({ job }) {
-  const exp = span(job.minExp, job.maxExp);
   const facts = [
-    ["Company", job.company],
     ["Position", job.title],
     ["Job ID", job.code],
-    ["Department", job.department],
-    ["Job type", job.jobType],
-    ["Location", job.location],
-    ["Openings", job.positions],
-    ["Experience", exp && `${exp} years`],
-    ["Salary per year", span(job.minSalary, job.maxSalary, rupees)],
-    ["Skills", job.skills.join(", ")],
     ["Apply by", job.deadline],
   ].filter(([, v]) => v);
   return (

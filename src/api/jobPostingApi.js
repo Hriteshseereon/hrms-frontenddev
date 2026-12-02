@@ -1,4 +1,5 @@
-// jobPostingApi.js — Recruitment › Job Posts. Endpoints only; field mapping is in job_posting_adapter.js.
+// jobPostingApi.js — Recruitment › Job Posts, Application Forms and Application Link. Endpoints only; field mapping is in
+// job_posting_adapter.js.
 import SuperAdmin_axios from "./SuperAdmin_axios";
 
 const BASE = "/recruitment/job-postings";
@@ -7,6 +8,9 @@ const one = (id) => `${BASE}/${encodeURIComponent(id)}`;
 // The screen shows a refusal (module off, no permission) itself instead of being replaced by the access notice.
 const OPTS = { skipAccessNotice: true };
 
+/* ========================================================================== */
+/* Job Posts                                                                  */
+/* ========================================================================== */
 const jobPostingApi = {
   // GET /recruitment/job-postings
   getAll: (params) => SuperAdmin_axios.get(BASE, { ...OPTS, params }),
@@ -28,6 +32,65 @@ const jobPostingApi = {
 
   // GET /recruitment/job-postings/{id}/jd-file
   getJdFile: (id) => SuperAdmin_axios.get(`${one(id)}/jd-file`, { ...OPTS, responseType: "blob" }),
+};
+
+/* ========================================================================== */
+/* Application Forms (the apply form of a job post)                           */
+/* ========================================================================== */
+const FORMS = "/recruitment/application-forms";
+const form = (id) => `${FORMS}/${encodeURIComponent(id)}`;
+
+export const applicationFormApi = {
+  // GET /recruitment/application-forms (job_posting_id, page, page_size …)
+  getAll: (params) => SuperAdmin_axios.get(FORMS, { ...OPTS, params }),
+
+  // GET /recruitment/application-forms/{form_id}
+  getById: (id) => SuperAdmin_axios.get(form(id), OPTS),
+
+  // POST /recruitment/application-forms
+  create: (payload) => SuperAdmin_axios.post(FORMS, payload, OPTS),
+
+  // PUT /recruitment/application-forms/{form_id}
+  update: (id, payload) => SuperAdmin_axios.put(form(id), payload, OPTS),
+
+  // DELETE /recruitment/application-forms/{form_id}/questions/{question_id}
+  removeQuestion: (id, questionId) =>
+    SuperAdmin_axios.delete(`${form(id)}/questions/${encodeURIComponent(questionId)}`, OPTS),
+};
+
+/* ========================================================================== */
+/* Application link of a job post                                             */
+/* ========================================================================== */
+export const applicationLinkApi = {
+  // GET /recruitment/job-postings/{id}/application-link
+  get: (jobId) => SuperAdmin_axios.get(`${one(jobId)}/application-link`, OPTS),
+};
+
+/* ========================================================================== */
+/* Candidates applied (applications of a job post)                            */
+/* ========================================================================== */
+const APPLICATIONS = "/recruitment/candidate-applications";
+const application = (id) => `${APPLICATIONS}/${encodeURIComponent(id)}`;
+
+export const candidateApplicationApi = {
+  // GET /recruitment/candidate-applications (page, page_size, sort_by, sort_order …)
+  getAll: (params) => SuperAdmin_axios.get(APPLICATIONS, { ...OPTS, params }),
+
+  // GET /recruitment/candidate-applications/{application_id}
+  getById: (id) => SuperAdmin_axios.get(application(id), OPTS),
+
+  // GET /recruitment/candidate-applications/{application_id}/cv
+  getCv: (id) => SuperAdmin_axios.get(`${application(id)}/cv`, { ...OPTS, responseType: "blob" }),
+
+  // POST /recruitment/candidate-applications/shortlisting/run (scores only, changes nothing)
+  runShortlisting: (payload) =>
+    SuperAdmin_axios.post(`${APPLICATIONS}/shortlisting/run`, payload, OPTS),
+
+  // PATCH /recruitment/candidate-applications/{application_id}/shortlist
+  shortlist: (id) => SuperAdmin_axios.patch(`${application(id)}/shortlist`, null, OPTS),
+
+  // PATCH /recruitment/candidate-applications/{application_id}/reject
+  reject: (id, payload) => SuperAdmin_axios.patch(`${application(id)}/reject`, payload, OPTS),
 };
 
 export default jobPostingApi;

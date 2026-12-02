@@ -37,7 +37,7 @@ import Branch_api from "@/api/branch";
 import {
   isUuid,
   listOf,
-  staffLabel,
+  staffName,
   useEmployeeJobOptions,
 } from "@/features/employees/data/useEmployeeJobOptions";
 import {
@@ -1546,6 +1546,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [roleName, setRoleName] = useState(employee?.role || "Employee");
   const [managerId, setManagerId] = useState(employee?.manager_id ?? "");
   const [hrId, setHrId] = useState(employee?.hr_partner_id ?? "");
+  const [hodId, setHodId] = useState(employee?.hod_id ?? "");
   const [shiftId, setShiftId] = useState(employee?.shift_id ?? "");
 
   const companyScope = isSuperAdmin ? selectedCompanyId : sessionCompanyId;
@@ -1554,13 +1555,35 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     designations,
     roles: apiRoles,
     shifts,
-    managers: managerOptions,
-    hrs: hrOptions,
+    staff,
+    managers: deptManagers,
+    hrs: deptHrs,
+    hods: deptHods,
   } = useEmployeeJobOptions({
     deptId,
     companyId: isUuid(companyScope) ? companyScope : "",
     orgId: sessionOrgId,
   });
+
+  // Reporting Manager / HR / HOD follow the department. On edit the saved person stays listed even
+  // when they sit outside that filter, so opening or saving the form never silently drops them.
+  const pickerOptions = (rows, savedId) => {
+    const list = rows.filter((e) => e.id !== employee?.id);
+    const saved = savedId && !list.some((e) => e.id === savedId) && staff.find((e) => e.id === savedId);
+    return saved ? [saved, ...list] : list;
+  };
+  const managerOptions = pickerOptions(deptManagers, employee?.manager_id);
+  const hrOptions = pickerOptions(deptHrs, employee?.hr_partner_id);
+  const hodOptions = pickerOptions(deptHods, employee?.hod_id);
+
+  // A pick that no longer belongs to the chosen department is cleared.
+  useEffect(() => {
+    const keep = (rows, savedId) => (id) =>
+      !id || id === savedId || rows.some((e) => e.id === id) ? id : "";
+    setManagerId(keep(deptManagers, employee?.manager_id));
+    setHrId(keep(deptHrs, employee?.hr_partner_id));
+    setHodId(keep(deptHods, employee?.hod_id));
+  }, [deptManagers, deptHrs, deptHods, employee]);
 
   // Default access role: the one whose name starts with "Employee".
   useEffect(() => {
@@ -1738,6 +1761,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       role: v.role || "Employee",
       role_id: isUuid(roleObj?.id) ? roleObj.id : undefined,
       hr_partner_id: isUuid(hrId) ? hrId : undefined,
+      hod_id: isUuid(hodId) ? hodId : undefined,
       shift_id: isUuid(shiftId) ? shiftId : undefined,
       employment_type: v.employmentType || "Full-time",
       manager_id: isUuid(v.managerId) ? v.managerId : undefined,
@@ -1893,6 +1917,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       [
         ["manager_id", managerId],
         ["hr_partner_id", hrId],
+        ["hod_id", hodId],
         ["shift_id", shiftId],
       ].forEach(([key, val]) => {
         const prev = employee[key] || "";
@@ -3098,7 +3123,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                   </Select>
                 </Field>
               </FieldRow>
-              <FieldRow>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                 <Field label="Reporting Manager (Optional)">
                   <Select
                     value={managerId || "none"}
@@ -3111,11 +3136,18 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                       <SelectItem value="none">No reporting manager</SelectItem>
                       {managerOptions.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
-                          {staffLabel(e)}
+                          {staffName(e)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {!deptId
+                      ? "Select department first."
+                      : managerOptions.length
+                        ? "Employees of this department."
+                        : "No employees in this department."}
+                  </p>
                 </Field>
                 <Field label="Assign HR (Optional)">
                   <Select
@@ -3129,16 +3161,45 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                       <SelectItem value="none">No HR assigned</SelectItem>
                       {hrOptions.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
-                          {staffLabel(e)}
+                          {staffName(e)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   <p className="text-muted-foreground mt-1 text-xs">
-                    All HR approvals raised by this employee route to their HR.
+                    {!deptId
+                      ? "Select department first."
+                      : hrOptions.length
+                        ? "All HR approvals raised by this employee route to their HR."
+                        : "No HR in this department."}
                   </p>
                 </Field>
-              </FieldRow>
+                <Field label="HOD (Optional)">
+                  <Select
+                    value={hodId || "none"}
+                    onValueChange={(val) => setHodId(val === "none" ? "" : val)}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select HOD" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No HOD assigned</SelectItem>
+                      {hodOptions.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {staffName(e)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {!deptId
+                      ? "Select department first."
+                      : hodOptions.length
+                        ? "Head of the selected department."
+                        : "No HOD in this department."}
+                  </p>
+                </Field>
+              </div>
               <FieldRow>
                 <Field label="Notice Period">
                   <Select name="noticeDays" defaultValue={init.noticeDays ?? "60"}>

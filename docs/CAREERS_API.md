@@ -31,90 +31,86 @@ What the frontend uses, and what it still needs from the backend. All paths are 
    companies. Until then these routes refuse companies that do not have it.
 7. **`applicants_count`** must include rejected applicants. Please confirm. It decides between Delete and Deactivate.
 
-## Application form: new
+## Application form: connected
 
-Each job has its own form. Until these routes exist it is saved only in HR's browser.
+| Route | Used for |
+|---|---|
+| `GET /recruitment/application-forms?job_posting_id=` | Finds the form of a job |
+| `GET /recruitment/application-forms/{form_id}` | Opens the form editor |
+| `POST /recruitment/application-forms` | First save |
+| `PUT /recruitment/application-forms/{form_id}` | Later saves (only what changed), Accepting responses |
+| `DELETE /recruitment/application-forms/{form_id}/questions/{question_id}` | Deletes a saved question |
 
-- `GET /recruitment/job-postings/{id}/application-form` (login)
-- `PUT /recruitment/job-postings/{id}/application-form` (login)
+Please add:
 
-```json
-{
-  "title": "QA hiring form",
-  "description": "Please attach your latest CV.",
-  "confirmation": "Your response has been recorded.",
-  "theme": "#673ab7",
-  "fields": {
-    "location": "optional", "currentCompany": "optional", "education": "optional",
-    "experienceYears": "required", "noticeDays": "optional", "currentCtc": "hidden",
-    "expectedCtc": "optional", "skills": "required", "coverNote": "hidden"
-  },
-  "questions": [
-    { "id": "q1", "label": "Can you relocate?", "description": "", "type": "choice", "required": true, "options": ["Yes", "No"] },
-    { "id": "q2", "label": "Rate your SQL", "description": "", "type": "scale", "required": false, "options": [], "max": 5, "minLabel": "Low", "maxLabel": "High" }
-  ]
-}
-```
+1. `title`, `theme` (hex color) and `confirmation_message` (text) on the form. They are kept in HR's browser today.
+2. The other question types, if wanted: paragraph, checkboxes, dropdown, linear scale, number, date and time. The editor
+   offers only short answer and multiple choice until then.
 
-Name, email, phone and CV are always required. Each key in `fields` is `required`, `optional` or `hidden`. Keep keys
-and question IDs exactly as sent. Question types: `short`, `paragraph`, `choice`, `checkboxes`, `dropdown`, `scale`,
-`number`, `date`, `time`. A scale runs from 1 to `max` (2 to 10, default 5).
+## Application link: connected
 
-## Public apply page: new, no login
+`GET /recruitment/job-postings/{id}/application-link`. The frontend uses only its path: HR shares
+`<frontend address>/careers/apply/<job-title>/JOB-001?job=<job UUID>`.
 
-### `GET /public/jobs/{id}`
+Please change or confirm:
 
-`{id}` is the posting's UUID. Return only these fields:
+1. **Domain.** `<branch or company name>.com` is built from a name, so it may not exist or may belong to someone else,
+   and candidates would open a stranger's site. Use a domain we control: one configured URL, or a verified domain per
+   company, pointed at this frontend.
+2. **Unique reference.** `JOB-001` comes from the number in `PD-001`. Confirm that `QA-001` cannot give `JOB-001` too, and
+   that two companies cannot share a domain (two branches can have the same name).
+3. **Lookup.** The link has no UUID, so the frontend adds `?job=<UUID>` and sends it to the public routes below. Please
+   return it in the link.
+4. **Stable links.** Renaming the job or moving its branch changes the link. Links already shared must keep working.
 
-```json
-{
-  "data": {
-    "id": "0b8f6c1e-0000-4000-8000-000000000001",
-    "code": "PD-001",
-    "title": "Python Developer",
-    "company_name": "Example Company",
-    "department_name": "Engineering",
-    "job_type": "Full Time",
-    "location": "Bhubaneswar, Odisha",
-    "openings": 2,
-    "min_experience": 3,
-    "max_experience": 6,
-    "min_salary": 800000,
-    "max_salary": 1400000,
-    "skills": ["Python", "SQL"],
-    "deadline": "2026-12-31",
-    "description": "…",
-    "accepting_applications": true,
-    "application_form": { "title": "", "description": "", "fields": {}, "questions": [] }
-  }
-}
-```
+## Public apply page: connected, no login
 
-`accepting_applications` is true when the status is `Open` and the deadline has not passed (Asia/Kolkata). Return 200
-with `false` for a closed job, and 404 for an unknown one.
+| Route | Used for |
+|---|---|
+| `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form |
+| `POST /recruitment/candidate-applications` | Submits the application with the CV |
 
-### `POST /public/jobs/{id}/applications`
+Please change or confirm:
 
-`multipart/form-data`:
+1. **Accepting responses off.** Both routes must return 409 when the application form is inactive, not only when the job
+   is not open or its deadline has passed.
+2. **Skills.** `POST` always requires skills, so the form shows them as required even when HR chose optional or hidden.
+   Make `POST` follow the form's setting, as for the other fields.
+3. **More details in `GET`.** Add company name, department, job type, location, positions, experience, salary and
+   required skills if candidates should see them, and the form's `title`, `theme` and `confirmation_message`.
+4. **`POST` reply.** The candidate needs only `application_reference`. Do not return the internal IDs and the CV
+   `download_url` to a caller without login.
+5. **Error codes.** 409 means both "already applied" and "closed". Add a code to tell them apart.
 
-| Field | Type | Required |
-|---|---|---|
-| `name`, `email`, `phone` | string | Yes |
-| `cv` | file: PDF, DOC or DOCX, up to 5 MB | Yes |
-| `consent` | `true` | Yes |
-| `answers` | JSON text: question ID to a string, or a list for `checkboxes` | Yes (`{}` if none) |
-| `experience_years`, `current_ctc`, `expected_ctc`, `notice_days` | number, 0 or more | By the job's form |
-| `skills` | string, repeated once per skill | By the job's form |
-| `current_company`, `education`, `location`, `cover_note` | string | By the job's form |
+## Candidates applied: connected
 
-Validate against the job's saved form. Empty optional fields are not sent. Set `stage = Applied` and
-`source = Career Portal`. Store each answer with its question text, so later form edits do not change it.
+| Route | Used for |
+|---|---|
+| `GET /recruitment/candidate-applications` | Candidates table, form responses, counts, reports (100 per page, all pages are read) |
+| `GET /recruitment/candidate-applications/{application_id}` | CTC, notice period, company, cover note and answers |
+| `GET /recruitment/candidate-applications/{application_id}/cv` | View and download the CV |
 
-Success is 201: `{ "data": { "reference": "CND-0001" } }`. Errors use `{ "detail": "message for the candidate" }`:
-404 unknown job, 409 already applied with this email, 410 not accepting applications, 413 CV too large, 422 invalid
-field or file, 429 too many requests.
+| `POST /recruitment/candidate-applications/shortlisting/run` | Run shortlisting: ATS scores at or above the cut-off |
+| `PATCH /recruitment/candidate-applications/{application_id}/shortlist` | Shortlist |
+| `PATCH /recruitment/candidate-applications/{application_id}/reject` | Reject |
 
-Security requirements:
+Please also:
+
+- **Remarks: connected.** Reject sends `{ "remarks": "…" }` and the details return `rejection_remarks`. Please also
+  require it, return it in the list (it costs one details call per rejected candidate), and return who shortlisted or
+  rejected and when.
+- **E-mail.** Send the candidate a mail on shortlist ("your resume is shortlisted for the screening round") and, when HR
+  asks, on reject. Suggested body field on both: `"send_email": true`, with `"email_subject"` and `"email_message"`.
+  Never include the remark. Today HR's own mail opens with a ready draft; it will be replaced once this exists.
+- Return `ats_score` in the list, so scores survive on another device.
+
+Please add `notice_period`, `current_ctc`, `expected_ctc` and `current_company` to the list: without them the details
+route is called once per candidate. `status` values must be `Applied`, `Shortlisted`, `Interviewing`, `Finalised`,
+`Offered`, `Onboarding` or `Rejected`. Add, edit, interviews and offers are saved in the browser until their routes
+exist.
+
+## Security requirements
+
 
 - Rate limit by IP address, and add a captcha before going live.
 - Check the CV's content as well as its extension, and generate the stored file name.

@@ -4,14 +4,17 @@ import axios from "axios";
 // A plain client: the shared one attaches the HR token and redirects to sign-in on 401.
 const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL, timeout: 60000 });
 
-const BASE = "/public/jobs";
+/* ========================================================================== */
+/* Candidate application form (public)                                        */
+/* ========================================================================== */
+const BASE = "/recruitment/candidate-applications";
 
 const careersApi = {
-  // GET /public/jobs/{id}
-  getJob: (id) => http.get(`${BASE}/${encodeURIComponent(id)}`),
+  // GET /recruitment/candidate-applications/form/{job_posting_id}
+  getForm: (jobId) => http.get(`${BASE}/form/${encodeURIComponent(jobId)}`),
 
-  // POST /public/jobs/{id}/applications (multipart)
-  apply: (id, formData) => http.post(`${BASE}/${encodeURIComponent(id)}/applications`, formData),
+  // POST /recruitment/candidate-applications (multipart)
+  apply: (formData) => http.post(BASE, formData),
 };
 
 export default careersApi;

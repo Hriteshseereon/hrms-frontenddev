@@ -40,6 +40,7 @@ import {
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { apiErrorText, jdField, statusField } from "@/features/recruitment/data/job_posting_adapter";
 import {
+  copyApplyLink,
   deleteJob,
   downloadJd,
   fetchJob,
@@ -187,10 +188,10 @@ export function PostingsWorkspace() {
 
   async function copyLink(p) {
     try {
-      await navigator.clipboard.writeText(careerLink(p.id));
+      await copyApplyLink(p.id);
       toast.success("Apply link copied");
-    } catch {
-      toast.error("Could not copy the link");
+    } catch (err) {
+      toast.error(err.message);
     }
   }
 

@@ -134,7 +134,7 @@ export const findDuplicateApplicant = (email, jobId) =>
     ) ?? null;
 
 export function addApplicant(input, by) {
-  const id = `CND-${String(applicantStore.get().reduce((m, a) => Math.max(m, Number(a.id.replace(/\D/g, "")) || 0), 0) + 1).padStart(3, "0")}`;
+  const id = `CND-${String(applicantStore.get().reduce((m, a) => Math.max(m, Number(/^CND-(\d+)$/.exec(a.id)?.[1]) || 0), 0) + 1).padStart(3, "0")}`;
   const row = {
     ...input,
     id,
@@ -258,7 +258,7 @@ export function rejectApplicant(id, by, reason) {
   patch(id, (a) =>
     log({ ...a, stage: "Rejected", rejectedReason: reason }, by.name, `Rejected — ${reason}`),
   );
-  return { ok: true, message: "Candidate rejected; regret e-mail queued." };
+  return { ok: true, message: "Candidate rejected." };
 }
 
 /* ------------------------------------ Interviews ------------------------------------ */

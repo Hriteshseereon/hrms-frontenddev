@@ -751,7 +751,7 @@ function useBaseReports(fy = "FY 2026-27") {
         "Stage",
       ],
       rows: applicants.map((a) => [
-        a.id,
+        a.code || a.id,
         a.name,
         a.jobTitle,
         jobPosts.find((j) => j.id === a.jobId)?.jobType ?? "—",

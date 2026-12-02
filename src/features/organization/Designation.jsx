@@ -110,11 +110,12 @@ function normalizeDesignation(item) {
   };
 }
 
-// Marks who counts as HR / Manager / CEO: the HR and Manager pickers list employees by this type.
+// Marks who counts as HR / Manager / CEO / HOD: the HR and HOD pickers list employees by this type.
 const DESIGNATION_TYPES = [
   { value: "hr", label: "HR" },
   { value: "manager", label: "Manager" },
   { value: "ceo", label: "CEO" },
+  { value: "hod", label: "HOD" },
 ];
 
 const TEMPLATE_HEADERS = [
@@ -559,7 +560,7 @@ export default function Designation() {
       ["Designation Code", "No", "Optional — auto-generated if blank (e.g. SE-01)"],
       ["Designation Year", "No", "Whole number of years, 0 to 99 (e.g. 3)"],
       ["Department Name", "No", "Must match an existing department name exactly"],
-      ["Designation Type", "No", "hr, manager or ceo (leave blank for none)"],
+      ["Designation Type", "No", "hr, manager, ceo or hod (leave blank for none)"],
       [],
       ["Delete the sample row in the Designations sheet before uploading."],
     ]);
@@ -644,7 +645,7 @@ export default function Designation() {
           return errors.push(`Row ${line}: Department "${deptInput}" does not exist.`);
         }
         if (typeInput && !DESIGNATION_TYPES.some((t) => t.value === typeInput)) {
-          return errors.push(`Row ${line}: Designation Type must be hr, manager or ceo.`);
+          return errors.push(`Row ${line}: Designation Type must be hr, manager, ceo or hod.`);
         }
         const key = `${name.toLowerCase()}|${(department || "").toLowerCase()}`;
         if (seen.has(key)) {
@@ -1136,7 +1137,7 @@ export default function Designation() {
                 ))}
               </select>
               <p className={`mt-2 text-xs ${mutedClass}`}>
-                People with an HR or Manager type are listed in the HR and Manager pickers.
+                People with an HR or HOD type are listed in the HR and HOD pickers of their department.
               </p>
             </div>
 

@@ -14,7 +14,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { useJobPostings } from "@/features/recruitment/integration/useJobPostings";
+import {
+  useLoadCandidates,
+  useJobPostings,
+} from "@/features/recruitment/integration/useJobPostings";
 import { useReports, REPORT_CATEGORIES, reportsForRole } from "@/features/reports/data/reports";
 import {
   AiReportStudio,
@@ -90,6 +93,7 @@ function ReportsPage() {
   const me = useCurrentUser();
   const [fy, setFy] = useState("FY 2026-27");
   useJobPostings(); // the Job Postings report lists the company's real posts
+  useLoadCandidates(); // and the Candidate Pipeline its real candidates
   const all = useReports(fy);
   const reports = useMemo(() => reportsForRole(all, me.role), [all, me.role]);
   const [category, setCategory] = useState("all");

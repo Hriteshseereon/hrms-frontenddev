@@ -171,7 +171,7 @@ function ShortlistedTab({ rows }) {
                 </td>
                 <td className="p-3 text-xs">{a.jobTitle}</td>
                 <td className="p-3 text-xs">
-                  {a.shortlist?.how} · {a.shortlist?.on}
+                  {a.shortlist ? `${a.shortlist.how} · ${a.shortlist.on}` : "—"}
                   <div className="text-muted-foreground">{a.shortlist?.by}</div>
                 </td>
                 <td className="p-3 font-bold">{a.ats?.score ?? "—"}</td>

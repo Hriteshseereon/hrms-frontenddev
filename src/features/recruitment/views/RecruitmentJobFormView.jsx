@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import {
   Select,
   SelectContent,
@@ -33,19 +34,24 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  jobFormStore,
   useScopedApplicants,
   useScopedJobPosts,
 } from "@/features/recruitment/data/recruitment-engine";
-import { useJobPostings } from "@/features/recruitment/integration/useJobPostings";
+import {
+  copyApplyLink,
+  useApplicationForm,
+  useApplyLink,
+  useLoadCandidates,
+  useJobPostings,
+} from "@/features/recruitment/integration/useJobPostings";
 import {
   copyQuestion,
   FORM_FIELDS,
-  formOf,
   formProblem,
   hasOptions,
   newQuestion,
   QUESTION_TYPES,
+  SAVED_TYPES,
   scalePoints,
   THEMES,
 } from "@/features/recruitment/data/application-form";
@@ -67,29 +73,48 @@ export default function RecruitmentJobFormView() {
         </CardContent>
       </Card>
     );
-  return <FormEditor key={job.id} job={job} />;
+  return <JobForm key={job.id} job={job} />;
 }
 
-/** The store keeps a change in memory when the browser's storage is full, so check that it was really written. */
-function isStored(jobId, form) {
-  try {
-    const all = JSON.parse(window.localStorage.getItem("seereon.recruit.job-forms") ?? "{}");
-    return JSON.stringify(all[jobId]) === JSON.stringify(form);
-  } catch {
-    return false;
-  }
+/** Loads the job's form, then opens the editor. Nothing can be edited until it is known whether a form exists. */
+function JobForm({ job }) {
+  const api = useApplicationForm(job.id);
+  if (api.status === "ready") return <FormEditor job={job} api={api} />;
+  return (
+    <Card className="shadow-card">
+      <CardContent className="text-muted-foreground space-y-3 p-10 text-center text-sm">
+        {api.status === "loading" ? (
+          "Loading form…"
+        ) : (
+          <>
+            <div className="text-destructive">{api.error}</div>
+            <Button size="sm" variant="outline" onClick={api.reload}>
+              Try again
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
 }
 
 const LINE_INPUT =
   "rounded-none border-0 border-b bg-transparent px-0 shadow-none focus-visible:border-[var(--t)] focus-visible:ring-0";
 
-function FormEditor({ job }) {
-  const [form, setForm] = useState(() => formOf(jobFormStore.get()[job.id]));
-  const [dirty, setDirty] = useState(false);
+function FormEditor({ job, api }) {
+  const [form, setForm] = useState(api.initial);
+  const [dirty, setDirty] = useState(api.draft);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(null); // question waiting for confirmation
   // Result of the last save, shown next to both Save buttons: { ok, text }.
-  const [result, setResult] = useState(null);
+  const [result, setResult] = useState(
+    api.draft
+      ? { ok: false, text: "This form is only in this browser. Save it to send it to the server." }
+      : null,
+  );
   const [tab, setTab] = useState("questions");
   const [active, setActive] = useState("title");
+  const candidates = useLoadCandidates();
   const responses = useScopedApplicants().filter((a) => a.jobId === job.id);
 
   const change = (patch) => {
@@ -113,7 +138,8 @@ function FormEditor({ job }) {
     change({ questions: list });
   };
 
-  function save() {
+  async function save() {
+    if (busy) return false;
     const problem = formProblem(form);
     if (problem) {
       setTab("questions");
@@ -134,29 +160,67 @@ function FormEditor({ job }) {
         options: hasOptions(q.type) ? q.options.map((o) => o.trim()) : [],
       })),
     };
-    jobFormStore.set((all) => ({ ...all, [job.id]: clean }));
-    setForm(clean);
-    if (!isStored(job.id, clean)) {
-      const text = "Not saved: this browser's storage is full or blocked.";
-      setDirty(true);
-      setResult({ ok: false, text });
-      toast.error(text);
+    const at = form.questions.findIndex((q) => q.id === active);
+    setBusy(true);
+    try {
+      const next = await api.save(clean);
+      setForm(next);
+      // A new question got its server id: keep the same card selected.
+      if (at >= 0 && next.questions[at]) setActive(next.questions[at].id);
+      setDirty(false);
+      const text = `Saved at ${new Date().toLocaleTimeString()}`;
+      setResult({ ok: true, text });
+      toast.success(`Application form of ${job.code} saved`);
+      return true;
+    } catch (err) {
+      setResult({ ok: false, text: `Not saved. ${err.message}` });
+      toast.error(err.message);
       return false;
+    } finally {
+      setBusy(false);
     }
-    setDirty(false);
-    const text = `Saved in this browser at ${new Date().toLocaleTimeString()}. Not sent to the server yet.`;
-    setResult({ ok: true, text });
-    toast.success(`Application form of ${job.code}: ${text}`);
-    return true;
   }
+
+  const dropQuestion = (id) => change({ questions: form.questions.filter((x) => x.id !== id) });
+
+  /** A question the server has: deleted there first, then here. Other unsaved changes stay. */
+  async function deleteSaved() {
+    const q = deleting;
+    setDeleting(null);
+    setBusy(true);
+    try {
+      const { archived } = await api.removeQuestion(q.id);
+      setForm((f) => ({ ...f, questions: f.questions.filter((x) => x.id !== q.id) }));
+      const text = archived ? "Question archived: it already has answers" : "Question deleted";
+      setResult(dirty ? null : { ok: true, text });
+      toast.success(text);
+    } catch (err) {
+      setResult({ ok: false, text: err.message });
+      toast.error(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** The preview shows the saved form, so pending changes are saved first. */
-  const preview = () => {
-    if (!dirty || save()) window.open(careerLink(job.id), "_blank", "noopener");
+  const preview = async () => {
+    if (!dirty) {
+      window.open(careerLink(job.id), "_blank", "noopener");
+      return;
+    }
+    // Opened now: after the save has finished the browser would block it as a pop-up.
+    const tab = window.open("", "_blank");
+    if (await save()) {
+      if (tab) {
+        tab.opener = null;
+        tab.location.href = careerLink(job.id);
+      }
+    } else tab?.close();
   };
   const copy = () =>
-    navigator.clipboard.writeText(careerLink(job.id)).then(
+    copyApplyLink(job.id).then(
       () => toast.success("Apply link copied"),
-      () => toast.error("Could not copy the link"),
+      (e) => toast.error(e.message),
     );
 
   const card = (id) => ({
@@ -171,7 +235,14 @@ function FormEditor({ job }) {
 
   return (
     <div style={{ "--t": form.theme }} className="overflow-clip rounded-xl border">
-      <div className="bg-card sticky top-16 z-20 border-b">
+      <ConfirmDeleteDialog
+        open={Boolean(deleting)}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title="Delete this question?"
+        description={`"${deleting?.label ?? ""}" is deleted from the form now. You do not need to save.`}
+        onConfirm={deleteSaved}
+      />
+      <div className="bg-card sticky top-16 z-20 border-b" inert={busy}>
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
           <Button asChild size="icon" variant="ghost" aria-label="All job posts">
             <Link href="/org/recruitment/postings">
@@ -212,7 +283,7 @@ function FormEditor({ job }) {
             className="bg-[var(--t)] text-white hover:bg-[var(--t)] hover:brightness-110"
             onClick={save}
           >
-            Save form
+            {busy ? "Saving…" : "Save form"}
           </Button>
         </div>
         <div role="tablist" className="flex justify-center gap-6">
@@ -240,6 +311,8 @@ function FormEditor({ job }) {
 
       <div
         className="px-3 py-4"
+        inert={busy}
+        aria-busy={busy}
         style={{ background: "color-mix(in srgb, var(--t) 12%, var(--background))" }}
       >
         {tab === "questions" && (
@@ -323,7 +396,7 @@ function FormEditor({ job }) {
                         <Tool
                           label="Delete question"
                           onClick={() =>
-                            change({ questions: form.questions.filter((x) => x.id !== q.id) })
+                            api.isSavedQuestion(q.id) ? setDeleting(q) : dropQuestion(q.id)
                           }
                         >
                           <Trash2 className="h-4 w-4" />
@@ -343,7 +416,7 @@ function FormEditor({ job }) {
                     className="bg-[var(--t)] text-white hover:bg-[var(--t)] hover:brightness-110"
                     onClick={save}
                   >
-                    Save
+                    {busy ? "Saving…" : "Save"}
                   </Button>
                 </div>
               </div>
@@ -363,6 +436,11 @@ function FormEditor({ job }) {
                 </Link>
               </Button>
             </div>
+            {candidates.error && (
+              <div role="alert" className="text-destructive text-sm">
+                {candidates.error}
+              </div>
+            )}
             {responses.map((a) => (
               <div key={a.id} className="bg-card rounded-lg border p-6 text-sm">
                 <div className="font-medium">{a.name}</div>
@@ -386,6 +464,21 @@ function FormEditor({ job }) {
 
         {tab === "settings" && (
           <div className="bg-card mx-auto max-w-[770px] space-y-6 rounded-lg border p-6">
+            <label className="flex items-center justify-between gap-3 text-sm font-medium">
+              Accepting responses
+              <Switch
+                checked={form.active}
+                disabled={!form.formId}
+                onCheckedChange={(active) => change({ active })}
+              />
+            </label>
+            {!form.formId && (
+              <p className="text-muted-foreground text-xs">Available after the form is saved.</p>
+            )}
+            <p className="text-muted-foreground border-t pt-4 text-xs">
+              The form title, theme color and confirmation message are kept in this browser only:
+              the server cannot store them yet.
+            </p>
             <div className="space-y-2">
               <Label>Theme color</Label>
               <div className="flex flex-wrap gap-2">
@@ -417,12 +510,21 @@ function FormEditor({ job }) {
             </div>
             <div className="space-y-2">
               <Label>Apply link</Label>
-              <p className="text-sm break-all">{careerLink(job.id)}</p>
+              <ApplyLink job={job} />
             </div>
           </div>
         )}
       </div>
     </div>
+  );
+}
+
+function ApplyLink({ job }) {
+  const { link, error } = useApplyLink(job);
+  return (
+    <p className={cn("text-sm break-all", error && "text-destructive")}>
+      {link || error || "Loading…"}
+    </p>
   );
 }
 
@@ -483,11 +585,13 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {QUESTION_TYPES.map((t) => (
-              <SelectItem key={t.value} value={t.value}>
-                {t.label}
-              </SelectItem>
-            ))}
+            {QUESTION_TYPES.filter((t) => SAVED_TYPES.includes(t.value) || t.value === q.type).map(
+              (t) => (
+                <SelectItem key={t.value} value={t.value} disabled={!SAVED_TYPES.includes(t.value)}>
+                  {t.label}
+                </SelectItem>
+              ),
+            )}
           </SelectContent>
         </Select>
       </div>
@@ -514,7 +618,12 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
               />
               <Tool
                 label={`Remove option ${k + 1}`}
-                onClick={() => onChange({ options: q.options.filter((_, i) => i !== k) })}
+                onClick={() =>
+                  onChange({
+                    options: q.options.filter((_, i) => i !== k),
+                    optionIds: (q.optionIds ?? []).filter((_, i) => i !== k),
+                  })
+                }
               >
                 <X className="h-4 w-4" />
               </Tool>

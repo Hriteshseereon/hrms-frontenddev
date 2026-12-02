@@ -10,12 +10,16 @@ import {
   useCandidates,
   useHires,
 } from "@/features/recruitment/data/recruitment-store";
+import { DecisionDialog } from "@/features/recruitment/components/CandidatesWorkspace";
+import { useScopedApplicants } from "@/features/recruitment/data/recruitment-engine";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 export function PipelineWorkspace() {
   const candidates = useCandidates();
   const hires = useHires();
   const [detail, setDetail] = useState(null);
+  const applicants = useScopedApplicants();
+  const [shortlisting, setShortlisting] = useState(null); // candidate id
 
   function move(id, dir) {
     const current = candidates.find((c) => c.id === id);
@@ -24,6 +28,14 @@ export function PipelineWorkspace() {
     const next = PIPELINE_STAGES[idx + dir];
     if (!next) return;
     // Only Applied ⇄ Shortlisted is a manual move; later stages come from interviews, offers and the welcome e-mail.
+    if (current.stage === "Applied" && next === "Shortlisted") {
+      setShortlisting(id);
+      return;
+    }
+    if (current.api && current.stage === "Shortlisted" && next === "Applied") {
+      toast.info("Shortlisting a candidate who applied online cannot be undone.");
+      return;
+    }
     const r = moveCandidate(id, next);
     toast[r.ok ? "success" : "info"](r.message);
   }
@@ -154,6 +166,14 @@ export function PipelineWorkspace() {
         </CardContent>
       </Card>
 
+      {shortlisting && (
+        <DecisionDialog
+          key={shortlisting}
+          a={applicants.find((a) => a.id === shortlisting)}
+          shortlist
+          onClose={() => setShortlisting(null)}
+        />
+      )}
       {detail &&
         (() => {
           const c = candidates.find((x) => x.id === detail.joinedFrom);

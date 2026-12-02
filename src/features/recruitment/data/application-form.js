@@ -6,7 +6,7 @@ export const FORM_FIELDS = [
   { key: "currentCompany", label: "Current company" },
   { key: "education", label: "Highest education" },
   { key: "experienceYears", label: "Total experience (years)", number: true, step: "0.5" },
-  { key: "noticeDays", label: "Notice period (days)", number: true },
+  { key: "noticeDays", label: "Notice period (days)", number: true, whole: true },
   { key: "currentCtc", label: "Current CTC (₹ per year)", number: true },
   { key: "expectedCtc", label: "Expected CTC (₹ per year)", number: true },
   { key: "skills", label: "Skills", help: "Separate with commas, e.g. React, Node.js, SQL" },
@@ -24,6 +24,8 @@ export const QUESTION_TYPES = [
   { value: "date", label: "Date" },
   { value: "time", label: "Time" },
 ];
+/** Types the backend can store. The others can only be in forms made before it was connected. */
+export const SAVED_TYPES = ["short", "choice"];
 export const hasOptions = (type) => ["choice", "checkboxes", "dropdown"].includes(type);
 
 export const THEMES = [
@@ -46,6 +48,8 @@ const DEFAULT_FIELDS = Object.fromEntries(
 
 /** A job without a saved form gets the default one. */
 export const formOf = (saved) => ({
+  formId: saved?.formId ?? null,
+  active: saved?.active ?? true,
   title: saved?.title ?? "",
   description: saved?.description ?? "",
   confirmation: saved?.confirmation ?? "",
@@ -63,7 +67,12 @@ export const newQuestion = () => ({
   required: false,
   options: ["Option 1", "Option 2"],
 });
-export const copyQuestion = (q) => ({ ...q, id: newId(), options: [...q.options] });
+export const copyQuestion = (q) => ({
+  ...q,
+  id: newId(),
+  options: [...q.options],
+  optionIds: [],
+});
 
 /** Points of a linear scale: 1 to `max`. */
 export const scalePoints = (q) => Array.from({ length: q.max ?? 5 }, (_, i) => String(i + 1));
@@ -73,6 +82,8 @@ export function formProblem(form) {
   for (const [i, q] of form.questions.entries()) {
     const bad = (message) => ({ id: q.id, message: `Question ${i + 1} ${message}` });
     if (!q.label.trim()) return bad("has no text.");
+    if (!SAVED_TYPES.includes(q.type))
+      return bad("uses a type the server cannot store. Choose Short answer or Multiple choice.");
     if (!hasOptions(q.type)) continue;
     const opts = q.options.map((o) => o.trim().toLowerCase());
     if (opts.length < 2 || opts.some((o) => !o))
@@ -94,6 +105,8 @@ export function answerErrors(form, values, answers) {
     if (mode === "required" && (blank(v) || (f.key === "skills" && !v.replace(/[,\s]/g, ""))))
       e[f.key] = "This is a required question";
     else if (f.number && !blank(v) && !(Number(v) >= 0)) e[f.key] = "Must be 0 or more";
+    else if (f.whole && !blank(v) && !Number.isInteger(Number(v)))
+      e[f.key] = "Must be a whole number";
   }
   for (const q of form.questions) {
     const v = answers[q.id];
@@ -105,9 +118,3 @@ export function answerErrors(form, values, answers) {
   }
   return e;
 }
-
-/** Answers stored on the applicant: a copy with the question text, so later form edits do not change them. */
-export const answerSnapshot = (form, answers) =>
-  form.questions
-    .filter((q) => !blank(answers[q.id]))
-    .map((q) => ({ id: q.id, question: q.label, answer: [].concat(answers[q.id]) }));

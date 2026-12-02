@@ -21,7 +21,6 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import {
   apiErrorText,
   formOfJob,
@@ -36,6 +35,7 @@ import {
   downloadJd,
   moveJob,
   updateJob,
+  useApplyLink,
 } from "@/features/recruitment/integration/useJobPostings";
 import {
   ensureJobLocation,
@@ -354,6 +354,7 @@ export function JobDialog({ job, onClose, onSaved }) {
 }
 
 export function ViewJobDialog({ job, onClose, onEdit }) {
+  const apply = useApplyLink(job);
   const details = [
     ["Status", job.status],
     ["Company", job.companyName],
@@ -371,7 +372,7 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
     ["Created", job.createdOn],
     ["Required skills", job.skills, true],
     ["Job summary", job.description, true],
-    ["Apply link", careerLink(job.id), true],
+    ["Apply link", apply.link || apply.error || "Loading…", true],
   ];
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
