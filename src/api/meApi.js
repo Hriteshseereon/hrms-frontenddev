@@ -25,6 +25,9 @@ export const uploadMyPhoto = async (file) => {
 
 export const deleteMyPhoto = async () => (await SuperAdmin_axios.delete("/me/photo")).data;
 
+/** The signed-in employee's own ID card (PDF, front + back). Returns the axios response (blob + headers). */
+export const downloadMyIdCard = async () => SuperAdmin_axios.get("/me/id-card", { responseType: "blob" });
+
 export const getPasswordPolicy = async () => (await SuperAdmin_axios.get("/auth/password-policy")).data;
 
 export const changeMyPassword = async (body) =>

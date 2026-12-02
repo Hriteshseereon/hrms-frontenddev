@@ -1,12 +1,15 @@
 import {
   createEmployee as createEmployeeApi,
+  blobErrorMessage,
   downloadEmployeeFormXiii,
+  downloadEmployeeIdCard,
   getEmployees,
   getEmployeeById,
   getEmployeeDocuments,
   getPayComponents,
   patchEmployeeForm,
   resolveApiUrl,
+  saveBlobResponse,
 } from "@/api/employeeApi";
 import { organizationApi } from "@/api/organizationApi";
 import {
@@ -25,6 +28,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -209,6 +213,7 @@ function Employees() {
   const [apiError, setApiError] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [downloadingFormXiiiId, setDownloadingFormXiiiId] = useState(null);
+  const [downloadingIdCardId, setDownloadingIdCardId] = useState(null);
   // "Make / Remove Company Admin": { employee, mode, companyId } while the confirm card is open.
   const [adminAction, setAdminAction] = useState(null);
   const canSetCompanyAdmin = canManageCompanyAdmins(roleUpper);
@@ -376,6 +381,24 @@ function Employees() {
       toast.error(String(message));
     } finally {
       setDownloadingFormXiiiId(null);
+    }
+  };
+
+  /** ID card (PDF, front + back) in the employee's company logo and colour. */
+  const downloadIdCard = async (employee) => {
+    if (!employee?.id) {
+      toast.error("Employee ID is missing; the ID card cannot be downloaded.");
+      return;
+    }
+    setDownloadingIdCardId(employee.id);
+    try {
+      const response = await downloadEmployeeIdCard(employee.id);
+      saveBlobResponse(response, `ID_Card_${employee.employee_code || employee.id}.pdf`);
+      toast.success(`ID card downloaded for ${employee.name}`);
+    } catch (error) {
+      toast.error(await blobErrorMessage(error, "Could not download the ID card."));
+    } finally {
+      setDownloadingIdCardId(null);
     }
   };
 
@@ -672,6 +695,21 @@ function Employees() {
                                 <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
                                 <Download className="h-4 w-4" />
+                              )}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              onClick={() => downloadIdCard(e)}
+                              disabled={downloadingIdCardId === e.id}
+                              aria-label={`Download ID card for ${e.name}`}
+                              title="Download ID card"
+                            >
+                              {downloadingIdCardId === e.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <IdCard className="h-4 w-4" />
                               )}
                             </Button>
                             <Button
@@ -1026,6 +1064,9 @@ function Field({ label, children, required, field }) {
 /** `name` is the multipart field name sent to the backend (see POST /employees/form). */
 function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onPreviewExisting }) {
   const inputRef = useRef(null);
+  // The box (<label>) points at its file input explicitly: without it the label "clicks" its first button, so a box
+  // that already had a file (preview button first) opened the preview instead of the file picker.
+  const inputId = useId();
   const uploadError = useContext(FormErrorsContext)[name];
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -1045,7 +1086,10 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
   return (
     <div className="space-y-1.5">
       <Label className="text-muted-foreground text-xs font-medium">{label}</Label>
-      <label className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition">
+      <label
+        htmlFor={inputId}
+        className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <div className="bg-gradient-emerald grid h-8 w-8 shrink-0 place-items-center rounded-md text-white">
             <Upload className="h-4 w-4" />
@@ -1108,6 +1152,7 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
         )}
         <input
           ref={inputRef}
+          id={inputId}
           type="file"
           name={name}
           className="hidden"
@@ -2725,8 +2770,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="e_signature"
                   label="E-Signature"
-                  existing={existingDocs["e_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("e_signature", "e_signature")}
+                  existing={
+                    existingDocs["e_signature"] ??
+                    (employee?.e_signature_url ? { file_name: "E-signature" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc("e_signature", "E-Signature", employee?.e_signature_url)
+                  }
                   file={docFiles["e_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
@@ -2734,8 +2784,17 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="employer_signature"
                   label="Signature of the Employer"
-                  existing={existingDocs["employer_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("employer_signature", "employer_signature")}
+                  existing={
+                    existingDocs["employer_signature"] ??
+                    (employee?.employer_signature_url ? { file_name: "Signature of the employer" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc(
+                      "employer_signature",
+                      "Signature of the Employer",
+                      employee?.employer_signature_url,
+                    )
+                  }
                   file={docFiles["employer_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}

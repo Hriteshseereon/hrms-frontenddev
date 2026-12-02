@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, UserCircle, KeyRound, ShieldAlert, Trash2, Monitor, History } from "lucide-react";
+import { Camera, UserCircle, KeyRound, ShieldAlert, Trash2, Monitor, History, IdCard, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -20,6 +20,7 @@ import { Palette } from "lucide-react";
 import {
   changeMyPassword,
   deleteMyPhoto,
+  downloadMyIdCard,
   getLoginHistory,
   getMe,
   getMySecurity,
@@ -31,7 +32,7 @@ import {
   signOutAndRedirect,
   uploadMyPhoto,
 } from "@/api/meApi";
-import { resolveApiUrl } from "@/api/employeeApi";
+import { blobErrorMessage, resolveApiUrl, saveBlobResponse } from "@/api/employeeApi";
 
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const fmtDateTime = (v) => (v ? new Date(v).toLocaleString() : "—");
@@ -117,6 +118,21 @@ function EmpProfile() {
     }
   }
 
+  // Own ID card (PDF, front + back) in the company's logo and colour.
+  const [cardBusy, setCardBusy] = useState(false);
+  async function onDownloadIdCard() {
+    setCardBusy(true);
+    try {
+      const response = await downloadMyIdCard();
+      saveBlobResponse(response, `ID_Card_${profile?.employee_code || "employee"}.pdf`);
+      toast.success("ID card downloaded");
+    } catch (err) {
+      toast.error(await blobErrorMessage(err, "Could not download your ID card."));
+    } finally {
+      setCardBusy(false);
+    }
+  }
+
   // The signed photo URL expires (~15 min): when the image fails to load, refetch /me once for a fresh one.
   const onPhotoStatus = (status) => {
     if (status === "error" && !retried.current) {
@@ -183,6 +199,9 @@ function EmpProfile() {
             </div>
           </div>
           <div className="ml-auto flex gap-2">
+            <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
+              {cardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <IdCard className="h-4 w-4" />} Download ID card
+            </Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
               <Camera className="h-4 w-4" /> Change photo
             </Button>
