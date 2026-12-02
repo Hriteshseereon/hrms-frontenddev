@@ -38,6 +38,7 @@ import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
+import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
 import {
   DAY_STATUS,
   applyCorrection,
@@ -85,8 +86,10 @@ const fromServerRow = (o) => {
   }));
   const date = String(o.date ?? "").slice(0, 10);
   const stub = {
-    key: `${o.emp_code}|${date}`,
+    // The row has the same id in attendance_records (original) and attendance_sheet_updated (modified).
+    key: o.key ?? `${o.emp_code}|${date}`,
     code: String(o.emp_code ?? ""),
+    employeeId: o.employee_id ?? null,
     date,
     punches,
     devices: o.device ?? "",
@@ -105,6 +108,12 @@ const fromServerRevision = (r) => ({
   by: r.by ?? "",
   at: r.at ?? null,
 });
+/** The punch times a row lists: an edited row shows its edited first in / last out, not the sheet's. */
+const punchTimes = (r) => {
+  const times = r.punches.map((p) => p.time);
+  if (!r.corrected) return times;
+  return [r.inTime, ...times.slice(1, -1), r.outTime].filter(Boolean);
+};
 /** The revision in force for a row: the latest one, unless that one went back to the original. */
 const currentRevision = (list) => {
   const last = list?.[list.length - 1];
@@ -131,6 +140,7 @@ export function AttendanceSheetUploadTab() {
   const [editing, setEditing] = useState(null); // { key, inTime, outTime, reason } for the row being revised
   const [view, setView] = useState("updated"); // which table is shown: "original" (as uploaded) or "updated"
   const [historyKey, setHistoryKey] = useState(null); // row whose version history is open
+  const [person, setPerson] = useState(null); // employee whose day / week / month window is open: { id, code }
   const userName = useSessionStore((s) => s.fullName) || "You";
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -179,7 +189,7 @@ export function AttendanceSheetUploadTab() {
         const fixes = {};
         const ids = {};
         listIn(updated, "items").forEach((u) => {
-          const key = `${u.emp_code}|${String(u.date).slice(0, 10)}`;
+          const key = u.key ?? `${u.emp_code}|${String(u.date).slice(0, 10)}`;
           ids[key] = u.id;
           fixes[key] = (u.history ?? []).map(fromServerRevision);
         });
@@ -269,6 +279,10 @@ export function AttendanceSheetUploadTab() {
         }
         const total = results.reduce((t, r) => t + (r.rows ?? 0), 0);
         toast.success(`${total} attendance row(s) saved from ${results.length} file(s)`);
+        const exists = results.reduce((t, r) => t + (r.already_exists ?? 0), 0);
+        const unknown = results.reduce((t, r) => t + (r.no_employee ?? 0), 0);
+        if (exists) toast.warning(`${exists} row(s) not uploaded: attendance already exists for that employee and day`);
+        if (unknown) toast.warning(`${unknown} row(s) not uploaded: no employee has that biometric code`);
         return;
       }
       const read = [];
@@ -576,7 +590,20 @@ export function AttendanceSheetUploadTab() {
                     const edit = updatedView && editing?.key === r.key ? editing : null;
                     return (
                     <tr key={r.key} className={cn("hover:bg-muted/30", edit && "bg-primary/5")}>
-                      <td className="p-3 font-medium">{r.code}</td>
+                      <td className="p-3 font-medium">
+                        {r.employeeId ? (
+                          <button
+                            type="button"
+                            className="text-primary hover:underline"
+                            title="Day wise, week wise and month wise attendance of this employee"
+                            onClick={() => setPerson({ id: r.employeeId, code: r.code })}
+                          >
+                            {r.code}
+                          </button>
+                        ) : (
+                          r.code
+                        )}
+                      </td>
                       <td className="p-3 whitespace-nowrap">{displayDate(r.date)}</td>
                       <td className="p-3">
                         {edit ? (
@@ -609,7 +636,7 @@ export function AttendanceSheetUploadTab() {
                       </td>
                       <td className="p-3 whitespace-nowrap">{hoursLabel(r.worked)}</td>
                       <td className="text-muted-foreground p-3 text-xs">
-                        {r.punches.map((p) => p.time).join(" · ")}
+                        {punchTimes(r).join(" · ")}
                         {r.extra && (
                           <span className="text-gold ml-2 inline-flex items-center gap-1">
                             <AlertTriangle className="h-3 w-3" /> {r.punches.length} punches
@@ -710,12 +737,13 @@ export function AttendanceSheetUploadTab() {
             <Card className="shadow-card border-destructive/30">
               <CardContent className="space-y-2 p-4">
                 <div className="text-destructive flex items-center gap-2 text-sm font-semibold">
-                  <AlertTriangle className="h-4 w-4" /> {rejected.length} line(s) could not be read
+                  <AlertTriangle className="h-4 w-4" /> {rejected.length} row(s) were not uploaded
                 </div>
                 <div className="text-muted-foreground max-h-40 space-y-1 overflow-y-auto text-xs">
                   {rejected.slice(0, 50).map((r, i) => (
                     <div key={i}>
-                      {r.file} · line {r.line} · {r.reason}
+                      {r.file}
+                      {r.line != null ? ` · line ${r.line}` : ""} · {r.reason}
                       {r.raw ? ` · ${r.raw}` : ""}
                     </div>
                   ))}
@@ -725,6 +753,8 @@ export function AttendanceSheetUploadTab() {
           )}
         </>
       )}
+
+      <EmployeeSheetAttendanceDialog employee={person} day={day} view={view} onClose={() => setPerson(null)} />
 
       <Dialog open={!!historyRow} onOpenChange={(open) => !open && setHistoryKey(null)}>
         <DialogContent className="max-w-2xl">

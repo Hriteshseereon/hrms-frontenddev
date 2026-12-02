@@ -195,6 +195,7 @@ export const attendanceApi = {
  *   GET  /attendance/sheet-uploads/updated?date=    -> { items: [Row + { is_edited, edit_reason, edited_by, edited_at, history }] }
  *   PUT  /attendance/sheet-uploads/updated/{id}     <- { in_time, out_time, reason }   -> updated Row
  *   POST /attendance/sheet-uploads/updated/{id}/revert                                 -> updated Row
+ *   GET  /attendance/sheet-uploads/employee/{id}?from=&to=  -> { employee, original: [Row], updated: [Row] }
  * The file is read and paired into day rows on the server (app/services/attendance_sheet_parser.py).
  */
 export const attendanceSheetApi = {
@@ -224,6 +225,11 @@ export const attendanceSheetApi = {
   },
   revertRow: async (id) => {
     const { data } = await axios.post(`${BASE}/sheet-uploads/updated/${id}/revert`, {});
+    return data;
+  },
+  // One employee, both tables, for a period (a day, a week or a month).
+  getEmployee: async (employeeId, from, to) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/employee/${employeeId}`, { params: { from, to } });
     return data;
   },
 };

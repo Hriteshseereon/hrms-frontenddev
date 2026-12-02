@@ -969,6 +969,7 @@ const FORM_TO_API = {
   pensionScheme: "pension_scheme",
   familyDetails: "family_details",
   serviceBook: "service_book_number",
+  biometricCode: "biometric_code",
 };
 
 // Same four values the backend accepts for `skill_category` (and the bulk-import column).
@@ -1342,6 +1343,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pensionScheme: e.pension_scheme || undefined,
       familyDetails: e.family_details ?? "",
       serviceBook: e.service_book_number ?? "",
+      biometricCode: e.biometric_code ?? "",
       probationMonths: e.probation_months != null ? String(e.probation_months) : undefined,
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
@@ -1771,6 +1773,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pension_scheme: v.pensionScheme && v.pensionScheme !== PENSION_NONE ? v.pensionScheme : undefined,
       family_details: v.familyDetails?.trim() || undefined,
       service_book_number: v.serviceBook?.trim() || undefined,
+      biometric_code: v.biometricCode?.trim() || undefined,
       attendance_pattern_id: v.patternId || undefined,
       notice_period_days: v.noticeDays || undefined,
       work_mode: v.workMode || undefined,
@@ -1866,7 +1869,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
         "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
-        "service_book_number", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
+        "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
         "year_of_passing", "education_score", "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
         "department", "department_id", "designation", "designation_id", // department / designation are optional
@@ -1888,7 +1891,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           const prev = String(prevValue(key) ?? "").trim();
           if (next === prev) return;
           // "5" and "5.0" are the same amount, but a service book number is text: "0100" is not "100".
-          if (key !== "service_book_number" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
+          if (key !== "service_book_number" && key !== "biometric_code" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
           if (next === "") {
             if (clearable.has(key) && prev !== "") formData.append(key, "null");
             return;
@@ -2592,6 +2595,14 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
               <FieldRow>
                 <Field label="Service Book No. (Optional)">
                   <Input name="serviceBook" defaultValue={init.serviceBook} maxLength={30} placeholder="Optional" />
+                </Field>
+                <Field label="Biometric Code (Optional)">
+                  <Input
+                    name="biometricCode"
+                    defaultValue={init.biometricCode}
+                    maxLength={50}
+                    placeholder="Emp code in the attendance sheet, e.g. 100088"
+                  />
                 </Field>
               </FieldRow>
               <Field label="Family Details (Optional)">
