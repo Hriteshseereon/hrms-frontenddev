@@ -39,6 +39,7 @@ import {
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useDirectory } from "@/features/employees/data/employee-directory";
+import { useJobPostings } from "@/features/recruitment/integration/useJobPostings";
 import { useScopedJobPosts, useApplicants } from "@/features/recruitment/data/recruitment-engine";
 import {
   REFERRAL_RELATIONS,
@@ -463,6 +464,7 @@ export function ReferralsTab() {
 
 export function ReferralForm({ onDone, referrerId: fixedReferrer }) {
   const me = useCurrentUser();
+  useJobPostings();
   const jobs = useScopedJobPosts();
   const [referrerId, setReferrerId] = useState(fixedReferrer ?? "");
   const [candidate, setCandidate] = useState("");

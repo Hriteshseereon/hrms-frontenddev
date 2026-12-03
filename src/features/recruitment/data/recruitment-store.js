@@ -20,6 +20,7 @@ import { useOffers } from "@/features/recruitment/data/onboarding-data";
 
 const toCandidate = (a) => ({
   id: a.id,
+  api: Boolean(a.api),
   name: a.name,
   email: a.email,
   phone: a.phone,

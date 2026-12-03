@@ -15,6 +15,10 @@ import {
   useScopedApplicants,
   useScopedJobPosts,
 } from "@/features/recruitment/data/recruitment-engine";
+import {
+  useLoadCandidates,
+  useJobPostings,
+} from "@/features/recruitment/integration/useJobPostings";
 import { useOffers } from "@/features/recruitment/data/onboarding-data";
 
 /**
@@ -24,6 +28,8 @@ import { useOffers } from "@/features/recruitment/data/onboarding-data";
 
 function RecruitmentLayout({ children }) {
   const pathname = usePathname();
+  useJobPostings();
+  useLoadCandidates();
   // Counts for the entity in scope (they included every entity's openings, applicants and offers).
   const postings = useScopedJobPosts().filter((p) => (p.status ?? "Open") === "Open");
   const applicants = useScopedApplicants();

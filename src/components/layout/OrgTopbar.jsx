@@ -42,7 +42,7 @@ function Breadcrumbs() {
                 : "text-muted-foreground capitalize"
             }
           >
-            {p.replace(/-/g, " ")}
+            {/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(p) ? "Details" : p.replace(/-/g, " ")}
           </span>
         </span>
       ))}

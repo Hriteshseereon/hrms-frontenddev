@@ -1,7 +1,6 @@
 // Step 1 · Job posts — create an opening, then manage every opening from one table. Each row's "View applicants"
 // opens the candidates of that job only (/org/recruitment/candidates/:jobId, Step 2).
 import { useMemo, useRef, useState } from "react";
-import { captureFiles } from "@/lib/attachments";
 import {
   Plus,
   Briefcase,
@@ -11,15 +10,19 @@ import {
   Users,
   Search,
   MoreHorizontal,
-  ArrowRight,
+  Eye,
+  Pencil,
+  Trash2,
+  Power,
+  PowerOff,
+  ExternalLink,
+  ClipboardList,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -28,58 +31,37 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { JOB_TYPES, JOB_LOCATIONS, PRIORITIES } from "@/features/recruitment/data/recruitment-data";
-import { useMasterNames } from "@/components/common/CrudSection";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
+import { apiErrorText, jdField, statusField } from "@/features/recruitment/data/job_posting_adapter";
 import {
-  addJobPost,
-  nextJobPostId,
-  updateJobPost,
-  useApplicants,
-  useJobPosts,
-  useScopedJobPosts,
-} from "@/features/recruitment/data/recruitment-engine";
-import { useActiveOrgId } from "@/features/organization/data/group-data";
-import { useCurrentUser } from "@/features/auth/data/auth-session";
-import { useSalaryStructures } from "@/features/payroll/data/salary-engine";
-import Link from "@/lib/router";
-import { BRANCHES } from "@/features/employees/data/hr-data";
+  copyApplyLink,
+  deleteJob,
+  downloadJd,
+  fetchJob,
+  hasApplicants,
+  loadJobPostings,
+  updateJob,
+  useJobPostings,
+} from "@/features/recruitment/integration/useJobPostings";
+import {
+  inr,
+  jdProblem,
+  JobDialog,
+  range,
+  ViewJobDialog,
+} from "@/features/recruitment/components/JobDialogs";
+import { useApplicants, useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
+import Link, { useRouter } from "@/lib/router";
+import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import { cn } from "@/lib/utils";
 
-const ALL_BRANCHES = Object.values(BRANCHES).flat();
-const POST_STATUSES = ["Open", "On hold", "Closed"];
-
-const EMPTY = {
-  title: "",
-  jobType: "",
-  location: "",
-  branch: "",
-  positions: "",
-  priority: "",
-  minExp: "",
-  maxExp: "",
-  minSalary: "",
-  maxSalary: "",
-  deadline: "",
-  skills: "",
-  description: "",
-  department: "",
-  grade: "G4",
-  jdFile: "",
-};
+const POST_STATUSES = ["Open", "On Hold", "Closed"];
 
 /** Escapes HR-typed text before it is written into the downloadable HTML form (a title like "<script>" ran as code). */
 const esc = (v) =>
@@ -109,19 +91,16 @@ input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:8px}
 <p><button type="submit">Submit Application</button></p></form></body></html>`;
 }
 
-const inr = (v) => (v === "" || v == null ? "" : `₹${Number(v).toLocaleString("en-IN")}`);
-const range = (a, b, fmt = (x) => x) =>
-  a === "" && b === "" ? "—" : a !== "" && b !== "" ? `${fmt(a)} – ${fmt(b)}` : fmt(a || b);
-
 const statusTone = (st) =>
   st === "Open"
     ? "border-primary/30 bg-primary/10 text-primary"
-    : st === "On hold"
+    : st === "On Hold"
       ? "border-amber-500/30 bg-amber-500/10 text-amber-600"
       : "border-border bg-muted text-muted-foreground";
 
 export function PostingsWorkspace() {
-  const me = useCurrentUser();
+  const router = useRouter();
+  const { loading, error } = useJobPostings();
   const rows = useScopedJobPosts();
   const applicants = useApplicants();
   const [open, setOpen] = useState(false);
@@ -129,6 +108,55 @@ export function PostingsWorkspace() {
   const [status, setStatus] = useState("all");
   const jdInput = useRef(null);
   const [jdTarget, setJdTarget] = useState(null);
+  const [viewId, setViewId] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const viewing = rows.find((p) => p.id === viewId);
+
+  const [deactivating, setDeactivating] = useState(null);
+  // Row whose call is running: its buttons wait, so a double click cannot send it twice.
+  const [busyId, setBusyId] = useState(null);
+
+  async function run(p, fn, fallback) {
+    if (busyId) return;
+    setBusyId(p.id);
+    try {
+      await fn();
+    } catch (err) {
+      toast.error(apiErrorText(err, fallback));
+    } finally {
+      setBusyId(null);
+    }
+  }
+  // View and edit need the full record (the list has no skills, grade, summary or JD).
+  const openFull = (p, show) =>
+    run(p, async () => show(await fetchJob(p.id)), "Could not open the job.");
+
+  const setStatusOf = (p, next) =>
+    run(
+      p,
+      async () => {
+        const row = await updateJob(p.id, statusField(next));
+        if (next === "Open" && row.deadline && row.deadline < new Date().toISOString().slice(0, 10))
+          toast.warning(
+            `${row.code} is open, but its deadline has passed. Edit it to accept applications.`,
+          );
+        else toast.success(`${row.title} is now ${row.status.toLowerCase()}`);
+      },
+      "The status could not be changed.",
+    );
+
+  const confirmDelete = (p) =>
+    run(
+      p,
+      async () => {
+        const r = await deleteJob(p.id);
+        if (!r.deleted) toast.error(`${p.code} has applicants. Deactivate it instead.`);
+        else if (r.archived) toast.success(`${p.code} had related records, so it was archived`);
+        else toast.success(`${p.code} · ${p.title} deleted`);
+      },
+      "The job could not be deleted.",
+    );
 
   const filtered = useMemo(
     () =>
@@ -136,7 +164,7 @@ export function PostingsWorkspace() {
         (p) =>
           (status === "all" || (p.status ?? "Open") === status) &&
           (!q ||
-            [p.id, p.title, p.department, p.location, p.jobType]
+            [p.code, p.title, p.department, p.location, p.jobType]
               .join(" ")
               .toLowerCase()
               .includes(q.toLowerCase())),
@@ -152,7 +180,7 @@ export function PostingsWorkspace() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${p.id}-application-form.html`;
+    a.download = `${p.code}-application-form.html`;
     a.click();
     URL.revokeObjectURL(url);
     toast.success("Application form downloaded");
@@ -160,10 +188,10 @@ export function PostingsWorkspace() {
 
   async function copyLink(p) {
     try {
-      await navigator.clipboard.writeText(p.portalUrl);
-      toast.success("Career portal link copied");
-    } catch {
-      toast.error("Could not copy the link");
+      await copyApplyLink(p.id);
+      toast.success("Apply link copied");
+    } catch (err) {
+      toast.error(err.message);
     }
   }
 
@@ -217,9 +245,7 @@ export function PostingsWorkspace() {
                   "Job ID",
                   "Job title",
                   "Type · Location",
-                  "Positions",
-                  "Experience",
-                  "Salary",
+                  "Experience · Salary",
                   "Deadline",
                   "Applicants",
                   "Status",
@@ -234,8 +260,17 @@ export function PostingsWorkspace() {
             <tbody className="divide-border divide-y">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="text-muted-foreground p-10 text-center">
-                    {rows.length === 0 ? (
+                  <td colSpan={8} className="text-muted-foreground p-10 text-center">
+                    {loading ? (
+                      "Loading job posts…"
+                    ) : error ? (
+                      <div className="space-y-3">
+                        <div className="text-destructive">{error}</div>
+                        <Button size="sm" variant="outline" onClick={loadJobPostings}>
+                          Try again
+                        </Button>
+                      </div>
+                    ) : rows.length === 0 ? (
                       <div className="space-y-3">
                         <Briefcase className="mx-auto h-8 w-8 opacity-40" />
                         <div>No job posts yet — create the first opening.</div>
@@ -256,10 +291,13 @@ export function PostingsWorkspace() {
               {filtered.map((p) => {
                 const list = applicantsOf(p.id);
                 const fresh = list.filter((a) => a.stage === "Applied").length;
-                const st = p.status ?? "Open";
+                const st = p.status;
+                const applied = hasApplicants(p, applicants);
                 return (
-                  <tr key={p.id} className="hover:bg-muted/30">
-                    <td className="p-3 font-mono text-xs font-medium whitespace-nowrap">{p.id}</td>
+                  <tr key={p.id} className="hover:bg-muted/30" aria-busy={busyId === p.id}>
+                    <td className="p-3 font-mono text-xs font-medium whitespace-nowrap">
+                      {p.code}
+                    </td>
                     <td className="p-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium">{p.title}</span>
@@ -278,29 +316,34 @@ export function PostingsWorkspace() {
                         )}
                       </div>
                       <div className="text-muted-foreground text-xs">
-                        {[p.department, p.grade && `Grade ${p.grade}`]
+                        {[
+                          p.department,
+                          p.grade && `Grade ${p.grade}`,
+                          p.positions && `${p.positions} position(s)`,
+                        ]
                           .filter(Boolean)
                           .join(" · ") || "—"}
                       </div>
                     </td>
-                    <td className="p-3 text-xs whitespace-nowrap">
+                    <td className="max-w-[220px] min-w-[150px] p-3 text-xs">
                       {p.jobType}
                       <div className="text-muted-foreground">
                         {p.location}
                         {p.branch ? ` · ${p.branch}` : ""}
                       </div>
                     </td>
-                    <td className="p-3 text-center">{p.positions || "—"}</td>
                     <td className="p-3 text-xs whitespace-nowrap">
                       {range(p.minExp, p.maxExp)}
                       {(p.minExp !== "" || p.maxExp !== "") && " yrs"}
-                    </td>
-                    <td className="p-3 text-xs whitespace-nowrap">
-                      {range(p.minSalary, p.maxSalary, inr)}
+                      <div className="text-muted-foreground">
+                        {range(p.minSalary, p.maxSalary, inr)}
+                      </div>
                     </td>
                     <td className="p-3 text-xs whitespace-nowrap">{p.deadline || "—"}</td>
                     <td className="p-3 whitespace-nowrap">
-                      <span className="font-semibold">{list.length}</span>
+                      <span className="font-semibold">
+                        {Math.max(list.length, p.applicantCount)}
+                      </span>
                       {fresh > 0 && (
                         <Badge
                           variant="outline"
@@ -313,10 +356,8 @@ export function PostingsWorkspace() {
                     <td className="p-3">
                       <Select
                         value={st}
-                        onValueChange={(v) => {
-                          updateJobPost(p.id, { status: v });
-                          toast.success(`${p.title} is now ${v.toLowerCase()}`);
-                        }}
+                        disabled={busyId === p.id}
+                        onValueChange={(v) => setStatusOf(p, v)}
                       >
                         <SelectTrigger className={cn("h-7 w-[100px] text-xs", statusTone(st))}>
                           <SelectValue />
@@ -330,18 +371,70 @@ export function PostingsWorkspace() {
                         </SelectContent>
                       </Select>
                     </td>
-                    <td className="p-3">
-                      <div className="flex items-center justify-end gap-1">
+                    <td className="bg-card right-0 w-[184px] p-3 md:sticky">
+                      <div className="flex w-40 flex-wrap items-center gap-y-1">
                         <Button
                           asChild
                           size="sm"
-                          className="bg-gradient-emerald h-8 text-xs whitespace-nowrap text-white"
+                          className="bg-gradient-emerald h-8 w-full text-xs whitespace-nowrap text-white"
                         >
                           <Link href={`/org/recruitment/candidates/${encodeURIComponent(p.id)}`}>
                             <Users className="h-3.5 w-3.5" /> View applicants
-                            <ArrowRight className="h-3.5 w-3.5" />
                           </Link>
                         </Button>
+                        <IconButton
+                          asChild
+                          label={`Application form of ${p.code}`}
+                          title="Application form"
+                        >
+                          <Link
+                            href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}
+                          >
+                            <ClipboardList className="h-4 w-4" />
+                          </Link>
+                        </IconButton>
+                        <IconButton
+                          label={`View ${p.code}`}
+                          title="View"
+                          onClick={() => openFull(p, (row) => setViewId(row.id))}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </IconButton>
+                        <IconButton
+                          label={`Edit ${p.code}`}
+                          title="Edit"
+                          onClick={() => openFull(p, setEditing)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </IconButton>
+                        {st === "Closed" && applied ? (
+                          <IconButton
+                            label={`Activate ${p.code}`}
+                            title="Activate"
+                            className="text-primary hover:text-primary"
+                            onClick={() => setStatusOf(p, "Open")}
+                          >
+                            <Power className="h-4 w-4" />
+                          </IconButton>
+                        ) : applied ? (
+                          <IconButton
+                            label={`Deactivate ${p.code}`}
+                            title="Deactivate"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => setDeactivating(p)}
+                          >
+                            <PowerOff className="h-4 w-4" />
+                          </IconButton>
+                        ) : (
+                          <IconButton
+                            label={`Delete ${p.code}`}
+                            title="Delete"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => setDeleting(p)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </IconButton>
+                        )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -355,7 +448,12 @@ export function PostingsWorkspace() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             <DropdownMenuItem onSelect={() => copyLink(p)}>
-                              <Link2 className="h-4 w-4" /> Copy career link
+                              <Link2 className="h-4 w-4" /> Copy apply link
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onSelect={() => window.open(careerLink(p.id), "_blank", "noopener")}
+                            >
+                              <ExternalLink className="h-4 w-4" /> Open apply page
                             </DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => download(p)}>
                               <Download className="h-4 w-4" /> Download application form
@@ -370,6 +468,15 @@ export function PostingsWorkspace() {
                               <FileUp className="h-4 w-4" />{" "}
                               {p.jdFile ? `Replace JD (${p.jdFile})` : "Upload JD"}
                             </DropdownMenuItem>
+                            {p.jdFile && (
+                              <DropdownMenuItem
+                                onSelect={() =>
+                                  run(p, () => downloadJd(p), "Could not download the JD.")
+                                }
+                              >
+                                <Download className="h-4 w-4" /> Download JD
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -385,287 +492,93 @@ export function PostingsWorkspace() {
       <input
         ref={jdInput}
         type="file"
-        accept=".pdf,.docx,.doc"
+        accept=".pdf,.docx"
         className="hidden"
         onChange={(e) => {
-          captureFiles(e.target.files);
           const f = e.target.files?.[0];
-          if (f && jdTarget) {
-            updateJobPost(jdTarget.id, { jdFile: f.name });
-            toast.success(`JD ${f.name} attached to ${jdTarget.id}`);
+          const target = jdTarget;
+          if (f && target) {
+            const problem = jdProblem(f);
+            if (problem) toast.error(problem);
+            else
+              run(
+                target,
+                async () => {
+                  await updateJob(target.id, jdField(f));
+                  toast.success(`JD ${f.name} attached to ${target.code}`);
+                },
+                "The JD could not be uploaded.",
+              );
           }
           e.target.value = "";
           setJdTarget(null);
         }}
       />
 
-      <CreateJobDialog open={open} onClose={() => setOpen(false)} rows={rows} me={me} />
+      {open && (
+        <JobDialog
+          onClose={() => setOpen(false)}
+          onSaved={(row) => {
+            setOpen(false);
+            toast.success(`${row.code} · ${row.title} created. Set up its application form.`);
+            router.push(`/org/recruitment/postings/${encodeURIComponent(row.id)}/form`);
+          }}
+        />
+      )}
+      {editing && (
+        <JobDialog
+          key={editing.id}
+          job={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(row) => {
+            setEditing(null);
+            toast.success(`${row.code} · ${row.title} updated`);
+          }}
+        />
+      )}
+      {viewing && (
+        <ViewJobDialog
+          job={viewing}
+          onClose={() => setViewId(null)}
+          onEdit={() => {
+            setEditing(viewing);
+            setViewId(null);
+          }}
+        />
+      )}
+      <ConfirmDeleteDialog
+        open={Boolean(deleting)}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        title={`Delete ${deleting?.code} · ${deleting?.title}?`}
+        description="The job and its application form are removed, and its apply link stops working."
+        onConfirm={() => {
+          confirmDelete(deleting);
+          setDeleting(null);
+        }}
+      />
+      <ConfirmDeleteDialog
+        open={Boolean(deactivating)}
+        onOpenChange={(o) => !o && setDeactivating(null)}
+        title={`Deactivate ${deactivating?.code} · ${deactivating?.title}?`}
+        description="Its status becomes Closed, so no one can apply until it is activated again. The job and its applicants are kept."
+        confirmLabel="Deactivate"
+        onConfirm={() => {
+          setStatusOf(deactivating, "Closed");
+          setDeactivating(null);
+        }}
+      />
     </div>
   );
 }
 
-function CreateJobDialog({ open, onClose, rows, me }) {
-  const locationNames = useMasterNames("JL", "Job Locations", JOB_LOCATIONS);
-  const orgId = useActiveOrgId();
-  const structures = useSalaryStructures().filter((x) => x.active);
-  // Every entity's posts, not only the scoped ones: ids are unique across the store.
-  const allPosts = useJobPosts();
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState({ ...EMPTY });
-  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-  const nextId = nextJobPostId(allPosts);
-
-  const rangeError =
-    form.minExp !== "" && form.maxExp !== "" && Number(form.minExp) > Number(form.maxExp)
-      ? "Minimum experience cannot exceed the maximum."
-      : form.minSalary !== "" &&
-          form.maxSalary !== "" &&
-          Number(form.minSalary) > Number(form.maxSalary)
-        ? "Minimum salary cannot exceed the maximum."
-        : form.positions !== "" && Number(form.positions) < 1
-          ? "Number of positions must be at least 1."
-          : [form.minExp, form.maxExp, form.minSalary, form.maxSalary].some(
-                (v) => v !== "" && Number(v) < 0,
-              )
-            ? "Experience and salary cannot be negative."
-            : form.deadline && form.deadline < todayIso
-              ? "The application deadline cannot be in the past."
-              : rows.some(
-                    (r) =>
-                      r.title.trim().toLowerCase() === form.title.trim().toLowerCase() &&
-                      (r.status ?? "Open") === "Open",
-                  )
-                ? "An open post with this title already exists."
-                : null;
-  const valid =
-    form.title.trim() && form.jobType && form.location && form.positions !== "" && !rangeError;
-
-  function close() {
-    setForm({ ...EMPTY });
-    onClose();
-  }
-
-  function submit() {
-    // Tagged with the entity in view so each company sees only its own openings.
-    const row = addJobPost({ ...form, title: form.title.trim(), status: "Open", orgId }, me);
-    close();
-    toast.success(`${row.id} · ${row.title} created — applicants appear under View applicants`);
-  }
-
+function IconButton({ label, className, ...props }) {
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && close()}>
-      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Create job</DialogTitle>
-          <DialogDescription>
-            Fields marked <span className="text-destructive">*</span> are required.
-          </DialogDescription>
-        </DialogHeader>
-
-        <Section title="Job details" first>
-          <F label="Job ID">
-            <Input value={nextId} readOnly disabled className="font-mono" />
-            <p className="text-muted-foreground text-[11px]">Generated automatically</p>
-          </F>
-          <F label="Job title" required>
-            <Input
-              value={form.title}
-              onChange={(e) => set("title", e.target.value)}
-              placeholder="e.g. Senior React Developer"
-            />
-          </F>
-          <F label="Department">
-            <Input
-              value={form.department}
-              onChange={(e) => set("department", e.target.value)}
-              placeholder="e.g. Engineering"
-            />
-          </F>
-          <F label="Job type" required>
-            <Pick
-              value={form.jobType}
-              onChange={(v) => set("jobType", v)}
-              options={JOB_TYPES}
-              placeholder="Select job type"
-            />
-          </F>
-          <F label="Location" required>
-            <Pick
-              value={form.location}
-              onChange={(v) => set("location", v)}
-              options={locationNames}
-              placeholder={
-                locationNames.length ? "Select location" : "Add locations in Master Data"
-              }
-            />
-          </F>
-          <F label="Branch">
-            <Pick
-              value={form.branch}
-              onChange={(v) => set("branch", v)}
-              options={ALL_BRANCHES}
-              placeholder="Select branch"
-            />
-          </F>
-          <F label="Number of positions" required>
-            <Input
-              type="number"
-              min={1}
-              value={form.positions}
-              onChange={(e) => set("positions", e.target.value)}
-            />
-          </F>
-          <F label="Priority">
-            <Pick
-              value={form.priority}
-              onChange={(v) => set("priority", v)}
-              options={PRIORITIES}
-              placeholder="Select priority"
-            />
-          </F>
-          <F label="Application deadline">
-            <Input
-              type="date"
-              min={todayIso}
-              value={form.deadline}
-              onChange={(e) => set("deadline", e.target.value)}
-            />
-          </F>
-        </Section>
-
-        <Section title="Requirements">
-          <F label="Min experience (yrs)">
-            <Input
-              type="number"
-              value={form.minExp}
-              onChange={(e) => set("minExp", e.target.value)}
-            />
-          </F>
-          <F label="Max experience (yrs)">
-            <Input
-              type="number"
-              value={form.maxExp}
-              onChange={(e) => set("maxExp", e.target.value)}
-            />
-          </F>
-          <F label="Required skills" full>
-            <Input
-              value={form.skills}
-              onChange={(e) => set("skills", e.target.value)}
-              placeholder="Comma separated — e.g. React, Node.js, SQL (used for ATS scoring)"
-            />
-          </F>
-        </Section>
-
-        <Section title="Compensation">
-          <F label="Min salary (₹ / year)">
-            <Input
-              type="number"
-              value={form.minSalary}
-              onChange={(e) => set("minSalary", e.target.value)}
-            />
-          </F>
-          <F label="Max salary (₹ / year)">
-            <Input
-              type="number"
-              value={form.maxSalary}
-              onChange={(e) => set("maxSalary", e.target.value)}
-            />
-          </F>
-          <F label="Grade (salary structure)" full>
-            <Select value={form.grade} onValueChange={(v) => set("grade", v)}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select grade" />
-              </SelectTrigger>
-              <SelectContent>
-                {structures.map((x) => (
-                  <SelectItem key={x.grade} value={x.grade}>
-                    {x.grade} · {x.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </F>
-        </Section>
-
-        <Section title="Description">
-          <F label="Job summary (shown on the careers page)" full>
-            <Textarea
-              rows={3}
-              value={form.description}
-              onChange={(e) => set("description", e.target.value)}
-            />
-          </F>
-          <F label="Job description (JD) file — PDF / DOCX" full>
-            <div className="flex items-center gap-2">
-              <Input
-                type="file"
-                accept=".pdf,.docx,.doc"
-                className="text-xs"
-                onChange={(e) => {
-                  captureFiles(e.target.files);
-                  set("jdFile", e.target.files?.[0]?.name ?? "");
-                }}
-              />
-              {form.jdFile && (
-                <Badge variant="outline">
-                  <FileUp className="mr-1 h-3 w-3" />
-                  {form.jdFile}
-                </Badge>
-              )}
-            </div>
-          </F>
-        </Section>
-
-        {rangeError && <div className="text-destructive text-xs">{rangeError}</div>}
-        <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button disabled={!valid} className="bg-gradient-emerald text-white" onClick={submit}>
-            Create job
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function Section({ title, first, children }) {
-  return (
-    <div className={cn("space-y-3", !first && "border-t pt-4")}>
-      <div className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-        {title}
-      </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>
-    </div>
-  );
-}
-
-function Pick({ value, onChange, options, placeholder }) {
-  return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger>
-        <SelectValue placeholder={placeholder} />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((o) => (
-          <SelectItem key={o} value={o}>
-            {o}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function F({ label, required, full, children }) {
-  return (
-    <div className={`space-y-1.5 ${full ? "sm:col-span-2" : ""}`}>
-      <Label className="text-muted-foreground text-xs font-medium">
-        {label} {required && <span className="text-destructive">*</span>}
-      </Label>
-      {children}
-    </div>
+    <Button
+      size="icon"
+      variant="ghost"
+      className={cn("h-8 w-8", className)}
+      aria-label={label}
+      {...props}
+    />
   );
 }
