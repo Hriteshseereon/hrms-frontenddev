@@ -7,7 +7,7 @@ import { payrollRunApi, detailText } from "@/api/payrollRunApi";
 
 const inr = (n) => `₹${Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
-export function SalaryPreviewPanel({ wageType, ctc, dailyRate, pfApplicable, esiApplicable, ptState, overrides }) {
+export function SalaryPreviewPanel({ wageType, ctc, dailyRate, pfApplicable, esiApplicable, ptState, overrides, structureId }) {
   const [state, setState] = useState({ loading: false, data: null, error: "", hidden: false });
   const amount = wageType === "Daily" ? Number(dailyRate) : Number(ctc);
   const ready = (wageType === "Monthly" || wageType === "Daily") && amount > 0;
@@ -25,6 +25,8 @@ export function SalaryPreviewPanel({ wageType, ctc, dailyRate, pfApplicable, esi
           wage_type: wageType,
           ...(wageType === "Daily" ? { daily_rate: amount } : { ctc: amount }),
           ...(wageType === "Monthly" && overrides?.length ? { component_overrides: overrides } : {}),
+          // the salary structure chosen for the employee splits the CTC into its components
+          ...(wageType === "Monthly" && structureId ? { salary_configuration_id: structureId } : {}),
           pf_applicable: pfApplicable,
           esi_applicable: esiApplicable,
           ...(ptState ? { pt_state: ptState } : {}),
@@ -40,7 +42,7 @@ export function SalaryPreviewPanel({ wageType, ctc, dailyRate, pfApplicable, esi
       alive = false;
       clearTimeout(timer);
     };
-  }, [ready, wageType, amount, pfApplicable, esiApplicable, ptState, overrides]);
+  }, [ready, wageType, amount, pfApplicable, esiApplicable, ptState, overrides, structureId]);
 
   if (state.hidden) return null;
   const { data } = state;
