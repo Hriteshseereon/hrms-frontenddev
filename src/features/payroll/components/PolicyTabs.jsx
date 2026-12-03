@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useScreenGate } from "@/components/common/useScreenGate";
 import {
   CalendarClock,
   MapPin,
@@ -570,7 +571,9 @@ const STATUTORY_SOURCE_LABEL = {
   branch: "branch",
 };
 
-export function StatutoryConfigTab() {
+export function StatutoryConfigTab({ screen } = {}) {
+  // Master Data scopes this to "statutory-configuration"; elsewhere the legacy role check still applies.
+  const gate = useScreenGate(screen);
   const me = useCurrentUser();
   const saved = useStatutoryConfig();
   const [d, setD] = useState(saved);
@@ -579,7 +582,7 @@ export function StatutoryConfigTab() {
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const editable = can(me.role, "statutory.configure");
+  const editable = gate.gated ? gate.can("Edit") : can(me.role, "statutory.configure");
   const set = (k, v) => setD((p) => ({ ...p, [k]: { ...p[k], ...v } }));
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
 
@@ -746,22 +749,22 @@ export function StatutoryConfigTab() {
                 <RotateCcw className="h-4 w-4" /> Reset PF &amp; ESI
               </Button>
             )}
-            <Button
+            {gate.can("Edit") && <Button
               variant="outline"
               size="sm"
               disabled={!dirty || saving}
               onClick={() => setD(saved)}
             >
               Discard
-            </Button>
-            <Button
+            </Button>}
+            {gate.can("Edit") && <Button
               size="sm"
               className="bg-gradient-emerald text-white"
               disabled={!dirty || !editable || loading || saving || !!loadError}
               onClick={save}
             >
               <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save policy"}
-            </Button>
+            </Button>}
           </div>
         </CardContent>
       </Card>
