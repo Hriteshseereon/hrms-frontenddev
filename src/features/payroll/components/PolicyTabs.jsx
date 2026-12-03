@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarClock,
   MapPin,
+  RotateCcw,
   Save,
   ShieldCheck,
   AlertTriangle,
@@ -29,9 +30,19 @@ import {
   STATE_POLICIES,
   complianceCalendar,
   saveStatutoryConfig,
+  statutoryConfigStore,
   useStatutoryConfig,
   professionalTax,
 } from "@/features/payroll/data/statutory-data";
+import {
+  getStatutoryConfiguration,
+  resetStatutoryConfiguration,
+  saveEsiSettings,
+  saveProvidentFundSettings,
+  saveStatutoryConfiguration,
+} from "@/api/statutoryConfigurationApi";
+import { apiErrorMessage } from "@/features/recruitment/data/recruitmentMasterAdapters";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { NEW_REGIME_RULES, NEW_REGIME_SLAB_ROWS } from "@/features/payroll/data/statutory-data";
 import { periodLabel, usePayrollRuns, dueDate } from "@/features/payroll/data/payroll-engine";
 import { filingTone, isOverdue, useFilings } from "@/features/payroll/data/statutory-filings";
@@ -522,13 +533,151 @@ function Tog({ label, hint, checked, onChange, disabled }) {
   );
 }
 
+/* Provident Fund and ESI are saved on the server (/statutory-configurations); the API uses snake_case. */
+const PF_API_FIELDS = {
+  enabled: "enabled",
+  employeeRate: "employee_rate",
+  employerRate: "employer_rate",
+  epsRate: "eps_rate",
+  edliRate: "edli_rate",
+  adminRate: "admin_rate",
+  wageCeiling: "wage_ceiling",
+  remittanceDueDay: "remittance_due_day",
+  restrictToCeiling: "restrict_to_ceiling",
+  employerOnActual: "employer_on_actual",
+};
+const ESI_API_FIELDS = {
+  enabled: "enabled",
+  employeeRate: "employee_rate",
+  employerRate: "employer_rate",
+  wageThreshold: "wage_threshold",
+  disabledThreshold: "disabled_threshold",
+  remittanceDueDay: "remittance_due_day",
+  lockMembershipToPeriod: "lock_membership_to_period",
+};
+const cardToApi = (card, fields) =>
+  Object.fromEntries(Object.entries(fields).map(([ui, api]) => [api, card[ui]]));
+// Keeps the card's own key order (and any screen-only key), so the "unsaved changes" comparison stays stable.
+const cardFromApi = (card, api, fields) => {
+  const next = { ...card };
+  for (const [ui, key] of Object.entries(fields)) if (api?.[key] !== undefined) next[ui] = api[key];
+  return next;
+};
+const sameCard = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const STATUTORY_SOURCE_LABEL = {
+  organization: "organisation",
+  company: "company",
+  branch: "branch",
+};
+
 export function StatutoryConfigTab() {
   const me = useCurrentUser();
   const saved = useStatutoryConfig();
   const [d, setD] = useState(saved);
+  const [meta, setMeta] = useState(null); // who saved PF / ESI on the server, and for which scope
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const editable = can(me.role, "statutory.configure");
   const set = (k, v) => setD((p) => ({ ...p, [k]: { ...p[k], ...v } }));
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+
+  // Puts the server's PF / ESI values into the shared store (payroll and compliance screens read it) and into
+  // the form, without touching edits made to the other cards.
+  const applyServer = useCallback((data) => {
+    const current = statutoryConfigStore.get();
+    const pf = cardFromApi(current.pf, data.provident_fund, PF_API_FIELDS);
+    const esi = cardFromApi(current.esi, data.esi, ESI_API_FIELDS);
+    statutoryConfigStore.set({ ...current, pf, esi });
+    setD((p) => ({ ...p, pf, esi }));
+    setMeta({
+      source: data.source,
+      updatedOn: data.updated_at ? String(data.updated_at).slice(0, 10) : "",
+      updatedBy: data.updated_by_name
+        ? `${data.updated_by_name}${data.updated_by_role ? ` (${data.updated_by_role})` : ""}`
+        : "",
+    });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const res = await getStatutoryConfiguration();
+      applyServer(res.data);
+    } catch (err) {
+      setLoadError(apiErrorMessage(err, "Could not load the Provident Fund and ESI settings."));
+    } finally {
+      setLoading(false);
+    }
+  }, [applyServer]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const save = async () => {
+    if (errors.length) return void toast.error(errors[0]);
+    const pfChanged = !sameCard(d.pf, saved.pf);
+    const esiChanged = !sameCard(d.esi, saved.esi);
+    const by = `${me.name} (${me.role})`;
+    setSaving(true);
+    try {
+      let pf = d.pf;
+      let esi = d.esi;
+      if (pfChanged || esiChanged) {
+        const pfBody = cardToApi(d.pf, PF_API_FIELDS);
+        const esiBody = cardToApi(d.esi, ESI_API_FIELDS);
+        // One card changed → that card's endpoint; both → the combined "save policy" endpoint.
+        const res =
+          pfChanged && esiChanged
+            ? await saveStatutoryConfiguration({ provident_fund: pfBody, esi: esiBody })
+            : pfChanged
+              ? await saveProvidentFundSettings(pfBody)
+              : await saveEsiSettings(esiBody);
+        const data = res.data;
+        if (pfChanged) pf = cardFromApi(d.pf, data.provident_fund ?? data, PF_API_FIELDS);
+        if (esiChanged) esi = cardFromApi(d.esi, data.esi ?? data, ESI_API_FIELDS);
+        setMeta({
+          source: data.source,
+          updatedOn: data.updated_at ? String(data.updated_at).slice(0, 10) : "",
+          updatedBy: data.updated_by_name
+            ? `${data.updated_by_name}${data.updated_by_role ? ` (${data.updated_by_role})` : ""}`
+            : by,
+        });
+      } else {
+        // only the cards kept in this browser changed
+        setMeta((m) => m && { ...m, updatedOn: new Date().toISOString().slice(0, 10), updatedBy: by });
+      }
+      const next = { ...d, pf, esi };
+      saveStatutoryConfig(next, by);
+      setD(statutoryConfigStore.get());
+      toast.success("Statutory policy saved — re-run compliance checks on open payroll drafts");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not save the statutory policy."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetToDefaults = async () => {
+    setConfirmReset(false);
+    setSaving(true);
+    try {
+      const res = await resetStatutoryConfiguration();
+      applyServer(res.data.configuration);
+      toast.success("Provident Fund and ESI settings reset");
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not reset the Provident Fund and ESI settings."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updatedOn = meta?.updatedOn || saved.updatedOn;
+  const updatedBy = meta?.updatedBy || saved.updatedBy;
+  const ownSettings = meta && meta.source !== "default";
   // Guard rails — an empty approval chain left runs stuck in "Pending Approval"; negative / >100 % rates and
   // impossible due days produced wrong payroll and filing dates.
   const pctOk = (n) => Number.isFinite(n) && n >= 0 && n <= 100;
@@ -575,35 +724,69 @@ export function StatutoryConfigTab() {
             <div>
               <div className="font-semibold">Statutory Configuration</div>
               <div className="text-muted-foreground text-xs">
-                Last updated <span className="whitespace-nowrap">{saved.updatedOn}</span> by{" "}
-                {saved.updatedBy}.{" "}
+                Last updated <span className="whitespace-nowrap">{updatedOn}</span> by{" "}
+                {updatedBy}.{" "}
                 {editable
                   ? "Changes apply to the next payroll run's compliance checks."
                   : "Your role can view but not edit this policy."}
+                {loading && " Loading Provident Fund and ESI settings…"}
+                {ownSettings &&
+                  ` Provident Fund and ESI are set at ${STATUTORY_SOURCE_LABEL[meta.source] ?? meta.source} level.`}
               </div>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" disabled={!dirty} onClick={() => setD(saved)}>
+            {editable && ownSettings && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading || saving}
+                onClick={() => setConfirmReset(true)}
+              >
+                <RotateCcw className="h-4 w-4" /> Reset PF &amp; ESI
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!dirty || saving}
+              onClick={() => setD(saved)}
+            >
               Discard
             </Button>
             <Button
               size="sm"
               className="bg-gradient-emerald text-white"
-              disabled={!dirty || !editable}
-              onClick={() => {
-                if (errors.length) return void toast.error(errors[0]);
-                saveStatutoryConfig(d, `${me.name} (${me.role})`);
-                toast.success(
-                  "Statutory policy saved — re-run compliance checks on open payroll drafts",
-                );
-              }}
+              disabled={!dirty || !editable || loading || saving || !!loadError}
+              onClick={save}
             >
-              <Save className="h-4 w-4" /> Save policy
+              <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save policy"}
             </Button>
           </div>
         </CardContent>
       </Card>
+
+      {loadError && (
+        <Card className="border-destructive/40 shadow-card">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="text-destructive flex items-center gap-2 text-sm">
+              <AlertTriangle className="h-4 w-4" /> {loadError} Saving is off until they load.
+            </div>
+            <Button variant="outline" size="sm" onClick={load}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
+      <ConfirmDeleteDialog
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        title="Reset Provident Fund and ESI settings?"
+        description="The saved Provident Fund and ESI values are removed and the inherited or statutory default values apply again. The other cards are not changed."
+        confirmLabel="Reset"
+        onConfirm={resetToDefaults}
+      />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card className="shadow-card">
