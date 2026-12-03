@@ -40,6 +40,17 @@ export function fromApi(r) {
     id: r.job_posting_id,
     code: r.job_id ?? "",
     title: r.job_title,
+    company: r.company_name ?? "",
+    branch: r.branch_name ?? "",
+    location: r.location ?? "",
+    department: r.department_name ?? "",
+    jobType: r.job_type ?? "",
+    positions: r.number_of_positions ?? "",
+    experience: r.experience ?? "",
+    skills: r.required_skills ?? [],
+    jd: r.jd_file
+      ? { name: r.jd_file.file_name, isPdf: /\.pdf$/i.test(r.jd_file.file_name) }
+      : null,
     description: r.job_summary ?? "",
     deadline: r.application_deadline ?? "",
     declaration: r.declaration_text ?? "",

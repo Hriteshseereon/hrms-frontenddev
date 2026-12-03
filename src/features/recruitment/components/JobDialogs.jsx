@@ -1,6 +1,6 @@
 // Create / edit and view dialogs of a job post (/recruitment/job-postings).
 import { useState } from "react";
-import { Download, Loader2, Pencil } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Loader2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -298,6 +298,19 @@ export function JobDialog({ job, onClose, onSaved }) {
           </F>
         </Section>
 
+        <Section title="Interview rounds">
+          <div className="space-y-2 sm:col-span-2">
+            <RoundPicker
+              value={form.roundIds}
+              onChange={(ids) => set("roundIds", ids)}
+              options={options.rounds}
+              saved={job?.rounds ?? []}
+              loading={options.loading}
+              error={options.errors.rounds}
+            />
+          </div>
+        </Section>
+
         <Section title="Description">
           <F label="Job summary (shown on the careers page)" full>
             <Textarea
@@ -368,6 +381,11 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
     ["Experience (yrs)", range(job.minExp, job.maxExp)],
     ["Salary (per year)", range(job.minSalary, job.maxSalary, inr)],
     ["Pay grade", job.grade],
+    [
+      "Interview rounds",
+      (job.rounds ?? []).map((r, i) => `${i + 1}. ${r.name}`).join("  →  "),
+      true,
+    ],
     ["Applicants", String(job.applicantCount)],
     ["Created", job.createdOn],
     ["Required skills", job.skills, true],
@@ -411,6 +429,82 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The rounds a candidate of this job goes through, picked from the Interview Rounds master, in order. */
+function RoundPicker({ value, onChange, options, saved, loading, error }) {
+  // A round switched off in Master Data stays on the job that has it.
+  const nameOf = (id) => [...options, ...saved].find((r) => r.id === id)?.name ?? "Unknown round";
+  const left = options.filter((r) => !value.includes(r.id));
+  const move = (i, by) => {
+    const next = [...value];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    onChange(next);
+  };
+  return (
+    <>
+      <p className="text-muted-foreground text-xs">
+        Add the rounds in the order candidates go through them. Create new ones in Master Data ›
+        Interview rounds.
+      </p>
+      {value.length > 0 && (
+        <ol className="space-y-1.5">
+          {value.map((id, i) => (
+            <li
+              key={id}
+              className="border-border flex items-center gap-2 rounded-lg border py-1 pr-1 pl-3 text-sm"
+            >
+              <span className="text-muted-foreground w-16 shrink-0 text-xs">Round {i + 1}</span>
+              <span className="min-w-0 flex-1 break-words">{nameOf(id)}</span>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label={`Move ${nameOf(id)} up`}
+                disabled={i === 0}
+                onClick={() => move(i, -1)}
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-7 w-7"
+                aria-label={`Move ${nameOf(id)} down`}
+                disabled={i === value.length - 1}
+                onClick={() => move(i, 1)}
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="text-destructive h-7 w-7"
+                aria-label={`Remove ${nameOf(id)}`}
+                onClick={() => onChange(value.filter((x) => x !== id))}
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <MasterPick
+        // Back to the placeholder after each pick.
+        key={value.length}
+        value=""
+        onChange={(id) => id && onChange([...value, id])}
+        options={left}
+        loading={loading}
+        error={error}
+        placeholder={value.length ? "Add the next round" : "Add the first round"}
+        empty={options.length ? "All rounds are added." : "No interview rounds in Master Data yet."}
+      />
+    </>
   );
 }
 

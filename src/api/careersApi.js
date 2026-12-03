@@ -13,6 +13,13 @@ const careersApi = {
   // GET /recruitment/candidate-applications/form/{job_posting_id}
   getForm: (jobId) => http.get(`${BASE}/form/${encodeURIComponent(jobId)}`),
 
+  // GET /recruitment/candidate-applications/form/{job_posting_id}/jd-file — a plain link, opened by the browser
+  jdFileUrl: (jobId, inline) =>
+    http.getUri({
+      url: `${BASE}/form/${encodeURIComponent(jobId)}/jd-file`,
+      params: inline ? { inline: true } : undefined,
+    }),
+
   // POST /recruitment/candidate-applications (multipart)
   apply: (formData) => http.post(BASE, formData),
 };

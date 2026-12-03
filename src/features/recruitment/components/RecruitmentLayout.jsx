@@ -50,7 +50,7 @@ function RecruitmentLayout({ children }) {
       label: "Candidates applied",
       icon: Users,
       count: applicants.filter((c) => c.stage === "Applied").length,
-      hint: "awaiting shortlist",
+      hint: "awaiting screening",
     },
     // Finalised candidates (fit for the job, offer not yet created) still sit on this step's "Finalised" tab.
     {
@@ -61,7 +61,7 @@ function RecruitmentLayout({ children }) {
       count: applicants.filter(
         (c) => c.stage === "Shortlisted" || c.stage === "Interviewing" || c.stage === "Finalised",
       ).length,
-      hint: "shortlisted / interviewing / finalised",
+      hint: "passed screening / interviewing / shortlisted",
     },
     {
       to: "/org/recruitment/offers",

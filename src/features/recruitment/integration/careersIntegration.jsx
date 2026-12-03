@@ -21,7 +21,12 @@ export const jobIdOfLink = () =>
 export async function getPublicJob(jobId) {
   if (!jobId) throw new CareersError("not_found", "This job link is not valid.");
   try {
-    return fromApi(bodyOf(await careersApi.getForm(jobId)));
+    const job = fromApi(bodyOf(await careersApi.getForm(jobId)));
+    if (job.jd) {
+      job.jd.downloadUrl = careersApi.jdFileUrl(job.id);
+      job.jd.viewUrl = job.jd.isPdf ? careersApi.jdFileUrl(job.id, true) : "";
+    }
+    return job;
   } catch (err) {
     const e = toCareersError(err);
     // 422 here is an id that is not a UUID.

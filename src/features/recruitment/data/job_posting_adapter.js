@@ -66,6 +66,8 @@ export function toRow(r, known, { companyId, orgId }) {
     grade: r.grade_code ?? "",
     description: r.job_summary ?? "",
     jdFile: r.jd_file?.file_name ?? "",
+    rounds: (r.interview_rounds ?? []).map((x) => ({ id: x.id, name: x.name })),
+    roundIds: (r.interview_rounds ?? []).map((x) => x.id),
     companyName: r.company_name ?? "",
     detailOf: row.updatedAt,
   };
@@ -87,6 +89,7 @@ const EMPTY_FORM = {
   skills: "",
   description: "",
   gradeId: "",
+  roundIds: [], // sent as "id1,id2", first round first
 };
 /** Form key → API field. */
 const API_FIELD = {
@@ -103,6 +106,7 @@ const API_FIELD = {
   maxSalary: "max_salary",
   gradeId: "grade_id",
   description: "job_summary",
+  roundIds: "interview_round_ids",
 };
 
 export const formOfJob = (job) =>
@@ -145,6 +149,10 @@ export function toOptions(value, companyId) {
     departments: (value.departments ?? [])
       .filter(ofCompany)
       .map((d) => ({ id: d.id, name: d.department_name })),
+    // Rounds of the master; a round tied to one job (older data) is not offered to others.
+    rounds: (value.rounds ?? [])
+      .filter((r) => isActive(r) && !r.job_id)
+      .map((r) => ({ id: r.id, name: r.name })),
     grades: (value.grades ?? [])
       .filter(isActive)
       .map((g) => ({ id: g.id, name: [g.grade_code, g.band].filter(Boolean).join(" · ") })),
@@ -395,6 +403,49 @@ const isBrowserStage = (a) =>
   ["Interviewing", "Finalised", "Offered", "Onboarding"].includes(a.stage) ||
   (a.stage === "Rejected" && Boolean(a.interviews?.length || a.offerId));
 
+/** API interview -> the row the interview screens show. */
+const toInterview = (i) => ({
+  id: i.id,
+  roundId: i.round_id,
+  round: i.round_name,
+  roundNumber: i.round_number,
+  totalRounds: i.total_rounds,
+  type: `Round ${i.round_number} of ${i.total_rounds}`,
+  mode: "In-person",
+  date: i.date,
+  time: i.time,
+  venue: i.place,
+  link: "",
+  panel: (i.interviewer_emails ?? []).join(", "),
+  interviewers: i.interviewer_emails ?? [],
+  instructions: i.instructions ?? "",
+  status: "Scheduled",
+});
+
+function interviewsOf(list, known) {
+  const interviews = (list ?? []).map(toInterview);
+  return { interviews, currentRound: interviews.at(-1)?.round ?? known?.currentRound ?? "" };
+}
+
+/** Schedule dialog -> body of the interview route. */
+export const toInterviewBody = (f) => ({
+  interview_round_id: f.roundId,
+  interview_date: f.date,
+  interview_time: f.time,
+  place: f.place.trim(),
+  interviewer_emails: splitEmails(f.interviewers),
+  instructions: f.instructions.trim() || null,
+  reschedule: f.reschedule,
+});
+export const splitEmails = (value) => [
+  ...new Set(
+    String(value)
+      .split(/[,;\s]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+];
+
 /**
  * API record -> applicant row. A record without answers keeps the details already known. The stage is the backend's,
  * except for a later step taken in this browser while the backend's stage has not changed.
@@ -439,6 +490,8 @@ export function toApplicantRow(r, known, companyId) {
     appliedOn: localDate(r.submitted_at ?? r.applied_date),
     stage,
     serverStage: r.status,
+    // The list and the details leave `interviews` out when there is none.
+    ...("interviews" in r || "answers" in r ? interviewsOf(r.interviews, known) : {}),
     // Left over from before these were the backend's: a score worked out here, or a decision it does not have.
     ats: known?.ats?.server ? known.ats : undefined,
     shortlist: stage === "Applied" ? undefined : known?.shortlist,
@@ -470,22 +523,37 @@ export function toDecidedRow(r, known, companyId, by, remark) {
   const row = toApplicantRow(r, known, companyId);
   const on = localDate(new Date().toISOString());
   const shortlisted = r.status === "Shortlisted";
+  const note = r.remarks || remark;
   return {
     ...row,
     ...(shortlisted ? { shortlist: { by, how: "Manual", on } } : {}),
-    ...(remark ? { rejectedReason: remark } : {}),
+    ...(note ? { rejectedReason: note } : {}),
     history: [
       ...row.history,
       {
         at: on,
         by,
-        action: [shortlisted ? "Shortlisted" : "Rejected", remark].filter(Boolean).join(" — "),
+        action: [shortlisted ? "Passed screening" : "Rejected", note].filter(Boolean).join(" — "),
       },
     ],
   };
 }
 
-export const toRejectBody = (remark) => ({ remarks: remark });
+/** `mail` ({ subject, message, via }) is given when the backend should e-mail the candidate. */
+const mailBody = (mail) => ({
+  send_email: true,
+  subject: mail.subject.trim(),
+  message: mail.message.trim(),
+  email_provider: mail.via === "gmail" ? "gmail" : "outlook",
+});
+export const toRejectBody = (remark, mail) => ({
+  remarks: remark,
+  ...(mail ? mailBody(mail) : {}),
+});
+export const toShortlistBody = (mail) => (mail ? mailBody(mail) : null);
+
+/** Reply of Pass screening / Reject -> what happened to the e-mail. */
+export const toMailResult = (r) => ({ queued: r.email_queued === true, to: r.email_to ?? "" });
 
 export const toShortlistingBody = (cutoff, jobId) => ({
   cut_off_score: cutoff,
@@ -519,7 +587,7 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
   const middle = shortlisted
     ? [
         `Thank you for applying for ${position}${code ? ` (reference ${code})` : ""}.`,
-        "We are pleased to inform you that your resume has been shortlisted and you have moved to the screening round. Our HR team will contact you with the next steps.",
+        "We are pleased to inform you that you have passed the screening of your application. Our HR team will share your interview schedule with you.",
       ]
     : [
         `Thank you for your interest in ${position}${code ? ` (reference ${code})` : ""} and for the time you spent applying.`,
@@ -527,7 +595,7 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
       ];
   return {
     subject: shortlisted
-      ? `Your application for ${jobTitle} is shortlisted`
+      ? `You have passed screening for ${jobTitle}`
       : `Update on your application for ${jobTitle}`,
     message: [
       `Dear ${name},`,

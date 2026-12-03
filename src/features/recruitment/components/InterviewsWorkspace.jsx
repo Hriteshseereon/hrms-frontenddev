@@ -46,6 +46,7 @@ import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data
 import { OFFICES } from "@/features/employees/data/hr-data";
 import {
   ROUNDS,
+  stageLabel,
   createOfferForApplicant,
   stageTone,
   useJobPosts,
@@ -83,8 +84,8 @@ export function InterviewsWorkspace() {
         <div>
           <h2 className="text-lg font-semibold">Step 3 · Interview stages &amp; assessment</h2>
           <p className="text-muted-foreground text-sm">
-            Schedule shortlisted candidates, record feedback and the assessment scorecard per round,
-            mark "fit for the job" to finalise, then generate and send the offer.
+            Schedule candidates who passed screening, record feedback and the assessment scorecard
+            per round, mark "fit for the job" to shortlist, then generate and send the offer.
           </p>
         </div>
         <div className="min-w-[240px] space-y-1">
@@ -111,13 +112,13 @@ export function InterviewsWorkspace() {
       >
         <ScrollTabsList>
           <TabsTrigger value="shortlisted">
-            <UserCheck className="h-4 w-4" /> Shortlisted ({shortlisted.length})
+            <UserCheck className="h-4 w-4" /> Screening passed ({shortlisted.length})
           </TabsTrigger>
           <TabsTrigger value="stages">
             <CalendarClock className="h-4 w-4" /> Interview stages ({interviewing.length})
           </TabsTrigger>
           <TabsTrigger value="finalised">
-            <ClipboardCheck className="h-4 w-4" /> Finalised candidates ({finalised.length})
+            <ClipboardCheck className="h-4 w-4" /> Shortlisted candidates ({finalised.length})
           </TabsTrigger>
         </ScrollTabsList>
         <TabsContent value="shortlisted" className="pt-4">
@@ -142,7 +143,7 @@ function ShortlistedTab({ rows }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
             <tr>
-              {["Candidate", "Job post", "Shortlisted", "ATS", "Skills", ""].map((h) => (
+              {["Candidate", "Job post", "Screening passed", "ATS", "Skills", ""].map((h) => (
                 <th key={h} className="p-3 text-left">
                   {h}
                 </th>
@@ -153,7 +154,7 @@ function ShortlistedTab({ rows }) {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={6} className="text-muted-foreground p-8 text-center">
-                  No shortlisted candidates waiting — shortlist from{" "}
+                  No candidates waiting — pass screening in{" "}
                   <Link href="/org/recruitment/candidates" className="text-primary underline">
                     Step 2
                   </Link>
@@ -312,7 +313,7 @@ function StagesTab({ rows }) {
               {items.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
-                    No interviews match — schedule from the Shortlisted tab.
+                    No interviews match — schedule from the Screening passed tab.
                   </td>
                 </tr>
               )}
@@ -338,7 +339,9 @@ function StagesTab({ rows }) {
                   </td>
                   <td className="p-3 text-xs">
                     <span className="whitespace-nowrap">{iv.date}</span> {iv.time}
-                    <div className="text-muted-foreground">{iv.durationMin} min</div>
+                    {iv.durationMin && (
+                      <div className="text-muted-foreground">{iv.durationMin} min</div>
+                    )}
                   </td>
                   <td className="p-3 text-xs">{iv.panel}</td>
                   <td className="p-3">
@@ -358,7 +361,11 @@ function StagesTab({ rows }) {
                     className="p-3 text-right whitespace-nowrap"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {iv.status === "Scheduled" ? (
+                    {iv.status === "Scheduled" && a.api ? (
+                      <Button size="sm" variant="outline" onClick={() => setNext(a)}>
+                        <CalendarClock className="h-4 w-4" /> Reschedule
+                      </Button>
+                    ) : iv.status === "Scheduled" ? (
                       <Button
                         size="sm"
                         className="bg-gradient-emerald text-white"
@@ -478,7 +485,7 @@ function FinalisedTab({ rows }) {
     const mine = cards.filter((c) => c.candidateId === a.id);
     exportReportPdf({
       title: `Assessment scorecard — ${a.name}`,
-      subtitle: `${a.jobTitle} · ${mine.length} round(s) · finalised ${a.finalisedOn ?? ""} by ${a.finalisedBy ?? ""}`,
+      subtitle: `${a.jobTitle} · ${mine.length} round(s) · shortlisted ${a.finalisedOn ?? ""} by ${a.finalisedBy ?? ""}`,
       summary: [
         {
           label: "Average weighted",
@@ -524,7 +531,7 @@ function FinalisedTab({ rows }) {
                   "Rounds",
                   "Avg scorecard",
                   "Expected CTC",
-                  "Finalised",
+                  "Shortlisted",
                   "Stage",
                   "",
                 ].map((h) => (
@@ -538,7 +545,7 @@ function FinalisedTab({ rows }) {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
-                    No finalised candidates yet — mark "Fit for the job" in the feedback dialog.
+                    No shortlisted candidates yet — mark "Fit for the job" in the feedback dialog.
                   </td>
                 </tr>
               )}
@@ -577,7 +584,7 @@ function FinalisedTab({ rows }) {
                     </td>
                     <td className="p-3">
                       <Badge variant="outline" className={stageTone(a.stage)}>
-                        {a.stage}
+                        {stageLabel(a.stage)}
                       </Badge>
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">

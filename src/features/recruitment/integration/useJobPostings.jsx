@@ -25,14 +25,17 @@ import {
   toApplyLink,
   toAts,
   toDecidedRow,
+  toMailResult,
   toRejectBody,
   toDraft,
   toForm,
   toFormCreate,
   toFormData,
   toFormUpdate,
+  toInterviewBody,
   toRow,
   toShareLink,
+  toShortlistBody,
   toShortlistingBody,
 } from "@/features/recruitment/data/job_posting_adapter";
 import {
@@ -97,7 +100,7 @@ export async function loadJobPostings() {
     ]);
     loadStore.set({ loading: false, loaded: company, error: "" });
 
-    const queue = rows.filter((r) => r.detailOf !== r.updatedAt).map((r) => r.id);
+    const queue = rows.filter((r) => r.detailOf !== r.updatedAt || !r.rounds).map((r) => r.id);
     const worker = async () => {
       while (queue.length && current()) {
         try {
@@ -492,6 +495,7 @@ async function decide(id, call, by, fallback, remark) {
       applicantStore.set((l) =>
         l.map((a) => (a.id === id ? toDecidedRow(record, a, company, by, remark) : a)),
       );
+    return record;
   } catch (err) {
     // Someone else changed or removed it: show how it is now.
     if ([404, 409].includes(err?.response?.status)) loadCandidates();
@@ -500,15 +504,26 @@ async function decide(id, call, by, fallback, remark) {
     decisions += 1;
   }
 }
-export const shortlistCandidate = (id, by) =>
-  decide(id, candidateApplicationApi.shortlist, by, "The candidate could not be shortlisted.");
-export const rejectCandidate = (id, by, remark) =>
-  decide(
-    id,
-    (applicationId) => candidateApplicationApi.reject(applicationId, toRejectBody(remark)),
-    by,
-    "The candidate could not be rejected.",
-    remark,
+/** Pass screening. With `mail`, the backend e-mails the candidate. Returns { queued, to } of that e-mail. */
+export const shortlistCandidate = async (id, by, mail) =>
+  toMailResult(
+    await decide(
+      id,
+      (applicationId) => candidateApplicationApi.shortlist(applicationId, toShortlistBody(mail)),
+      by,
+      "The candidate could not pass screening.",
+    ),
+  );
+/** With `mail`, the backend e-mails the candidate. Returns { queued, to } of that e-mail. */
+export const rejectCandidate = async (id, by, remark, mail) =>
+  toMailResult(
+    await decide(
+      id,
+      (applicationId) => candidateApplicationApi.reject(applicationId, toRejectBody(remark, mail)),
+      by,
+      "The candidate could not be rejected.",
+      remark,
+    ),
   );
 
 /**
@@ -546,4 +561,34 @@ export async function runShortlisting(jobId, cutoff) {
       return [...added, ...rows];
     });
   return { cutoff: result.cut_off_score, evaluated: result.evaluated, ids: [...scored.keys()] };
+}
+
+/** Schedules (or reschedules) the next round; the server e-mails the candidate and the interviewers. */
+export async function scheduleCandidateInterview(id, form, by) {
+  const company = companyKey();
+  decisions += 1;
+  try {
+    const record = bodyOf(
+      await candidateApplicationApi.scheduleInterview(id, toInterviewBody(form)),
+    );
+    if (company === companyKey())
+      applicantStore.set((l) =>
+        l.map((a) => {
+          if (a.id !== id) return a;
+          const row = toApplicantRow(record, a, company);
+          const entry = {
+            at: new Date().toISOString().slice(0, 10),
+            by,
+            action: `${row.currentRound} ${form.reschedule ? "rescheduled" : "scheduled"} for ${form.date} ${form.time}`,
+          };
+          return { ...row, history: [...row.history, entry] };
+        }),
+      );
+    return { interviewers: record.emailed_interviewers ?? [], candidate: record.emailed_candidate };
+  } catch (err) {
+    if ([404, 409].includes(err?.response?.status)) loadCandidates();
+    throw new Error(apiErrorText(err, "The interview could not be scheduled."));
+  } finally {
+    decisions += 1;
+  }
 }

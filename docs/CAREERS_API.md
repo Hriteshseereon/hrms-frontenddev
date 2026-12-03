@@ -31,6 +31,14 @@ What the frontend uses, and what it still needs from the backend. All paths are 
    companies. Until then these routes refuse companies that do not have it.
 7. **`applicants_count`** must include rejected applicants. Please confirm. It decides between Delete and Deactivate.
 
+## Interview rounds: connected
+
+| Route | Used for |
+|---|---|
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE /recruitment/interview-rounds` | Master Data. A round has no job (`job_name` left out) |
+| `POST` and `PUT /recruitment/job-postings`, field `interview_round_ids` | The rounds of a job, comma-separated, first round first |
+| `GET /recruitment/job-postings/{id}`, `interview_rounds` | The rounds of a job, in order |
+
 ## Application form: connected
 
 | Route | Used for |
@@ -67,7 +75,8 @@ Please change or confirm:
 
 | Route | Used for |
 |---|---|
-| `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form |
+| `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form and the job's public details (company, branch, location, department, job type, openings, experience, skills) |
+| `GET /recruitment/candidate-applications/form/{job_posting_id}/jd-file` | View or download the job description document |
 | `POST /recruitment/candidate-applications` | Submits the application with the CV |
 
 Please change or confirm:
@@ -76,8 +85,8 @@ Please change or confirm:
    is not open or its deadline has passed.
 2. **Skills.** `POST` always requires skills, so the form shows them as required even when HR chose optional or hidden.
    Make `POST` follow the form's setting, as for the other fields.
-3. **More details in `GET`.** Add company name, department, job type, location, positions, experience, salary and
-   required skills if candidates should see them, and the form's `title`, `theme` and `confirmation_message`.
+3. **Form look.** The form's `title`, `theme` and `confirmation_message` are still not stored. Salary, pay grade,
+   priority and interview rounds are deliberately not public.
 4. **`POST` reply.** The candidate needs only `application_reference`. Do not return the internal IDs and the CV
    `download_url` to a caller without login.
 5. **Error codes.** 409 means both "already applied" and "closed". Add a code to tell them apart.
@@ -99,15 +108,23 @@ Please also:
 - **Remarks: connected.** Reject sends `{ "remarks": "…" }` and the details return `rejection_remarks`. Please also
   require it, return it in the list (it costs one details call per rejected candidate), and return who shortlisted or
   rejected and when.
-- **E-mail.** Send the candidate a mail on shortlist ("your resume is shortlisted for the screening round") and, when HR
-  asks, on reject. Suggested body field on both: `"send_email": true`, with `"email_subject"` and `"email_message"`.
-  Never include the remark. Today HR's own mail opens with a ready draft; it will be replaced once this exists.
+- **E-mail: connected** on both Pass screening (`/shortlist`) and Reject, with `send_email`, `subject`, `message` and
+  `email_provider`.
+- **Stage names.** The screens call the stored stage `Shortlisted` "Screening passed", and a candidate who cleared every
+  round "Shortlisted".
 - Return `ats_score` in the list, so scores survive on another device.
 
 Please add `notice_period`, `current_ctc`, `expected_ctc` and `current_company` to the list: without them the details
 route is called once per candidate. `status` values must be `Applied`, `Shortlisted`, `Interviewing`, `Finalised`,
 `Offered`, `Onboarding` or `Rejected`. Add, edit, interviews and offers are saved in the browser until their routes
 exist.
+
+## Interviews: connected
+
+`POST /recruitment/candidate-applications/{application_id}/interviews` schedules the job's next round (face to face) and
+e-mails the candidate and interviewers. The list and details return `interviews`. They are kept in the existing
+`applicants.interview_details` column (no database change). Still to come: round results, virtual interviews and picking
+interviewers from the employee list.
 
 ## Security requirements
 

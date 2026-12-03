@@ -62,6 +62,7 @@ import {
   findDuplicateApplicant,
   rejectApplicant,
   shortlistManually,
+  stageLabel,
   stageTone,
   updateApplicant,
   useScopedApplicants,
@@ -171,8 +172,8 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           <div>
             <h2 className="text-lg font-semibold">Step 2 · Candidates applied</h2>
             <p className="text-muted-foreground text-sm">
-              Applicants from the careers portal, LinkedIn, Naukri, referrals and agencies.
-              Shortlist manually or run the ATS engine; shortlisted candidates move to Step 3.
+              Applicants from the careers portal, LinkedIn, Naukri, referrals and agencies. Pass
+              screening yourself or run the ATS screening; those who pass move to Step 3.
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
@@ -227,7 +228,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
             disabled={running}
             onClick={runAts}
           >
-            <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run shortlisting"}
+            <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run ATS screening"}
           </Button>
         </CardContent>
       </Card>
@@ -241,7 +242,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               className={stage === s ? "bg-gradient-emerald text-white" : ""}
               onClick={() => setStage(s)}
             >
-              {s === "all" ? "All" : s} ({counts(s)})
+              {s === "all" ? "All" : stageLabel(s)} ({counts(s)})
             </Button>
           ),
         )}
@@ -262,7 +263,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         >
           <span className="min-w-0 flex-1">
             {run.ids.length} of {run.evaluated} candidate(s) scored {run.cutoff} or higher. No stage
-            was changed: use Shortlist on the ones you want.
+            was changed: use Pass screening on the ones you want.
           </span>
           <Button size="sm" variant="outline" onClick={() => setAtsRun(null)}>
             Show all candidates
@@ -380,7 +381,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                   </td>
                   <td className="p-3">
                     <Badge variant="outline" className={stageTone(a.stage)}>
-                      {a.stage}
+                      {stageLabel(a.stage)}
                     </Badge>
                     {a.shortlist && (
                       <div className="text-muted-foreground text-[10px]">
@@ -424,7 +425,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                           className="bg-gradient-emerald h-7 text-xs text-white"
                           onClick={() => setDeciding({ id: a.id, shortlist: true })}
                         >
-                          <UserCheck className="h-3.5 w-3.5" /> Shortlist
+                          <UserCheck className="h-3.5 w-3.5" /> Pass screening
                         </Button>
                       )}
                       {(a.stage === "Shortlisted" || a.stage === "Interviewing") && (
@@ -434,7 +435,8 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                           className="h-7 text-xs"
                           onClick={() => setSchedule(a)}
                         >
-                          <CalendarClock className="h-3.5 w-3.5" /> Schedule
+                          <CalendarClock className="h-3.5 w-3.5" />{" "}
+                          {a.api && a.interviews.length ? "Reschedule" : "Schedule"}
                         </Button>
                       )}
                       {a.stage === "Applied" && (
@@ -458,7 +460,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         </CardContent>
       </Card>
       <div className="text-muted-foreground text-xs">
-        Shortlisted candidates appear in{" "}
+        Candidates who passed screening appear in{" "}
         <Link href="/org/recruitment/interviews" className="text-primary underline">
           Step 3 · Interview stages &amp; assessment
         </Link>{" "}
@@ -749,39 +751,46 @@ function CvDialog({ a, onClose }) {
 }
 
 /**
- * Shortlist or Reject one candidate. Rejecting needs a remark. The candidate can be e-mailed: the draft opens in HR's
- * mail, because the backend cannot send it yet.
+ * Pass screening or Reject one candidate. Rejecting needs a remark. The candidate can be e-mailed: the backend sends the
+ * e-mail; for a candidate added by HR (not on the server) a draft opens in HR's mail.
  */
 export function DecisionDialog({ a, shortlist, onClose }) {
   const me = useCurrentUser();
   const job = useScopedJobPosts().find((j) => j.id === a?.jobId);
   const [remark, setRemark] = useState("");
   const [sendMail, setSendMail] = useState(shortlist);
-  const [via, setVia] = useState("gmail");
+  // The server sends with the company mailbox (Outlook); a draft opens in Gmail unless chosen otherwise.
+  const [via, setVia] = useState(a?.api ? "app" : "gmail");
   const [mail, setMail] = useState(
     () => a && toDecisionMail(a, { company: job?.companyName, sender: me.name }, shortlist),
   );
   const [busy, setBusy] = useState(false);
   if (!a) return null;
   const withMail = sendMail && Boolean(a.email);
+  const byServer = Boolean(a.api);
   const ready =
     (shortlist || remark.trim()) && (!withMail || (mail.subject.trim() && mail.message.trim()));
-  const verb = shortlist ? "Shortlist" : "Reject candidate";
+  const verb = shortlist ? "Pass screening" : "Reject candidate";
 
   async function submit(e) {
     e.preventDefault();
     if (!ready || busy) return;
-    const link = withMail ? toMailLink(via, a.email, mail) : "";
+    const draft = withMail ? toMailLink(via, a.email, mail) : "";
+    const link = byServer ? "" : draft;
     // Opened during the click: after saving, the browser would block it as a pop-up.
     const tab = link && via === "gmail" ? window.open("", "_blank") : null;
     if (tab) tab.opener = null;
     const openMail = () =>
-      via === "gmail" ? window.open(link, "_blank", "noopener") : window.location.assign(link);
+      via === "gmail" ? window.open(draft, "_blank", "noopener") : window.location.assign(draft);
     setBusy(true);
+    let sent = null; // the e-mail the backend was asked to send
     try {
       if (a.api) {
-        if (shortlist) await shortlistCandidate(a.id, me.name);
-        else await rejectCandidate(a.id, me.name, remark.trim());
+        const asked = withMail ? { ...mail, via } : null;
+        const result = shortlist
+          ? await shortlistCandidate(a.id, me.name, asked)
+          : await rejectCandidate(a.id, me.name, remark.trim(), asked);
+        if (asked) sent = result;
       } else {
         // Added by HR in this browser: the backend does not have this candidate.
         const r = shortlist
@@ -795,8 +804,16 @@ export function DecisionDialog({ a, shortlist, onClose }) {
       setBusy(false);
       return;
     }
-    const done = `${a.name} ${shortlist ? "shortlisted" : "rejected"}`;
-    if (!link) toast.success(done);
+    const done = `${a.name} ${shortlist ? "passed screening" : "rejected"}`;
+    if (sent?.queued)
+      toast.success(done, { description: `The e-mail to ${sent.to || a.email} is being sent.` });
+    else if (sent)
+      toast.warning(done, {
+        description: "But the server could not send the e-mail.",
+        action: { label: "Write it myself", onClick: openMail },
+        duration: 15000,
+      });
+    else if (!link) toast.success(done);
     else {
       if (tab) tab.location.href = link;
       else if (via === "app") openMail();
@@ -820,7 +837,7 @@ export function DecisionDialog({ a, shortlist, onClose }) {
               ) : (
                 <XCircle className="text-destructive h-5 w-5 shrink-0" />
               )}
-              {shortlist ? "Shortlist candidate" : "Reject candidate"}
+              {shortlist ? "Pass screening" : "Reject candidate"}
             </DialogTitle>
             <DialogDescription>
               {[a.name, a.code, a.jobTitle].filter(Boolean).join(" · ")}
@@ -883,8 +900,10 @@ export function DecisionDialog({ a, shortlist, onClose }) {
                   />
                 </div>
                 <fieldset className="flex flex-wrap items-center gap-4 text-sm">
-                  <legend className="sr-only">Open the e-mail with</legend>
-                  <span className="text-muted-foreground">Open with</span>
+                  <legend className="sr-only">E-mail with</legend>
+                  <span className="text-muted-foreground">
+                    {byServer ? "Send with" : "Open with"}
+                  </span>
                   {[
                     ["gmail", "Gmail"],
                     ["app", "Mail app (Outlook)"],
@@ -902,7 +921,9 @@ export function DecisionDialog({ a, shortlist, onClose }) {
                   ))}
                 </fieldset>
                 <p className="text-muted-foreground text-xs">
-                  The e-mail opens ready to send. It goes only when you press Send there.
+                  {byServer
+                    ? "The server sends the e-mail to the candidate when you confirm."
+                    : "The e-mail opens ready to send. It goes only when you press Send there."}
                 </p>
               </>
             )}
@@ -917,7 +938,11 @@ export function DecisionDialog({ a, shortlist, onClose }) {
               className={shortlist ? "bg-gradient-emerald text-white" : ""}
               disabled={!ready || busy}
             >
-              {busy ? "Saving…" : withMail ? `${verb} & open e-mail` : verb}
+              {busy
+                ? "Saving…"
+                : withMail
+                  ? `${verb} & ${byServer ? "send" : "open"} e-mail`
+                  : verb}
             </Button>
           </DialogFooter>
         </form>

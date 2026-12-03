@@ -86,8 +86,12 @@ export const candidateApplicationApi = {
   runShortlisting: (payload) =>
     SuperAdmin_axios.post(`${APPLICATIONS}/shortlisting/run`, payload, OPTS),
 
-  // PATCH /recruitment/candidate-applications/{application_id}/shortlist
-  shortlist: (id) => SuperAdmin_axios.patch(`${application(id)}/shortlist`, null, OPTS),
+  // PATCH /recruitment/candidate-applications/{application_id}/shortlist (Pass screening)
+  shortlist: (id, payload) => SuperAdmin_axios.patch(`${application(id)}/shortlist`, payload, OPTS),
+
+  // POST /recruitment/candidate-applications/{application_id}/interviews (face to face; e-mails everyone)
+  scheduleInterview: (id, payload) =>
+    SuperAdmin_axios.post(`${application(id)}/interviews`, payload, OPTS),
 
   // PATCH /recruitment/candidate-applications/{application_id}/reject
   reject: (id, payload) => SuperAdmin_axios.patch(`${application(id)}/reject`, payload, OPTS),
