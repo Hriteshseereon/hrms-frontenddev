@@ -23,7 +23,7 @@ import {
   registerExtraUsers,
   userById,
 } from "@/features/auth/data/auth-session";
-import { EMPLOYEES, registerEmployee } from "@/features/employees/data/employee-directory";
+import { EMPLOYEES, registerEmployee, unregisterEmployee } from "@/features/employees/data/employee-directory";
 import { getOrg } from "@/features/organization/data/group-data";
 
 /** Known email domain per organisation, for auto-generating work email. Falls back to the org's slugified name. */
@@ -287,6 +287,19 @@ registerExtraUsers(() => newHiresStore.get().map(hireToUser));
 newHiresStore.get().forEach(registerHire);
 
 export const removeNewHire = (id) => newHiresStore.set((p) => p.filter((h) => h.id !== id));
+
+/**
+ * The employee was deleted on the server: drop this browser's copy of the hire (kept in localStorage) and its directory
+ * row, matched by work e-mail. Otherwise the address stays "already issued" here although the server has freed it.
+ */
+export function forgetHireByWorkEmail(email) {
+  const wanted = String(email ?? "").trim().toLowerCase();
+  if (!wanted) return;
+  const gone = newHiresStore.get().filter((h) => String(h.workEmail ?? "").toLowerCase() === wanted);
+  if (!gone.length) return;
+  newHiresStore.set((p) => p.filter((h) => String(h.workEmail ?? "").toLowerCase() !== wanted));
+  gone.forEach((h) => unregisterEmployee(h.id));
+}
 
 /* ------------------------------ Merged view -------------------------------- */
 

@@ -73,6 +73,7 @@ import {
 import { directoryEmployees } from "@/features/employees/data/employee-directory";
 import { cn } from "@/lib/utils";
 import { useOrgMode } from "@/features/auth/data/module-access";
+import { DEFAULT_OPTIONAL_MODULES } from "@/config/modules";
 import { ModuleChooser } from "@/features/organization/components/ModuleChooser";
 import { moduleLabel, optionalOf } from "@/config/modules";
 
@@ -987,7 +988,9 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
 
   // Module entitlement: the optional keys only — core modules are always on and never sent.
   const [selectedModules, setSelectedModules] = useState(() =>
-    optionalOf(existing?.optional_modules ?? existing?.enabled_modules ?? existing?.modules),
+    isEdit
+      ? optionalOf(existing?.optional_modules ?? existing?.enabled_modules ?? existing?.modules)
+      : DEFAULT_OPTIONAL_MODULES,
   );
   const [savedModules, setSavedModules] = useState(selectedModules);
   useEffect(() => {
