@@ -1,0 +1,549 @@
+// Integration of job posts and their application forms: calls the API, keeps the store and the loading state.
+// They are copied into jobPostStore, because the later steps (candidates, ATS, interviews, offers) and the apply page
+// still read that store.
+import { useCallback, useEffect, useRef, useState } from "react";
+import jobPostingApi, {
+  applicationFormApi,
+  applicationLinkApi,
+  candidateApplicationApi,
+} from "@/api/jobPostingApi";
+import { formOf } from "@/features/recruitment/data/application-form";
+import { createStore } from "@/lib/store";
+import { useSessionStore } from "@/features/auth/data/session-store";
+import { activeOrgStore } from "@/features/organization/data/group-data";
+import {
+  apiErrorText,
+  applicationPageParams,
+  bodyOf,
+  branchParams,
+  formIdIn,
+  formOfJobParams,
+  localPart,
+  pageOf,
+  titleField,
+  toApplicantRow,
+  toApplyLink,
+  toAts,
+  toDecidedRow,
+  toRejectBody,
+  toDraft,
+  toForm,
+  toFormCreate,
+  toFormData,
+  toFormUpdate,
+  toRow,
+  toShareLink,
+  toShortlistingBody,
+} from "@/features/recruitment/data/job_posting_adapter";
+import {
+  applicantStore,
+  companyKeyOf,
+  jobFormStore,
+  jobPostStore,
+} from "@/features/recruitment/data/recruitment-engine";
+
+const companyKey = () => companyKeyOf(useSessionStore.getState());
+const scope = () => ({ companyId: companyKey(), orgId: activeOrgStore.get() });
+
+/** Every posting of the company (the backend returns at most 100 per page). */
+async function listAll() {
+  const rows = [];
+  for (let page = 1; ; page += 1) {
+    const { items, total } = pageOf(await jobPostingApi.getAll({ page, page_size: 100 }));
+    rows.push(...items);
+    if (!items.length || rows.length >= (total ?? rows.length)) return rows;
+  }
+}
+
+let mutations = 0;
+
+/** Saves one record into the store and returns its row. */
+function keep(record) {
+  const known = jobPostStore.get().find((j) => j.id === record.id);
+  const row = toRow(record, known, scope());
+  jobPostStore.set((l) => (known ? l.map((j) => (j.id === row.id ? row : j)) : [row, ...l]));
+  // Applicants carry the title for the later steps.
+  if (applicantStore.get().some((a) => a.jobId === row.id && a.jobTitle !== row.title))
+    applicantStore.set((l) =>
+      l.map((a) => (a.jobId === row.id ? { ...a, jobTitle: row.title } : a)),
+    );
+  return row;
+}
+
+/* ------------------------------------ Loading ------------------------------------ */
+const loadStore = createStore({ loading: false, loaded: "", error: "" });
+let run = 0;
+
+export async function loadJobPostings() {
+  const company = companyKey();
+  const mine = ++run;
+  const current = () => mine === run && company === companyKey();
+  loadStore.set((s) => ({ ...s, loading: true, error: "" }));
+  try {
+    let records;
+    let before;
+    do {
+      before = mutations;
+      records = await listAll();
+      if (!current()) return;
+    } while (before !== mutations); // a job was saved meanwhile: this list may be from before it
+    const known = new Map(jobPostStore.get().map((j) => [j.id, j]));
+    const rows = records.map((r) => toRow(r, known.get(r.id), scope()));
+    const ids = new Set(rows.map((r) => r.id));
+    // Other companies' rows and the old browser-only posts are left alone.
+    jobPostStore.set((l) => [
+      ...rows,
+      ...l.filter((j) => !ids.has(j.id) && !(j.source === "api" && j.companyId === company)),
+    ]);
+    loadStore.set({ loading: false, loaded: company, error: "" });
+
+    const queue = rows.filter((r) => r.detailOf !== r.updatedAt).map((r) => r.id);
+    const worker = async () => {
+      while (queue.length && current()) {
+        try {
+          const record = bodyOf(await jobPostingApi.getById(queue.shift()));
+          if (current() && jobPostStore.get().some((j) => j.id === record.id)) keep(record);
+        } catch {
+          // the row stays usable without its details; the next load tries again
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  } catch (err) {
+    if (current())
+      loadStore.set({
+        loading: false,
+        loaded: "",
+        error: apiErrorText(err, "Could not load the job posts."),
+      });
+  }
+}
+
+/** Loads the company's job posts when the screen opens. */
+export function useJobPostings() {
+  const company = useSessionStore(companyKeyOf);
+  const signedIn = useSessionStore((s) => s.isAuthenticated);
+  const state = loadStore.use();
+  useEffect(() => {
+    if (signedIn) loadJobPostings();
+  }, [company, signedIn]);
+  const ready = !signedIn || state.loaded === company;
+  return { loading: !ready && !state.error, error: state.error };
+}
+
+/* ------------------------------------ Changes ------------------------------------ */
+export const fetchJob = async (id) => keep(bodyOf(await jobPostingApi.getById(id)));
+
+async function change(call) {
+  mutations += 1;
+  try {
+    return keep(bodyOf(await call()));
+  } finally {
+    mutations += 1;
+  }
+}
+export const createJob = (fields, branchId) =>
+  change(() => jobPostingApi.create(toFormData(fields), branchParams(branchId)));
+export const updateJob = (id, fields) => change(() => jobPostingApi.update(id, toFormData(fields)));
+
+/**
+ * Moves a job to another branch. `branch_id` is also documented as a filter, so the reply is checked: it runs before
+ * the other changes, and they are not sent when the backend did not move the job.
+ */
+export async function moveJob(job, branchId) {
+  const failed = new Error("The server did not change the branch, so nothing was saved.");
+  let row;
+  try {
+    row = await change(() =>
+      jobPostingApi.update(job.id, toFormData(titleField(job.title)), branchParams(branchId)),
+    );
+  } catch (err) {
+    // Used as a filter, the job is simply not found in the other branch.
+    throw err?.response?.status === 404 ? failed : err;
+  }
+  if (row.branchId !== branchId) throw failed;
+}
+
+/** Re-reads the job first: one that received an application meanwhile is not deleted (the backend would hide it). */
+export async function deleteJob(id) {
+  const fresh = await fetchJob(id);
+  if (hasApplicants(fresh)) return { deleted: false, row: fresh };
+  mutations += 1;
+  try {
+    const res = bodyOf(await jobPostingApi.remove(id));
+    jobPostStore.set((l) => l.filter((j) => j.id !== id));
+    return { deleted: true, row: fresh, archived: Boolean(res?.soft_deleted) };
+  } finally {
+    mutations += 1;
+  }
+}
+
+/** Anyone ever applied: counted by the backend, or saved in this browser until the apply routes exist. */
+export const hasApplicants = (job, applicants = applicantStore.get()) =>
+  job.applicantCount > 0 || applicants.some((a) => a.jobId === job.id);
+
+export async function downloadJd(job) {
+  const { data: blob } = await jobPostingApi.getJdFile(job.id);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = job.jdFile || `${job.code}-JD`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/* ========================================================================== */
+/* Application form of a job post                                             */
+/* ========================================================================== */
+// Loads the form, saves it (POST the first time, PUT after) and deletes questions. A copy stays in jobFormStore,
+// which also holds what the API cannot store yet (title, theme, confirmation message).
+
+const cachedForm = (jobId) => jobFormStore.get()[jobId];
+const cacheForm = (jobId, form) => jobFormStore.set((all) => ({ ...all, [jobId]: form }));
+
+async function fetchForm(jobId) {
+  const { items } = pageOf(await applicationFormApi.getAll(formOfJobParams(jobId)));
+  const formId = formIdIn(items, jobId);
+  if (!formId) return null;
+  return toForm(bodyOf(await applicationFormApi.getById(formId)), cachedForm(jobId));
+}
+
+/**
+ * { status: "loading" | "ready" | "error", error, initial, draft, save, removeQuestion, reload }
+ * `initial` is the form to edit; `draft` is true when it exists in this browser only.
+ */
+export function useApplicationForm(jobId) {
+  const [state, setState] = useState({ status: "loading" });
+  // The form as the server has it: what a save is compared with. null = not created yet.
+  const saved = useRef(null);
+  const attempt = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++attempt.current;
+    setState({ status: "loading" });
+    try {
+      const form = await fetchForm(jobId);
+      if (mine !== attempt.current) return;
+      saved.current = form;
+      if (form) cacheForm(jobId, form);
+      const local = cachedForm(jobId);
+      setState({
+        status: "ready",
+        initial: form ?? (local ? toDraft(local) : formOf(null)),
+        draft: !form && Boolean(local),
+      });
+    } catch (err) {
+      if (mine === attempt.current)
+        setState({ status: "error", error: apiErrorText(err, "Could not load the form.") });
+    }
+  }, [jobId]);
+
+  useEffect(() => {
+    load();
+    return () => {
+      attempt.current += 1;
+    };
+  }, [load]);
+
+  /** Returns the form as the server saved it. Throws an Error with a readable message. */
+  async function save(form) {
+    try {
+      let next;
+      if (!saved.current) {
+        next = toForm(bodyOf(await applicationFormApi.create(toFormCreate(jobId, form))), form);
+      } else {
+        const body = toFormUpdate(form, saved.current);
+        next = body
+          ? toForm(bodyOf(await applicationFormApi.update(saved.current.formId, body)), form)
+          : { ...saved.current, ...localPart(form) };
+      }
+      saved.current = next;
+      cacheForm(jobId, next);
+      return next;
+    } catch (err) {
+      if (!saved.current && err?.response?.status === 409)
+        throw new Error(
+          "This job's form was already saved by someone else. Refresh the page to edit it.",
+        );
+      throw new Error(apiErrorText(err, "The form could not be saved."));
+    }
+  }
+
+  /** Deletes a question. One never saved exists only in the editor, so there is nothing to call. */
+  async function removeQuestion(questionId) {
+    if (!isSavedQuestion(questionId)) return { archived: false };
+    let archived = false;
+    try {
+      const res = bodyOf(await applicationFormApi.removeQuestion(saved.current.formId, questionId));
+      archived = Boolean(res?.soft_deleted);
+    } catch (err) {
+      // Already deleted by someone else: the result is the one asked for.
+      if (err?.response?.status !== 404)
+        throw new Error(apiErrorText(err, "The question could not be deleted."));
+    }
+    saved.current = {
+      ...saved.current,
+      questions: saved.current.questions.filter((q) => q.id !== questionId),
+    };
+    cacheForm(jobId, saved.current);
+    return { archived };
+  }
+
+  const isSavedQuestion = (id) => Boolean(saved.current?.questions.some((q) => q.id === id));
+
+  return { ...state, save, removeQuestion, isSavedQuestion, reload: load };
+}
+
+/* ========================================================================== */
+/* Application link of a job post                                             */
+/* ========================================================================== */
+// The backend builds it from the branch (or company), the title and the Job ID, so it is asked for each time: editing
+// the job can change it. The last one is kept on the row for the apply page.
+
+async function fetchApplyLink(jobId) {
+  let link;
+  try {
+    link = toApplyLink(bodyOf(await applicationLinkApi.get(jobId)));
+  } catch (err) {
+    throw new Error(apiErrorText(err, "Could not get the apply link."));
+  }
+  if (!link) throw new Error("The server did not return a valid apply link.");
+  if (jobPostStore.get().some((j) => j.id === jobId && j.applyLink !== link))
+    jobPostStore.set((l) => l.map((j) => (j.id === jobId ? { ...j, applyLink: link } : j)));
+  return toShareLink(link, jobId);
+}
+
+/** Copies the link. Throws an Error with a readable message. */
+export async function copyApplyLink(jobId) {
+  const link = fetchApplyLink(jobId);
+  const copied = window.ClipboardItem
+    ? // Given the pending link, the browser still counts this as part of the click (Safari refuses a later write).
+      navigator.clipboard?.write([
+        new ClipboardItem({
+          "text/plain": link.then((text) => new Blob([text], { type: "text/plain" })),
+        }),
+      ])
+    : link.then((text) => navigator.clipboard.writeText(text));
+  // The link's own error says more than the clipboard's, so it is reported first.
+  const [got, wrote] = await Promise.allSettled([link, copied]);
+  if (got.status === "rejected") throw got.reason;
+  if (wrote.status === "rejected" || !navigator.clipboard)
+    throw new Error("Could not copy the link");
+}
+
+/** { link, error } of a job shown on the screen. */
+export function useApplyLink(job) {
+  const [state, setState] = useState({ link: "", error: "" });
+  useEffect(() => {
+    let live = true;
+    setState({ link: "", error: "" });
+    fetchApplyLink(job.id).then(
+      (link) => live && setState({ link, error: "" }),
+      (err) => live && setState({ link: "", error: err.message }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [job.id, job.updatedAt]);
+  return state;
+}
+
+/* ========================================================================== */
+/* Candidates applied (applications of a job post)                            */
+/* ========================================================================== */
+// Copied into applicantStore, which the later steps (shortlisting, interviews, offers) and the reports read.
+
+const candidateLoad = createStore({ loaded: "", error: "" });
+let candidateRun = null; // { company, promise } of the load in progress
+let decisions = 0; // moves when a stage is being changed: what was read meanwhile may be from before it
+
+async function listApplications() {
+  const rows = new Map();
+  for (let page = 1; ; page += 1) {
+    const { items, total } = pageOf(
+      await candidateApplicationApi.getAll(applicationPageParams(page)),
+    );
+    items.forEach((r) => rows.set(r.id, r));
+    if (!items.length || page * 100 >= (total ?? 0)) return [...rows.values()].reverse();
+  }
+}
+
+async function readCandidates(company) {
+  const current = () => company === companyKey();
+  try {
+    let records;
+    let before;
+    do {
+      before = decisions;
+      records = await listApplications();
+      if (!current()) return;
+    } while (before !== decisions);
+    applicantStore.set((l) => {
+      const known = new Map(l.map((a) => [a.id, a]));
+      const rows = records.map((r) => toApplicantRow(r, known.get(r.id), company));
+      const ids = new Set(rows.map((r) => r.id));
+      // Candidates added by HR and other companies' rows are left alone.
+      return [...rows, ...l.filter((a) => !ids.has(a.id) && !(a.api && a.companyId === company))];
+    });
+    candidateLoad.set({ loaded: company, error: "" });
+
+    const ids = new Set(records.map((r) => r.id));
+    const queue = applicantStore
+      .get()
+      .filter(
+        (a) =>
+          ids.has(a.id) &&
+          (!a.detailed || (a.serverStage === "Rejected" && a.detailStage !== "Rejected")),
+      )
+      .map((a) => a.id);
+    const worker = async () => {
+      while (queue.length && current()) {
+        try {
+          await fetchCandidate(queue.shift());
+        } catch {
+          // the row stays usable without its details; the next load tries again
+        }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  } catch (err) {
+    if (current())
+      candidateLoad.set({ loaded: "", error: apiErrorText(err, "Could not load the candidates.") });
+  }
+}
+
+/** Screens opening together share one load. */
+export function loadCandidates() {
+  const company = companyKey();
+  if (candidateRun?.company !== company) {
+    const mine = { company };
+    candidateRun = mine;
+    mine.promise = readCandidates(company).finally(() => {
+      if (candidateRun === mine) candidateRun = null;
+    });
+  }
+  return candidateRun.promise;
+}
+
+/** Loads the company's candidates when the screen opens, and again when the user comes back to this tab. */
+export function useLoadCandidates() {
+  const company = useSessionStore(companyKeyOf);
+  const signedIn = useSessionStore((s) => s.isAuthenticated);
+  const state = candidateLoad.use();
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    loadCandidates();
+    const onShow = () => document.visibilityState === "visible" && loadCandidates();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [company, signedIn]);
+  const ready = !signedIn || state.loaded === company;
+  return { loading: !ready && !state.error, error: state.error };
+}
+
+/** Full record of one candidate, with the answers. */
+async function fetchCandidate(id) {
+  const company = companyKey();
+  let record;
+  let before;
+  do {
+    before = decisions;
+    record = bodyOf(await candidateApplicationApi.getById(id));
+  } while (before !== decisions);
+  if (company === companyKey())
+    applicantStore.set((l) => l.map((a) => (a.id === id ? toApplicantRow(record, a, company) : a)));
+}
+
+/** { url, isPdf, error } of a candidate's CV, read while it is shown. Also refreshes the candidate's details. */
+export function useCandidateCv(a) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    let live = true;
+    let url;
+    setState({});
+    fetchCandidate(a.id).catch(() => {}); // the row already shows what is known
+    candidateApplicationApi.getCv(a.id).then(
+      ({ data }) => {
+        if (!live) return;
+        // The type comes from the name, not from the uploaded file: it must never open as a web page.
+        const isPdf = /\.pdf$/i.test(a.cvFile);
+        url = URL.createObjectURL(
+          new Blob([data], { type: isPdf ? "application/pdf" : "application/octet-stream" }),
+        );
+        setState({ url, isPdf });
+      },
+      (err) => live && setState({ error: apiErrorText(err, "Could not load the CV.") }),
+    );
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [a.id, a.cvFile]);
+  return state;
+}
+
+/** Shortlist or Reject on the backend. Throws an Error with a readable message. */
+async function decide(id, call, by, fallback, remark) {
+  const company = companyKey();
+  decisions += 1;
+  try {
+    const record = bodyOf(await call(id));
+    if (company === companyKey())
+      applicantStore.set((l) =>
+        l.map((a) => (a.id === id ? toDecidedRow(record, a, company, by, remark) : a)),
+      );
+  } catch (err) {
+    // Someone else changed or removed it: show how it is now.
+    if ([404, 409].includes(err?.response?.status)) loadCandidates();
+    throw new Error(apiErrorText(err, fallback));
+  } finally {
+    decisions += 1;
+  }
+}
+export const shortlistCandidate = (id, by) =>
+  decide(id, candidateApplicationApi.shortlist, by, "The candidate could not be shortlisted.");
+export const rejectCandidate = (id, by, remark) =>
+  decide(
+    id,
+    (applicationId) => candidateApplicationApi.reject(applicationId, toRejectBody(remark)),
+    by,
+    "The candidate could not be rejected.",
+    remark,
+  );
+
+/**
+ * Scores the applications of one job, or of every job when `jobId` is null. Returns
+ * { cutoff, evaluated, ids } where `ids` are the candidates at or above the cut-off.
+ */
+export async function runShortlisting(jobId, cutoff) {
+  const company = companyKey();
+  let result;
+  try {
+    result = bodyOf(
+      await candidateApplicationApi.runShortlisting(toShortlistingBody(cutoff, jobId)),
+    );
+  } catch (err) {
+    throw new Error(apiErrorText(err, "Shortlisting could not be run."));
+  }
+  const scored = new Map(result.items.map((r) => [r.id, r]));
+  if (company === companyKey())
+    applicantStore.set((l) => {
+      const known = new Set(l.map((a) => a.id));
+      const rows = l.map((a) => {
+        if (!a.api || a.companyId !== company || (jobId && a.jobId !== jobId)) return a;
+        const r = scored.get(a.id);
+        if (r) return { ...a, ats: toAts(r, result.cut_off_score) };
+        // Not returned, so it is below the cut-off. An older score that says otherwise is out of date.
+        return { ...a, ats: a.ats?.score < result.cut_off_score ? a.ats : undefined };
+      });
+      // Applied since the list was read.
+      const added = result.items
+        .filter((r) => !known.has(r.id))
+        .map((r) => ({
+          ...toApplicantRow(r, undefined, company),
+          ats: toAts(r, result.cut_off_score),
+        }));
+      return [...added, ...rows];
+    });
+  return { cutoff: result.cut_off_score, evaluated: result.evaluated, ids: [...scored.keys()] };
+}

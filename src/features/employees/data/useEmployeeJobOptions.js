@@ -20,22 +20,37 @@ export function listOf(res, keys = ["items", "results", "data"]) {
   return [];
 }
 
-export const staffLabel = (e) =>
-  `${[e.first_name, e.last_name].filter(Boolean).join(" ") || e.work_email}${
-    e.designation ? ` — ${e.designation}` : ""
-  }`;
+/** Name only — the Reporting Manager / HR / HOD pickers. */
+export const staffName = (e) =>
+  [e.first_name, e.last_name].filter(Boolean).join(" ") || e.work_email || e.employee_code || "";
+
+/** Every page of the employee list (the backend caps a page at 100 rows). */
+async function getAllEmployees(params) {
+  const rows = [];
+  for (let page = 1; ; page += 1) {
+    const res = await getEmployees({ ...params, page, limit: 100 });
+    const batch = listOf(res, ["items", "employees", "data"]);
+    rows.push(...batch);
+    if (batch.length < 100 || rows.length >= Number(res?.total ?? Infinity)) return rows;
+  }
+}
 
 /**
  * Dropdown data for the employee Add / Edit forms, all from the backend masters.
- * `departments` and `designations` are each the full company list (both optional on the form); managers / HR are scoped to `companyId` when given.
+ * `departments` and `designations` are each the full company list (both optional on the form). Employees are scoped to `companyId` when given:
+ *   managers — everyone in the selected department, any designation
+ *   hrs      — HR-type employees of the selected department
+ *   hods     — HODs of the selected department
  */
 export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
   const [departments, setDepartments] = useState([]);
   const [designations, setDesignations] = useState([]);
   const [roles, setRoles] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [staff, setStaff] = useState([]);
   const [managers, setManagers] = useState([]);
   const [hrs, setHrs] = useState([]);
+  const [hods, setHods] = useState([]);
   // Departments, designations and roles are per company: follow the company chosen on the form.
   const companyParams = isUuid(companyId) ? { company_id: companyId } : {};
 
@@ -113,21 +128,28 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
 
   useEffect(() => {
     let alive = true;
-    const scope = { page: 1, limit: 100, company_id: isUuid(companyId) ? companyId : "" };
-    Promise.all([
-      getEmployees({ ...scope, designation_type: "manager" }),
-      getEmployees({ ...scope, designation_type: "hr" }),
-    ])
-      .then(([m, h]) => {
-        if (!alive) return;
-        setManagers(listOf(m, ["items", "employees", "data"]));
-        setHrs(listOf(h, ["items", "employees", "data"]));
-      })
-      .catch((err) => console.warn("Manager/HR list load failed:", err));
+    const load = (params, set) =>
+      getAllEmployees({ company_id: isUuid(companyId) ? companyId : "", ...params })
+        .then((rows) => alive && set(rows.filter((e) => e.is_active !== false)))
+        .catch((err) => {
+          console.warn("Employee list load failed:", err);
+          if (alive) set([]);
+        });
+    // The whole company: only to show the saved manager / HR / HOD on edit when outside the department.
+    load({}, setStaff);
+    setManagers([]);
+    setHrs([]);
+    setHods([]);
+    if (deptId) {
+      const department_id = String(deptId);
+      load({ department_id }, setManagers);
+      load({ department_id, designation_type: "hr" }, setHrs);
+      load({ department_id, designation_type: "hod" }, setHods);
+    }
     return () => {
       alive = false;
     };
-  }, [companyId]);
+  }, [companyId, deptId]);
 
-  return { departments, designations, roles, shifts, managers, hrs };
+  return { departments, designations, roles, shifts, staff, managers, hrs, hods };
 }
