@@ -128,7 +128,11 @@ import {
 } from "@/features/employees/data/employee-directory";
 import { can, hireableRoles, useCurrentUser } from "@/features/auth/data/auth-session";
 import { setHrPartner } from "@/features/organization/data/hr-partner";
-import { hireEmployee, validateHireInput } from "@/features/recruitment/data/hiring-data";
+import {
+  forgetHireByWorkEmail,
+  hireEmployee,
+  validateHireInput,
+} from "@/features/recruitment/data/hiring-data";
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
 import { Switch } from "@/components/ui/switch";
@@ -852,6 +856,7 @@ function Employees() {
         employee={deletingEmployee}
         onClose={() => setDeletingEmployee(null)}
         onDone={(gone) => {
+          forgetHireByWorkEmail(gone.work_email || gone.email);
           setChecked((p) => {
             const n = new Set(p);
             n.delete(gone.id);
@@ -1707,9 +1712,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       dob: v.dob,
       doj: v.doj,
       ctc: localCtc,
-      // Edit never sends the work email (it is locked on PATCH), so it is not checked either: the duplicate check
-      // found the employee's own address and blocked every edit with "… is already issued to another employee".
-      workEmail: isEdit ? "" : v.workEmail,
+      // The work email is not checked against this browser's own list of hires: the server decides whether an
+      // address is taken (a duplicate is answered there and retried below). The local list outlives a deleted
+      // employee, so it kept reporting "… is already issued to another employee" for an address the server had freed.
+      // Its format is already checked above.
+      workEmail: "",
     });
     if (validationError) {
       return fail(
