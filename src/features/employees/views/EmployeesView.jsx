@@ -131,6 +131,7 @@ import { setHrPartner } from "@/features/organization/data/hr-partner";
 import { hireEmployee, validateHireInput } from "@/features/recruitment/data/hiring-data";
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
+import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
 import { Switch } from "@/components/ui/switch";
 import { setManager } from "@/features/organization/data/manager-data";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
@@ -951,6 +952,7 @@ const FORM_TO_API = {
   probationMonths: "probation_months",
   payFrequency: "pay_frequency",
   wageType: "wage_type",
+  salaryStructure: "salary_configuration_id",
   dailyRate: "daily_rate",
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
@@ -1334,6 +1336,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       probationMonths: e.probation_months != null ? String(e.probation_months) : undefined,
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
+      salaryStructureId: e.salary_configuration_id || "",
       experience: (e.previous_employments ?? []).map((x) => ({
         company: x.company_name ?? "",
         role: x.designation ?? "",
@@ -1619,6 +1622,43 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     };
   }, []);
 
+  // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
+  // pay grade, so choosing one sets the grade, and moving to another grade drops the structure.
+  const [gradeValue, setGradeValue] = useState(init.grade ?? "");
+  const [structureId, setStructureId] = useState(init.salaryStructureId ?? "");
+  const [structures, setStructures] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    getSalaryConfigurations({ page: 1, page_size: 100 })
+      .then((res) => alive && setStructures(res?.data?.items ?? []))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Only active structures of the chosen wage type (Daily ↔ "Daily wage"); the one already assigned stays listed.
+  const structureOptions = structures.filter(
+    (x) =>
+      x.id === structureId ||
+      (x.is_active && (wageType === "Daily") === (x.wage_type === "Daily wage")),
+  );
+  const pickStructure = (id) => {
+    if (id === "none") return setStructureId("");
+    setStructureId(id);
+    const picked = structures.find((x) => x.id === id);
+    if (picked?.grade_code) setGradeValue(picked.grade_code);
+  };
+  const pickGrade = (code) => {
+    setGradeValue(code);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && current.grade_code.toLowerCase() !== code.toLowerCase()) setStructureId("");
+  };
+  const pickWageType = (next) => {
+    setWageType(next);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
+  };
+
   /** Reads the form, validates it, creates the employee through the backend API, then mirrors it in the local store. */
   async function create() {
     const root = formRef.current;
@@ -1770,7 +1810,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       ...(isEdit ? {} : { status: "ACTIVE" }),
       ctc: wageType === "Monthly" && v.ctc ? String(Number(v.ctc)) : "",
       daily_rate: wageType === "Daily" && v.dailyRate ? String(Number(v.dailyRate)) : "",
-      grade: v.grade || "",
+      grade: gradeValue || "",
+      salary_configuration_id: structureId || "",
       wage_type: wageType,
       pf_applicable: String(pfApplicable),
       esi_applicable: String(esiApplicable),
@@ -1874,7 +1915,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       const locked = new Set(["work_email", "organization_id", "company_id", "branch_id"]);
       // Optional fields the backend lets us clear with the literal string "null".
       const clearable = new Set([
-        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "pan_number",
+        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "pan_number",
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "pt_state", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
@@ -2046,7 +2087,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
         doj: v.doj,
         probationMonths: Number(v.probationMonths || 3),
         ctc: localCtc,
-        grade: v.grade || undefined,
+        grade: gradeValue || undefined,
         workEmail,
       });
 
@@ -3253,7 +3294,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
               <FieldRow>
                 <Field label="Wage type" required field="wageType">
-                  <Select name="wageType" value={wageType} onValueChange={setWageType}>
+                  <Select name="wageType" value={wageType} onValueChange={pickWageType}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select wage type" />
                     </SelectTrigger>
@@ -3301,7 +3342,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                   </Select>
                 </Field>
                 <Field label="Pay Grade">
-                  <Select name="grade" defaultValue={init.grade}>
+                  <Select name="grade" value={gradeValue} onValueChange={pickGrade}>
                     <SelectTrigger>
                       <SelectValue placeholder={gradeOptions.length ? "Select pay grade" : "No pay grades yet"} />
                     </SelectTrigger>
@@ -3315,6 +3356,31 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                     </SelectContent>
                   </Select>
                 </Field>
+              </FieldRow>
+              <FieldRow>
+                <Field label="Salary structure" field="salaryStructure">
+                  <Select value={structureId || "none"} onValueChange={pickStructure}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select salary structure" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        {structureOptions.length ? "No salary structure" : "No salary structures yet"}
+                      </SelectItem>
+                      {structureOptions.map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {x.grade_code} — {x.name} ({x.wage_type} · {x.employee_category})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {wageType === "Daily"
+                      ? "Recorded on the employee. A daily worker is paid the daily rate × paid days."
+                      : "Splits the annual CTC into Basic, HRA and the other components in payroll. Created in Master Data → Salary configuration."}
+                  </p>
+                </Field>
+                <div />
               </FieldRow>
               <FieldRow>
                 <Field label="Provident Fund (PF) applicable">
@@ -3387,6 +3453,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 pfApplicable={pfApplicable}
                 esiApplicable={esiApplicable}
                 ptState={ptStateDraft}
+                structureId={structureId}
               />
 
               <div className="flex justify-between pt-2">
