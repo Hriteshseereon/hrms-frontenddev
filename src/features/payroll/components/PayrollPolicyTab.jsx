@@ -1,4 +1,4 @@
-// Per-company wage rules and statutory settings: GET / PUT /payroll/policy.
+// Per-company approval workflow and wage rules: GET / PUT /payroll/policy.
 // The screen shows what is saved as tables; Edit / Add open a form. Only an admin can save (others get 403).
 // PUT merges, so each form sends only its own section. Rule errors come back as a plain string, field errors as a list.
 import { useCallback, useEffect, useState } from "react";
@@ -22,11 +22,10 @@ import { useScreenActions } from "@/features/auth/data/module-access";
 
 const inr = (n) => `₹${Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const str = (v) => (v === null || v === undefined ? "" : String(v));
-const pct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
 
 const WAGE_NUMBERS = [
   { key: "ot_multiplier", label: "Overtime multiplier", hint: "0 to 10. 0 pays no overtime.", min: 0, max: 10, step: "any", show: (v) => (v === 0 ? "No overtime" : `${v}× hourly rate`) },
-  { key: "std_days_per_month", label: "Standard days per month", hint: "Whole number 1 to 31. Used by the salary preview only.", min: 1, max: 31, step: 1, show: (v) => `${v} days` },
+  { key: "std_days_per_month", label: "Standard days per month", hint: "Payable days in a month (1 to 31). Daily rate = monthly gross ÷ this; each absent or unpaid-leave day deducts one daily rate.", min: 1, max: 31, step: 1, show: (v) => `${v} days` },
   { key: "std_shift_hours", label: "Standard shift hours", hint: "Overtime divisor when an employee has no shift (above 0, up to 24).", min: 0.01, max: 24, step: "any", show: (v) => `${v} hours` },
 ];
 const WAGE_TOGGLES = [
@@ -40,87 +39,6 @@ const LEVEL_PERMISSIONS = [
   { value: "payroll.process", label: "Process & pay — payroll.process", who: "Finance Manager" },
 ];
 const permissionLabel = (v) => LEVEL_PERMISSIONS.find((p) => p.value === v) ?? { label: v, who: "" };
-
-const RATES = [
-  { key: "pf_rate", label: "PF rate", hint: "% of the PF wage, employee and employer.", show: pct },
-  { key: "pf_wage_cap", label: "PF wage cap", hint: "The PF wage is the earned basic, up to this amount.", show: inr },
-  { key: "esi_rate", label: "ESI rate — employee", hint: "% of the earned gross.", show: pct },
-  { key: "esi_employer_rate", label: "ESI rate — employer", hint: "% of the earned gross.", show: pct },
-  { key: "esi_gross_limit", label: "ESI gross limit", hint: "ESI applies while the monthly gross is at or below this.", show: inr },
-];
-
-/** A message when the slab rows break the server's rules (rising "up to", no limit only on the last row). */
-function slabError(rows) {
-  if (!rows.length) return "Add at least one slab.";
-  let last = 0;
-  for (let i = 0; i < rows.length; i += 1) {
-    const { upto, amount } = rows[i];
-    const isLast = i === rows.length - 1;
-    if (amount === "" || Number(amount) < 0) return `Slab ${i + 1}: enter the tax amount (0 or more).`;
-    if (upto === "") {
-      if (!isLast) return `Slab ${i + 1}: only the last slab can have no upper limit.`;
-    } else {
-      if (Number(upto) <= last) return `Slab ${i + 1}: "up to" must be higher than the previous slab.`;
-      last = Number(upto);
-    }
-  }
-  return "";
-}
-const rowsToSlabs = (rows) =>
-  rows.map((r, i) => ({
-    upto: i === rows.length - 1 && r.upto === "" ? null : Number(r.upto),
-    amount: Number(r.amount || 0),
-  }));
-const slabsToRows = (slabs) => (slabs ?? []).map((s) => ({ upto: str(s.upto), amount: str(s.amount) }));
-
-function SlabSummary({ slabs }) {
-  return (
-    <div className="space-y-0.5">
-      {(slabs ?? []).map((s, i) => (
-        <div key={i} className="text-xs">
-          {s.upto === null || s.upto === undefined ? "Above that" : `Up to ${inr(s.upto)}`}
-          {" → "}
-          <span className="font-medium">{inr(s.amount)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function SlabForm({ rows, onChange }) {
-  const set = (i, patch) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  return (
-    <div className="space-y-2">
-      <div className="text-muted-foreground grid grid-cols-[1fr_1fr_2rem] gap-2 text-[11px] font-semibold uppercase">
-        <span>Monthly gross up to (₹)</span>
-        <span>Tax (₹)</span>
-        <span />
-      </div>
-      {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_2rem] items-center gap-2">
-          <Input
-            type="number"
-            min={0}
-            placeholder={i === rows.length - 1 ? "No limit" : "e.g. 15000"}
-            value={r.upto}
-            onChange={(e) => set(i, { upto: e.target.value })}
-            aria-label="Gross up to"
-          />
-          <Input type="number" min={0} placeholder="e.g. 200" value={r.amount} onChange={(e) => set(i, { amount: e.target.value })} aria-label="Tax amount" />
-          <Button type="button" size="icon" variant="ghost" className="h-8 w-8" disabled={rows.length < 2} onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove slab">
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      ))}
-      <Button type="button" size="sm" variant="outline" className="gap-1" onClick={() => onChange([...rows, { upto: "", amount: "" }])}>
-        <Plus className="h-3.5 w-3.5" /> Add slab
-      </Button>
-      <div className="text-muted-foreground text-[11px]">
-        Slabs rise by gross. Leave the last &quot;up to&quot; empty for no upper limit.
-      </div>
-    </div>
-  );
-}
 
 function FormDialog({ title, description, onClose, onSave, saving, disabled, children }) {
   return (
@@ -213,8 +131,6 @@ export function PayrollPolicyTab() {
       </div>
     );
 
-  const st = policy.statutory ?? {};
-  const byState = Object.entries(st.pt_slabs_by_state ?? {});
   const editBtn = (kind, label = "Edit") =>
     canEditPolicy && (
       <Button size="sm" variant="outline" className="gap-1" onClick={() => setDialog({ kind })}>
@@ -302,117 +218,8 @@ export function PayrollPolicyTab() {
         </table>
       </SectionCard>
 
-      <SectionCard title="Statutory settings" subtitle="PF and ESI rates and limits for this company." action={editBtn("statutory")}>
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
-            <tr>
-              <th className={TH}>Setting</th>
-              <th className={TH}>Value</th>
-              <th className={`${TH} hidden md:table-cell`}>What it does</th>
-            </tr>
-          </thead>
-          <tbody className="divide-border divide-y">
-            {RATES.map((f) => (
-              <tr key={f.key}>
-                <td className="p-3 font-medium">{f.label}</td>
-                <td className="p-3 tabular-nums">{f.show(st[f.key])}</td>
-                <td className="text-muted-foreground hidden p-3 text-xs md:table-cell">{f.hint}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </SectionCard>
-
-      <SectionCard
-        title="Professional tax"
-        subtitle="An employee's PT state picks the slabs. No state, or a state not listed here, uses the default slabs."
-        action={
-          canEditPolicy && (
-            <Button size="sm" className="gap-1" onClick={() => setDialog({ kind: "pt", mode: "add" })}>
-              <Plus className="h-3.5 w-3.5" /> Add state
-            </Button>
-          )
-        }
-      >
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
-            <tr>
-              <th className={TH}>State</th>
-              <th className={TH}>Slabs (monthly gross → tax)</th>
-              <th className="p-3 text-right">{canEditPolicy ? "Actions" : ""}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-border divide-y">
-            <tr>
-              <td className="p-3 align-top">
-                <div className="font-medium">Default</div>
-                <div className="text-muted-foreground text-xs">No state, or a state not listed</div>
-              </td>
-              <td className="p-3">
-                <SlabSummary slabs={st.pt_slabs} />
-              </td>
-              <td className="p-3 text-right align-top">
-                {canEditPolicy && (
-                  <Button size="sm" variant="ghost" className="gap-1" onClick={() => setDialog({ kind: "pt", mode: "default" })}>
-                    <Pencil className="h-3.5 w-3.5" /> Edit
-                  </Button>
-                )}
-              </td>
-            </tr>
-            {byState.length === 0 && (
-              <tr>
-                <td colSpan={3} className="text-muted-foreground p-5 text-center text-xs">
-                  No state-specific slabs yet. The default slabs apply to every employee.
-                </td>
-              </tr>
-            )}
-            {byState.map(([state, slabs]) => (
-              <tr key={state}>
-                <td className="p-3 align-top font-medium">{state}</td>
-                <td className="p-3">
-                  <SlabSummary slabs={slabs} />
-                </td>
-                <td className="p-3 text-right align-top">
-                  {canEditPolicy && (
-                    <div className="flex justify-end gap-1">
-                      <Button size="sm" variant="ghost" className="gap-1" onClick={() => setDialog({ kind: "pt", mode: "edit", state })}>
-                        <Pencil className="h-3.5 w-3.5" /> Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-destructive gap-1"
-                        disabled={saving}
-                        onClick={() => {
-                          if (!window.confirm(`Remove the ${state} slabs? Employees in ${state} will use the default slabs.`)) return;
-                          const rest = Object.fromEntries(byState.filter(([s]) => s !== state));
-                          save({ statutory: { pt_slabs_by_state: rest } }, `${state} slabs removed`);
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Remove
-                      </Button>
-                    </div>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </SectionCard>
-
       {dialog?.kind === "approval" && <ApprovalDialog policy={policy} saving={saving} onClose={() => setDialog(null)} onSave={save} />}
       {dialog?.kind === "wage" && <WageDialog policy={policy} saving={saving} onClose={() => setDialog(null)} onSave={save} />}
-      {dialog?.kind === "statutory" && <StatutoryDialog statutory={st} saving={saving} onClose={() => setDialog(null)} onSave={save} />}
-      {dialog?.kind === "pt" && (
-        <PtDialog
-          mode={dialog.mode}
-          state={dialog.state}
-          statutory={st}
-          saving={saving}
-          onClose={() => setDialog(null)}
-          onSave={save}
-        />
-      )}
     </div>
   );
 }
@@ -458,73 +265,6 @@ function WageDialog({ policy, saving, onClose, onSave }) {
           </div>
         </div>
       ))}
-    </FormDialog>
-  );
-}
-
-function StatutoryDialog({ statutory, saving, onClose, onSave }) {
-  const [vals, setVals] = useState(() => Object.fromEntries(RATES.map((f) => [f.key, str(statutory[f.key])])));
-  const submit = () => {
-    const body = {};
-    RATES.forEach(({ key }) => {
-      if (vals[key] !== str(statutory[key]) && vals[key] !== "") body[key] = Number(vals[key]);
-    });
-    if (!Object.keys(body).length) return onClose();
-    onSave({ statutory: body }, "Statutory settings saved");
-  };
-  return (
-    <FormDialog title="Edit statutory settings" description="PF and ESI rates and limits for this company." onClose={onClose} onSave={submit} saving={saving}>
-      {RATES.map((f) => (
-        <label key={f.key} className="block space-y-1 text-xs">
-          <span className="font-medium">{f.label}</span>
-          <Input type="number" min={0} step="any" value={vals[f.key]} onChange={(e) => setVals((x) => ({ ...x, [f.key]: e.target.value }))} />
-          <span className="text-muted-foreground block text-[11px]">{f.hint}</span>
-        </label>
-      ))}
-    </FormDialog>
-  );
-}
-
-function PtDialog({ mode, state, statutory, saving, onClose, onSave }) {
-  const isDefault = mode === "default";
-  const byState = statutory.pt_slabs_by_state ?? {};
-  const [name, setName] = useState(mode === "edit" ? state : "");
-  const [rows, setRows] = useState(() =>
-    isDefault ? slabsToRows(statutory.pt_slabs) : mode === "edit" ? slabsToRows(byState[state]) : [{ upto: "", amount: "" }],
-  );
-  const trimmed = name.trim();
-  const clash = !isDefault && trimmed && trimmed.toLowerCase() !== (state ?? "").toLowerCase() &&
-    Object.keys(byState).some((s) => s.toLowerCase() === trimmed.toLowerCase());
-  const problem = (!isDefault && !trimmed ? "Enter the state name." : "") || (clash ? `${trimmed} already has slabs. Edit that row instead.` : "") || slabError(rows);
-
-  const submit = () => {
-    if (problem) return toast.error(problem);
-    const slabs = rowsToSlabs(rows);
-    if (isDefault) return onSave({ statutory: { pt_slabs: slabs } }, "Default slabs saved");
-    // pt_slabs_by_state is replaced as a whole, so send the full map with this state added, changed or renamed.
-    const next = Object.fromEntries(Object.entries(byState).filter(([s]) => s !== state));
-    next[trimmed] = slabs;
-    onSave({ statutory: { pt_slabs_by_state: next } }, `${trimmed} slabs saved`);
-  };
-
-  return (
-    <FormDialog
-      title={isDefault ? "Edit default slabs" : mode === "edit" ? `Edit ${state} slabs` : "Add a state"}
-      description={isDefault ? "Used when an employee has no PT state, or a state that is not listed." : "Use the same state name you type in the employee's Professional tax state field."}
-      onClose={onClose}
-      onSave={submit}
-      saving={saving}
-    >
-      {!isDefault && (
-        <label className="block space-y-1 text-xs">
-          <span className="font-medium">State name</span>
-          <Input value={name} placeholder="e.g. Odisha" onChange={(e) => setName(e.target.value)} />
-        </label>
-      )}
-      <SlabForm rows={rows} onChange={setRows} />
-      {problem && (trimmed || isDefault || rows.some((r) => r.upto !== "" || r.amount !== "")) && (
-        <div className="text-destructive text-xs">{problem}</div>
-      )}
     </FormDialog>
   );
 }
