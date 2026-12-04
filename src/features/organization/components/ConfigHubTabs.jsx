@@ -1537,6 +1537,57 @@ export function SalaryConfigTab({ screen } = {}) {
 }
 
 /* --------------------- Assessment & evaluation parameters --------------------- */
+/** The company's master interview rounds (Master Data › Interview rounds). */
+function useMasterRounds(orgId) {
+  const [rounds, setRounds] = useState([]);
+  useEffect(() => {
+    let live = true;
+    createInterviewRoundApi(orgId)
+      .list()
+      .then((res) => {
+        const items = res?.data?.items ?? res?.data?.data ?? [];
+        if (live) setRounds(items.filter((r) => !r.job_id));
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, "Unable to load interview rounds.")));
+    return () => {
+      live = false;
+    };
+  }, [orgId]);
+  return rounds;
+}
+
+/** Which interview rounds score a parameter: every round, or the ticked ones. */
+function RoundChoices({ value, rounds, onChange }) {
+  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
+  const options = [
+    ...rounds.filter((r) => r.status === "Active" || value.includes(r.id)),
+    ...value.filter((v) => !rounds.some((r) => r.id === v)).map((v) => ({ id: v, name: v })),
+  ];
+  return (
+    <div className="border-border max-h-40 space-y-1.5 overflow-y-auto rounded-md border p-2 text-sm">
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
+        All rounds
+      </label>
+      {options.map((r) => (
+        <label key={r.id} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={value.includes(r.id)}
+            onChange={(e) => toggle(r.id, e.target.checked)}
+          />
+          {r.name}
+        </label>
+      ))}
+      {options.length === 0 && (
+        <p className="text-muted-foreground text-xs">
+          Add rounds in Master Data › Interview rounds to choose them here.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AssessmentParamsTab({ screen } = {}) {
   // Master Data scopes this to "assessment-evaluation-parameters"; elsewhere every button is shown.
   const gate = useScreenGate(screen);

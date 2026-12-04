@@ -474,7 +474,7 @@ function Employees() {
               )}
             </Dialog>
             {/* Recruitment › Onboard: the same form, filled with the verified candidate's details. */}
-            {onboard && canManagePeople && (
+            {onboard && canCreateOnAllEmployees && (
               <OnboardCandidate
                 key={onboard}
                 applicationId={onboard}
