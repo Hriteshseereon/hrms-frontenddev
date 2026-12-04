@@ -73,12 +73,7 @@ import {
   aiDraftTemplate,
   parseUploadedTemplate,
 } from "@/features/organization/data/doc-master";
-import {
-  WAGE_TYPES,
-  usePayrollPolicy,
-  savePayrollPolicy,
-  processingDateFor,
-} from "@/features/payroll/data/salary-engine";
+import { WAGE_TYPES } from "@/features/payroll/data/salary-engine";
 import {
   createAssessmentParamApi,
   createEvaluationParamApi,
@@ -924,15 +919,6 @@ export function SalaryConfigTab({ screen } = {}) {
     }
   };
 
-  const policy = usePayrollPolicy();
-  const [pol, setPol] = useState(policy);
-  // The persisted policy arrives after hydration (the server renders the defaults); refresh the draft from it so
-  // "Save" does not silently write the defaults back over the saved policy.
-  const [seenPolicy, setSeenPolicy] = useState(policy);
-  if (seenPolicy !== policy) {
-    setSeenPolicy(policy);
-    setPol(policy);
-  }
   const [compDetail, setCompDetail] = useState(null); // index into s.components
   const detail = s && compDetail !== null ? s.components[compDetail] : null;
   const basisOptions = options.bases.filter(
@@ -1020,8 +1006,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         "Basis",
                         "Value",
                         "Cap",
-                        "Taxable",
-                        "Payslip",
                         "Monthly @ CTC",
                       ].map((h) => (
                         <th key={h} className="p-2 text-left">
@@ -1061,8 +1045,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         <td className="p-2">{c.basis}</td>
                         <td className="p-2">{salaryValueText(c)}</td>
                         <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
-                        <td className="p-2">{c.taxable ? "Yes" : "No"}</td>
-                        <td className="p-2">{c.showOnPayslip ? "Yes" : "No"}</td>
                         <td className="text-foreground p-2 text-right tabular-nums">
                           {bk ? inr(bk.monthly[i] ?? 0) : "—"}
                         </td>
@@ -1071,13 +1053,13 @@ export function SalaryConfigTab({ screen } = {}) {
                   </tbody>
                   <tfoot className="text-xs font-semibold">
                     <tr>
-                      <td className="p-2" colSpan={7}>
+                      <td className="p-2" colSpan={5}>
                         Monthly gross (inclusions)
                       </td>
                       <td className="p-2 text-right">{bk ? inr(bk.monthlyGross) : "—"}</td>
                     </tr>
                     <tr>
-                      <td className="p-2" colSpan={7}>
+                      <td className="p-2" colSpan={5}>
                         Employer cost (gross + exclusions) = CTC ÷ 12
                       </td>
                       <td className="p-2 text-right">{bk ? inr(bk.employerCostMonthly) : "—"}</td>
@@ -1125,7 +1107,6 @@ export function SalaryConfigTab({ screen } = {}) {
                     </div>
                   </div>
                 </div>
-                <div className="text-muted-foreground text-xs">{s.notes}</div>
               </div>
             </div>
           )}
@@ -1331,7 +1312,7 @@ export function SalaryConfigTab({ screen } = {}) {
                 {draft.components.map((c, i) => (
                   <div
                     key={i}
-                    className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.4fr_1.2fr_0.8fr_0.8fr_auto_auto_auto]"
+                    className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.4fr_1.2fr_0.8fr_0.8fr_auto]"
                   >
                     <Select value={c.section} onValueChange={(v) => setComp(i, { section: v })}>
                       <SelectTrigger className="h-8">
@@ -1379,20 +1360,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
                       }
                     />
-                    <label className="flex items-center gap-1">
-                      <Switch
-                        checked={c.taxable}
-                        onCheckedChange={(v) => setComp(i, { taxable: v })}
-                      />
-                      Tax
-                    </label>
-                    <label className="flex items-center gap-1">
-                      <Switch
-                        checked={c.showOnPayslip}
-                        onCheckedChange={(v) => setComp(i, { showOnPayslip: v })}
-                      />
-                      Slip
-                    </label>
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-destructive"
@@ -1421,14 +1388,6 @@ export function SalaryConfigTab({ screen } = {}) {
                 >
                   <Plus className="h-3.5 w-3.5" /> Component
                 </Button>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Notes</Label>
-                <Input
-                  className="h-8"
-                  value={draft.notes}
-                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                />
               </div>
               {preview &&
                 (preview.error ? (
@@ -1502,8 +1461,6 @@ export function SalaryConfigTab({ screen } = {}) {
             basis: detail.basis,
             value: salaryValueText(detail),
             cap: detail.cap ? inr(detail.cap) : "—",
-            taxable: detail.taxable,
-            showOnPayslip: detail.showOnPayslip,
             structure: `${s.grade} — ${s.name}`,
             wageType: s.wageType,
             employeeCategory: s.employeeCategory,
@@ -1513,7 +1470,6 @@ export function SalaryConfigTab({ screen } = {}) {
           labels={{
             code: "Component code",
             label: "Component",
-            showOnPayslip: "Show on payslip",
             monthlyAtCtc: "Monthly @ CTC",
             annualCtc: "Annual CTC (calculator)",
             wageType: "Wage type",
@@ -1523,7 +1479,7 @@ export function SalaryConfigTab({ screen } = {}) {
             { title: "Component", keys: ["code", "label", "section"] },
             {
               title: "Computation",
-              keys: ["basis", "value", "cap", "taxable", "showOnPayslip"],
+              keys: ["basis", "value", "cap"],
             },
             {
               title: "At current CTC",

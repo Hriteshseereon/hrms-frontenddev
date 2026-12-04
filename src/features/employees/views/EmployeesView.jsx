@@ -141,6 +141,8 @@ import {
 } from "@/features/recruitment/data/hiring-data";
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
+import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
+import { SalaryStructureComponents } from "@/features/employees/components/SalaryStructureComponents";
 import { Switch } from "@/components/ui/switch";
 import { setManager } from "@/features/organization/data/manager-data";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
@@ -1014,6 +1016,8 @@ const FORM_TO_API = {
   probationMonths: "probation_months",
   payFrequency: "pay_frequency",
   wageType: "wage_type",
+  salaryStructure: "salary_configuration_id",
+  salaryComponents: "salary_excluded_components",
   dailyRate: "daily_rate",
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
@@ -1412,6 +1416,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       probationMonths: e.probation_months != null ? String(e.probation_months) : undefined,
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
+      salaryStructureId: e.salary_configuration_id || "",
+      salaryExcluded: e.salary_excluded_components ?? [],
       experience: (e.previous_employments ?? []).map((x) => ({
         company: x.company_name ?? "",
         role: x.designation ?? "",
@@ -1697,6 +1703,81 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     };
   }, []);
 
+  // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
+  // pay grade, so choosing one sets the grade, and moving to another grade drops the structure.
+  const [gradeValue, setGradeValue] = useState(init.grade ?? "");
+  const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? "");
+  // Component codes of the chosen structure removed for this employee; another structure starts with none removed.
+  const [excludedCodes, setExcludedCodes] = useState(init.salaryExcluded ?? []);
+  const setStructureId = (id) => {
+    setStructureIdOnly(id);
+    setExcludedCodes([]);
+  };
+  const [structures, setStructures] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    getSalaryConfigurations({ page: 1, page_size: 100 })
+      .then((res) => alive && setStructures(res?.data?.items ?? []))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Only active structures of the chosen wage type (Daily ↔ "Daily wage"); the one already assigned stays listed.
+  const structureOptions = structures.filter(
+    (x) =>
+      x.id === structureId ||
+      (x.is_active && (wageType === "Daily") === (x.wage_type === "Daily wage")),
+  );
+  const pickStructure = (id) => {
+    if (id === "none") return setStructureId("");
+    setStructureId(id);
+    const picked = structures.find((x) => x.id === id);
+    if (picked?.grade_code) setGradeValue(picked.grade_code);
+  };
+  const pickGrade = (code) => {
+    setGradeValue(code);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && current.grade_code.toLowerCase() !== code.toLowerCase()) setStructureId("");
+  };
+  const pickWageType = (next) => {
+    setWageType(next);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
+  };
+
+  // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). The grade is
+  // the one picked in Pay Grade, or the one a picked salary structure belongs to. Returns the message to show,
+  // or "" when it is in range or no grade is chosen yet.
+  const ctcBandError = (ctc) => {
+    if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
+    const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
+    const band = (g) => ({
+      min: has(g.minimum_ctc) ? Number(g.minimum_ctc) : null,
+      max: has(g.maximum_ctc) && Number(g.maximum_ctc) > 0 ? Number(g.maximum_ctc) : null,
+    });
+    const fmt = (n) => `₹${n.toLocaleString("en-IN")}`;
+    const rangeText = ({ min, max }) =>
+      min !== null && max !== null
+        ? `${fmt(min)} – ${fmt(max)}`
+        : min !== null
+          ? `at least ${fmt(min)}`
+          : max !== null
+            ? `at most ${fmt(max)}`
+            : "";
+    const g = gradeOptions.find(
+      (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
+    );
+    if (!g) return "";
+    const b = band(g);
+    if (b.min !== null && ctc < b.min)
+      return `Annual CTC is below the minimum for pay grade ${g.grade_code} (${rangeText(b)})`;
+    if (b.max !== null && ctc > b.max)
+      return `Annual CTC is above the maximum for pay grade ${g.grade_code} (${rangeText(b)})`;
+    return "";
+  };
+  const ctcBandMessage = ctcBandError(ctcDraft);
+
   /** Reads the form, validates it, creates the employee through the backend API, then mirrors it in the local store. */
   async function create() {
     const root = formRef.current;
@@ -1752,6 +1833,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       toast.error(msg);
       setTab(t);
     };
+
+    // An existing employee whose CTC and grade are both untouched is not re-checked, so an old out-of-band
+    // record can still have its other details edited.
+    const bandUntouched =
+      isEdit && Number(v.ctc) === Number(init.ctc) && (init.grade ?? "") === gradeValue;
+    const bandError = bandUntouched ? "" : ctcBandError(Number(v.ctc));
+    if (bandError) return fail(bandError, "job");
 
     const pan = (v.pan ?? "").trim().toUpperCase();
     const aadhaar = (v.aadhaar ?? "").replace(/\s+/g, "");
@@ -1850,7 +1938,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       ...(isEdit ? {} : { status: "ACTIVE" }),
       ctc: wageType === "Monthly" && v.ctc ? String(Number(v.ctc)) : "",
       daily_rate: wageType === "Daily" && v.dailyRate ? String(Number(v.dailyRate)) : "",
-      grade: v.grade || "",
+      grade: gradeValue || "",
+      salary_configuration_id: structureId || "",
+      salary_excluded_components: structureId ? excludedCodes.join(",") : "",
       wage_type: wageType,
       pf_applicable: String(pfApplicable),
       esi_applicable: String(esiApplicable),
@@ -1955,7 +2045,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       const locked = new Set(["work_email", "organization_id", "company_id", "branch_id"]);
       // Optional fields the backend lets us clear with the literal string "null".
       const clearable = new Set([
-        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "pan_number",
+        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "salary_excluded_components", "pan_number",
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "pt_state", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
@@ -2127,7 +2217,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
         doj: v.doj,
         probationMonths: Number(v.probationMonths || 3),
         ctc: localCtc,
-        grade: v.grade || undefined,
+        grade: gradeValue || undefined,
         workEmail,
       });
 
@@ -3350,7 +3440,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
               <FieldRow>
                 <Field label="Wage type" required field="wageType">
-                  <Select name="wageType" value={wageType} onValueChange={setWageType}>
+                  <Select name="wageType" value={wageType} onValueChange={pickWageType}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select wage type" />
                     </SelectTrigger>
@@ -3368,7 +3458,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                       min={1}
                       placeholder="1200000"
                       onChange={(e) => setCtcDraft(Number(e.target.value) || 0)}
+                      aria-invalid={!!ctcBandMessage}
+                      className={ctcBandMessage ? "border-destructive" : undefined}
                     />
+                    {ctcBandMessage && (
+                      <p className="text-destructive text-[11px]">{ctcBandMessage}</p>
+                    )}
                   </Field>
                 )}
                 {wageType === "Daily" && (
@@ -3398,7 +3493,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   </Select>
                 </Field>
                 <Field label="Pay Grade">
-                  <Select name="grade" defaultValue={init.grade}>
+                  <Select name="grade" value={gradeValue} onValueChange={pickGrade}>
                     <SelectTrigger>
                       <SelectValue placeholder={gradeOptions.length ? "Select pay grade" : "No pay grades yet"} />
                     </SelectTrigger>
@@ -3413,6 +3508,39 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   </Select>
                 </Field>
               </FieldRow>
+              <FieldRow>
+                <Field label="Salary structure" field="salaryStructure">
+                  <Select value={structureId || "none"} onValueChange={pickStructure}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select salary structure" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        {structureOptions.length ? "No salary structure" : "No salary structures yet"}
+                      </SelectItem>
+                      {structureOptions.map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {x.grade_code} — {x.name} ({x.wage_type} · {x.employee_category})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {wageType === "Daily"
+                      ? "Recorded on the employee. A daily worker is paid the daily rate × paid days."
+                      : "Splits the annual CTC into Basic, HRA and the other components in payroll. Created in Master Data → Salary configuration."}
+                  </p>
+                </Field>
+                <div />
+              </FieldRow>
+              {structures.find((x) => x.id === structureId) && (
+                <SalaryStructureComponents
+                  structure={structures.find((x) => x.id === structureId)}
+                  ctc={ctcDraft}
+                  excluded={excludedCodes}
+                  onChange={setExcludedCodes}
+                />
+              )}
               <FieldRow>
                 <Field label="Provident Fund (PF) applicable">
                   <div className="flex h-9 items-center gap-2">
@@ -3484,6 +3612,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 pfApplicable={pfApplicable}
                 esiApplicable={esiApplicable}
                 ptState={ptStateDraft}
+                structureId={structureId}
+                excluded={excludedCodes}
               />
 
               <div className="flex justify-between pt-2">
