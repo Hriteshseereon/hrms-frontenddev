@@ -1668,19 +1668,17 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
   };
 
-  // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). Returns the
-  // message to show, or "" when it is in range, no grade is chosen, or the grade has no band.
+  // The annual CTC must sit inside a pay grade's band (Master Data → Pay grades & bands): the chosen grade's,
+  // or, while no grade is chosen yet, at least one active grade's. Returns the message to show, or "".
   const ctcBandError = (ctc) => {
-    if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
-    const g = gradeOptions.find(
-      (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
-    );
-    if (!g) return "";
+    if (wageType !== "Monthly" || !(ctc > 0)) return "";
     const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
-    const min = has(g.minimum_ctc) ? Number(g.minimum_ctc) : null;
-    const max = has(g.maximum_ctc) && Number(g.maximum_ctc) > 0 ? Number(g.maximum_ctc) : null;
+    const band = (g) => ({
+      min: has(g.minimum_ctc) ? Number(g.minimum_ctc) : null,
+      max: has(g.maximum_ctc) && Number(g.maximum_ctc) > 0 ? Number(g.maximum_ctc) : null,
+    });
     const fmt = (n) => `₹${n.toLocaleString("en-IN")}`;
-    const range =
+    const rangeText = ({ min, max }) =>
       min !== null && max !== null
         ? `${fmt(min)} – ${fmt(max)}`
         : min !== null
@@ -1688,10 +1686,32 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           : max !== null
             ? `at most ${fmt(max)}`
             : "";
-    if (min !== null && ctc < min)
-      return `Annual CTC is below the minimum for pay grade ${g.grade_code} (${range})`;
-    if (max !== null && ctc > max)
-      return `Annual CTC is above the maximum for pay grade ${g.grade_code} (${range})`;
+    const fits = ({ min, max }) => (min === null || ctc >= min) && (max === null || ctc <= max);
+
+    if (!gradeValue) {
+      const bands = gradeOptions.map(band);
+      if (!bands.length || bands.some(fits)) return "";
+      if (gradeOptions.length === 1) {
+        const b = bands[0];
+        const side = b.min !== null && ctc < b.min ? "below the minimum" : "above the maximum";
+        return `Annual CTC is ${side} for pay grade ${gradeOptions[0].grade_code} (${rangeText(b)})`;
+      }
+      const list = gradeOptions
+        .slice(0, 4)
+        .map((g, i) => `${g.grade_code}: ${rangeText(bands[i])}`)
+        .join(", ");
+      return `Annual CTC does not fall in any pay grade's range (${list}${gradeOptions.length > 4 ? ", …" : ""})`;
+    }
+
+    const g = gradeOptions.find(
+      (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
+    );
+    if (!g) return "";
+    const b = band(g);
+    if (b.min !== null && ctc < b.min)
+      return `Annual CTC is below the minimum for pay grade ${g.grade_code} (${rangeText(b)})`;
+    if (b.max !== null && ctc > b.max)
+      return `Annual CTC is above the maximum for pay grade ${g.grade_code} (${rangeText(b)})`;
     return "";
   };
   const ctcBandMessage = ctcBandError(ctcDraft);
