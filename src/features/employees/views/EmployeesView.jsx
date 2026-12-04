@@ -1668,6 +1668,34 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
   };
 
+  // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). Returns the
+  // message to show, or "" when it is in range, no grade is chosen, or the grade has no band.
+  const ctcBandError = (ctc) => {
+    if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
+    const g = gradeOptions.find(
+      (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
+    );
+    if (!g) return "";
+    const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
+    const min = has(g.minimum_ctc) ? Number(g.minimum_ctc) : null;
+    const max = has(g.maximum_ctc) && Number(g.maximum_ctc) > 0 ? Number(g.maximum_ctc) : null;
+    const fmt = (n) => `₹${n.toLocaleString("en-IN")}`;
+    const range =
+      min !== null && max !== null
+        ? `${fmt(min)} – ${fmt(max)}`
+        : min !== null
+          ? `at least ${fmt(min)}`
+          : max !== null
+            ? `at most ${fmt(max)}`
+            : "";
+    if (min !== null && ctc < min)
+      return `Annual CTC is below the minimum for pay grade ${g.grade_code} (${range})`;
+    if (max !== null && ctc > max)
+      return `Annual CTC is above the maximum for pay grade ${g.grade_code} (${range})`;
+    return "";
+  };
+  const ctcBandMessage = ctcBandError(ctcDraft);
+
   /** Reads the form, validates it, creates the employee through the backend API, then mirrors it in the local store. */
   async function create() {
     const root = formRef.current;
@@ -1723,6 +1751,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       toast.error(msg);
       setTab(t);
     };
+
+    // An existing employee whose CTC and grade are both untouched is not re-checked, so an old out-of-band
+    // record can still have its other details edited.
+    const bandUntouched =
+      isEdit && Number(v.ctc) === Number(init.ctc) && (init.grade ?? "") === gradeValue;
+    const bandError = bandUntouched ? "" : ctcBandError(Number(v.ctc));
+    if (bandError) return fail(bandError, "job");
 
     const pan = (v.pan ?? "").trim().toUpperCase();
     const aadhaar = (v.aadhaar ?? "").replace(/\s+/g, "");
@@ -3322,7 +3357,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                       min={1}
                       placeholder="1200000"
                       onChange={(e) => setCtcDraft(Number(e.target.value) || 0)}
+                      aria-invalid={!!ctcBandMessage}
+                      className={ctcBandMessage ? "border-destructive" : undefined}
                     />
+                    {ctcBandMessage && (
+                      <p className="text-destructive text-[11px]">{ctcBandMessage}</p>
+                    )}
                   </Field>
                 )}
                 {wageType === "Daily" && (
