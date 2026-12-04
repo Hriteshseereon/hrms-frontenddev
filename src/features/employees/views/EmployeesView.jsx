@@ -1668,10 +1668,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
   };
 
-  // The annual CTC must sit inside a pay grade's band (Master Data → Pay grades & bands): the chosen grade's,
-  // or, while no grade is chosen yet, at least one active grade's. Returns the message to show, or "".
+  // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). The grade is
+  // the one picked in Pay Grade, or the one a picked salary structure belongs to. Returns the message to show,
+  // or "" when it is in range or no grade is chosen yet.
   const ctcBandError = (ctc) => {
-    if (wageType !== "Monthly" || !(ctc > 0)) return "";
+    if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
     const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
     const band = (g) => ({
       min: has(g.minimum_ctc) ? Number(g.minimum_ctc) : null,
@@ -1686,23 +1687,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           : max !== null
             ? `at most ${fmt(max)}`
             : "";
-    const fits = ({ min, max }) => (min === null || ctc >= min) && (max === null || ctc <= max);
-
-    if (!gradeValue) {
-      const bands = gradeOptions.map(band);
-      if (!bands.length || bands.some(fits)) return "";
-      if (gradeOptions.length === 1) {
-        const b = bands[0];
-        const side = b.min !== null && ctc < b.min ? "below the minimum" : "above the maximum";
-        return `Annual CTC is ${side} for pay grade ${gradeOptions[0].grade_code} (${rangeText(b)})`;
-      }
-      const list = gradeOptions
-        .slice(0, 4)
-        .map((g, i) => `${g.grade_code}: ${rangeText(bands[i])}`)
-        .join(", ");
-      return `Annual CTC does not fall in any pay grade's range (${list}${gradeOptions.length > 4 ? ", …" : ""})`;
-    }
-
     const g = gradeOptions.find(
       (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
     );
