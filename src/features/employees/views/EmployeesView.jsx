@@ -209,7 +209,11 @@ function Employees() {
   const canExportAllEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Export");
   const canBulkUploadEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Bulk Upload");
   const canDownloadEmployeeForm = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Download");
-  // The row Delete button was removed from the list; the dialog below stays wired so it can be brought back.
+  // Delete is for admin accounts only — never an employee, whatever their roles grant. The server enforces the
+  // same rule and also refuses your own record and other admin accounts.
+  const canDeletePeople = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPERADMIN", "COMPANY_ADMIN", "COMPANYADMIN", "BRANCH_ADMIN", "BRANCHADMIN"].includes(
+    String(session.role || "").toUpperCase(),
+  );
   const [deletingEmployee, setDeletingEmployee] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
@@ -767,6 +771,17 @@ function Employees() {
                                 aria-label={`Edit ${e.name}`}
                               >
                                 <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                              </Button>
+                            )}
+                            {canDeletePeople && !isOwnRow(e, session.userId) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs font-medium text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
+                                onClick={() => setDeletingEmployee(e)}
+                                aria-label={`Delete ${e.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
                               </Button>
                             )}
                             {canSetCompanyAdmin ? (
