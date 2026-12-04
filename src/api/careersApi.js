@@ -24,4 +24,29 @@ const careersApi = {
   apply: (formData) => http.post(BASE, formData),
 };
 
+/* ========================================================================== */
+/* Offer and onboarding details (public: the secret of the e-mailed link)      */
+/* ========================================================================== */
+const OFFER = "/recruitment/candidate-offer";
+const holder = (token) => ({ headers: { "X-Offer-Token": token } });
+
+export const candidateOfferApi = {
+  // GET /recruitment/candidate-offer
+  get: (token) => http.get(OFFER, holder(token)),
+
+  // GET /recruitment/candidate-offer/letter (PDF)
+  getLetter: (token) => http.get(`${OFFER}/letter`, { ...holder(token), responseType: "blob" }),
+
+  // POST /recruitment/candidate-offer/response (accept or decline)
+  respond: (token, payload) => http.post(`${OFFER}/response`, payload, holder(token)),
+
+  // POST /recruitment/candidate-offer/details (multipart; submit=false saves a draft)
+  saveDetails: (token, formData, submit) =>
+    http.post(`${OFFER}/details`, formData, {
+      ...holder(token),
+      params: { submit },
+      timeout: 180000,
+    }),
+};
+
 export default careersApi;

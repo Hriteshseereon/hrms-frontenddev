@@ -54,6 +54,16 @@ import {
   useScopedJobPosts,
 } from "@/features/recruitment/data/recruitment-engine";
 import { useAssessmentParams, useScorecards } from "@/features/recruitment/data/onboarding-data";
+import {
+  hasOffer,
+  interviewProgress,
+  openInterview,
+} from "@/features/recruitment/data/job_posting_adapter";
+import {
+  EvaluationsButton,
+  InterviewEvaluationDialog,
+} from "@/features/recruitment/components/InterviewEvaluation";
+import { OfferButton } from "@/features/recruitment/components/OfferDialogs";
 import { computeSalaryBreakup, useSalaryStructures } from "@/features/payroll/data/salary-engine";
 import { useDocTemplates } from "@/features/organization/data/doc-master";
 import { fillTokens } from "@/lib/export-utils";
@@ -76,7 +86,8 @@ export function InterviewsWorkspace() {
   );
   const finalised = all.filter(
     (a) =>
-      (a.stage === "Finalised" || a.stage === "Offered") && (jobId === "all" || a.jobId === jobId),
+      (a.stage === "Finalised" || a.stage === "Offered" || hasOffer(a)) &&
+      (jobId === "all" || a.jobId === jobId),
   );
   return (
     <div className="space-y-4">
@@ -85,7 +96,8 @@ export function InterviewsWorkspace() {
           <h2 className="text-lg font-semibold">Step 3 · Interview stages &amp; assessment</h2>
           <p className="text-muted-foreground text-sm">
             Schedule candidates who passed screening, record feedback and the assessment scorecard
-            per round, mark "fit for the job" to shortlist, then generate and send the offer.
+            per round; clearing every round shortlists the candidate, then generate and send the
+            offer.
           </p>
         </div>
         <div className="min-w-[240px] space-y-1">
@@ -205,6 +217,7 @@ function StagesTab({ rows }) {
   const [q, setQ] = useState("");
   const [fb, setFb] = useState(null);
   const [next, setNext] = useState(null);
+  const [evaluating, setEvaluating] = useState(null); // { id, interviewId }
   const [detail, setDetail] = useState(null);
   const items = useMemo(
     () =>
@@ -221,6 +234,10 @@ function StagesTab({ rows }) {
     [rows, round, type, status, q],
   );
   const types = Array.from(new Set(rows.flatMap((a) => a.interviews.map((i) => i.type))));
+  // The rounds of the interviews shown; each job picks its own.
+  const used = Array.from(new Set(rows.flatMap((a) => a.interviews.map((i) => i.round))));
+  const roundNames = used.length ? used : ROUNDS;
+  const evaluee = rows.find((a) => a.id === evaluating?.id);
   return (
     <div className="space-y-3">
       <Card className="shadow-card">
@@ -242,7 +259,7 @@ function StagesTab({ rows }) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All rounds</SelectItem>
-                {ROUNDS.map((r) => (
+                {roundNames.map((r) => (
                   <SelectItem key={r} value={r}>
                     {r}
                   </SelectItem>
@@ -274,7 +291,7 @@ function StagesTab({ rows }) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All</SelectItem>
-                {["Scheduled", "Completed", "No-show", "Cancelled"].map((s) => (
+                {["Scheduled", "On hold", "Completed", "No-show", "Cancelled"].map((s) => (
                   <SelectItem key={s} value={s}>
                     {s}
                   </SelectItem>
@@ -283,7 +300,7 @@ function StagesTab({ rows }) {
             </Select>
           </div>
           <div className="flex flex-wrap gap-1 text-xs sm:ml-auto">
-            {ROUNDS.map((r) => (
+            {roundNames.map((r) => (
               <Badge
                 key={r}
                 variant="outline"
@@ -322,8 +339,9 @@ function StagesTab({ rows }) {
                   <td className="p-3">
                     <div className="font-medium">{a.name}</div>
                     <div className="text-muted-foreground text-xs">
-                      {a.jobTitle} · current stage {a.currentRound}
+                      {a.jobTitle} · <ProgressText a={a} />
                     </div>
+                    <EvaluationsButton applicant={a} className="mt-1 h-7 text-xs" />
                   </td>
                   <td className="p-3">{iv.round}</td>
                   <td className="p-3 text-xs">
@@ -356,15 +374,21 @@ function StagesTab({ rows }) {
                       {iv.status}
                     </Badge>
                   </td>
-                  <td className="p-3 text-xs">{iv.result ?? "—"}</td>
+                  <td className="p-3 text-xs">
+                    {iv.result ?? "—"}
+                    {iv.percent != null && <div className="font-semibold">{iv.percent} %</div>}
+                  </td>
                   <td
                     className="p-3 text-right whitespace-nowrap"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {iv.status === "Scheduled" && a.api ? (
-                      <Button size="sm" variant="outline" onClick={() => setNext(a)}>
-                        <CalendarClock className="h-4 w-4" /> Reschedule
-                      </Button>
+                    {a.api ? (
+                      <ServerInterviewActions
+                        a={a}
+                        iv={iv}
+                        onEvaluate={() => setEvaluating({ id: a.id, interviewId: iv.id })}
+                        onSchedule={() => setNext(a)}
+                      />
                     ) : iv.status === "Scheduled" ? (
                       <Button
                         size="sm"
@@ -390,6 +414,14 @@ function StagesTab({ rows }) {
         </CardContent>
       </Card>
       {fb && <FeedbackDialog applicant={fb.a} interview={fb.iv} onClose={() => setFb(null)} />}
+      {evaluee && (
+        <InterviewEvaluationDialog
+          key={evaluating.interviewId}
+          applicant={evaluee}
+          interview={evaluee.interviews.find((i) => i.id === evaluating.interviewId)}
+          onClose={() => setEvaluating(null)}
+        />
+      )}
       {next && (
         <ScheduleInterviewDialog
           applicant={next}
@@ -399,6 +431,7 @@ function StagesTab({ rows }) {
       )}
       {detail && (
         <RecordDetailDialog
+          hide={["marks", "earlier", "roundId", "roundNumber", "totalRounds"]}
           onClose={() => setDetail(null)}
           title={`${detail.a.name} · ${detail.iv.round}`}
           subtitle={`${detail.a.jobTitle} · ${detail.iv.type} · ${detail.iv.date} ${detail.iv.time}`}
@@ -435,6 +468,8 @@ function StagesTab({ rows }) {
             currentRound: "Candidate's current stage",
             experienceYears: "Experience (years)",
             scorecardId: "Scorecard",
+            percent: "Weighted score (%)",
+            scoreText: "Scores",
           }}
           sections={[
             {
@@ -468,7 +503,15 @@ function StagesTab({ rows }) {
             { title: "Scheduling", keys: ["scheduledBy", "scheduledOn"] },
             {
               title: "Outcome",
-              keys: ["result", "feedback", "scorecardId", "completedOn", "completedBy"],
+              keys: [
+                "result",
+                "percent",
+                "scoreText",
+                "feedback",
+                "scorecardId",
+                "completedOn",
+                "completedBy",
+              ],
             },
           ]}
         />
@@ -477,11 +520,81 @@ function StagesTab({ rows }) {
   );
 }
 
+/** Where an online candidate stands in the rounds of their job. */
+function useProgress(a) {
+  const job = useScopedJobPosts().find((j) => j.id === a.jobId);
+  return interviewProgress(a, job?.rounds);
+}
+function ProgressText({ a }) {
+  const progress = useProgress(a);
+  if (!progress) return <span>current stage {a.currentRound}</span>;
+  return (
+    <span className="text-foreground font-medium">
+      {progress.label}
+      {progress.next && `: ${progress.next}`}
+    </span>
+  );
+}
+
+/** Actions on an interview of a candidate who applied online. */
+function ServerInterviewActions({ a, iv, onEvaluate, onSchedule }) {
+  const progress = useProgress(a);
+  const open = openInterview(a);
+  if (open?.id === iv.id)
+    return (
+      <div className="flex justify-end gap-1">
+        <Button size="sm" className="bg-gradient-emerald text-white" onClick={onEvaluate}>
+          <ClipboardCheck className="h-4 w-4" /> Evaluate
+        </Button>
+        <Button size="sm" variant="outline" onClick={onSchedule}>
+          <CalendarClock className="h-4 w-4" /> Reschedule
+        </Button>
+      </div>
+    );
+  if (!open && a.interviews.at(-1)?.id === iv.id)
+    return (
+      <Button size="sm" variant="outline" onClick={onSchedule}>
+        <CalendarClock className="h-4 w-4" /> Schedule {progress?.next ?? "next round"}
+      </Button>
+    );
+  return <span className="text-muted-foreground text-xs">Done</span>;
+}
+
+/** Weighted scores of a candidate's rounds: saved on the server, or in this browser for one added by HR. */
+const percentsOf = (a, cards) =>
+  a.api
+    ? a.interviews.map((i) => i.percent).filter((v) => v != null)
+    : cards.filter((c) => c.candidateId === a.id).map((c) => c.weightedPct);
+const average = (list) =>
+  list.length ? Math.round(list.reduce((t, v) => t + v, 0) / list.length) : null;
+
 function FinalisedTab({ rows }) {
   const cards = useScorecards();
   const params = useAssessmentParams();
   const [offer, setOffer] = useState(null);
   const scorecardPdf = (a) => {
+    if (a.api) {
+      const avg = average(percentsOf(a, cards));
+      exportReportPdf({
+        title: `Assessment scorecard — ${a.name}`,
+        subtitle: `${a.jobTitle} · shortlisted ${a.finalisedOn ?? ""} by ${a.finalisedBy ?? ""}`,
+        summary: [
+          { label: "Average weighted", value: avg === null ? "—" : `${avg} %` },
+          { label: "ATS", value: String(a.ats?.score ?? "—") },
+        ],
+        columns: ["Round", "Evaluated by", "Date", "Scores", "Weighted %", "Result", "Feedback"],
+        rows: a.interviews.map((i) => [
+          i.round,
+          i.completedBy ?? "",
+          i.completedOn ?? "",
+          i.scoreText ?? "",
+          i.percent == null ? "—" : `${i.percent} %`,
+          i.result ?? i.status,
+          i.feedback ?? "",
+        ]),
+      });
+      return;
+    }
     const mine = cards.filter((c) => c.candidateId === a.id);
     exportReportPdf({
       title: `Assessment scorecard — ${a.name}`,
@@ -545,15 +658,12 @@ function FinalisedTab({ rows }) {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
-                    No shortlisted candidates yet — mark "Fit for the job" in the feedback dialog.
+                    No shortlisted candidates yet — they appear here after clearing every round.
                   </td>
                 </tr>
               )}
               {rows.map((a) => {
-                const mine = cards.filter((c) => c.candidateId === a.id);
-                const avg = mine.length
-                  ? Math.round(mine.reduce((t, c) => t + c.weightedPct, 0) / mine.length)
-                  : null;
+                const avg = average(percentsOf(a, cards));
                 return (
                   <tr key={a.id} className="hover:bg-muted/30">
                     <td className="p-3">
@@ -589,10 +699,13 @@ function FinalisedTab({ rows }) {
                     </td>
                     <td className="p-3 text-right whitespace-nowrap">
                       <div className="flex justify-end gap-1">
+                        <EvaluationsButton applicant={a} />
                         <Button size="sm" variant="outline" onClick={() => scorecardPdf(a)}>
                           <Download className="h-4 w-4" /> Scorecard PDF
                         </Button>
-                        {a.stage === "Finalised" ? (
+                        {a.api ? (
+                          <OfferButton applicant={a} />
+                        ) : a.stage === "Finalised" ? (
                           <Button
                             size="sm"
                             className="bg-gradient-emerald text-white"

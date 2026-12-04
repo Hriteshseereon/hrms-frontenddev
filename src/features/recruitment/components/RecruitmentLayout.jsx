@@ -20,6 +20,7 @@ import {
   useJobPostings,
 } from "@/features/recruitment/integration/useJobPostings";
 import { useOffers } from "@/features/recruitment/data/onboarding-data";
+import { declinedOffer, hasOffer } from "@/features/recruitment/data/job_posting_adapter";
 
 /**
  * Recruitment is one streamlined flow: Job post → Candidates → Interviews & assessment → Offer, docs & onboarding → Welcome.
@@ -68,7 +69,9 @@ function RecruitmentLayout({ children }) {
       n: 4,
       label: "Offer → docs verified → welcome",
       icon: FileSignature,
-      count: offers.filter((o) => !["Joined", "Declined", "Expired"].includes(o.status)).length,
+      count:
+        offers.filter((o) => !["Joined", "Declined", "Expired"].includes(o.status)).length +
+        applicants.filter((c) => hasOffer(c) && !declinedOffer(c)).length,
       hint: "in progress",
     },
   ];

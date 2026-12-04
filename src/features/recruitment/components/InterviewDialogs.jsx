@@ -36,7 +36,12 @@ import {
 } from "@/features/recruitment/data/recruitment-engine";
 import { useAssessmentParams } from "@/features/recruitment/data/onboarding-data";
 import { useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
-import { apiErrorText, splitEmails } from "@/features/recruitment/data/job_posting_adapter";
+import {
+  apiErrorText,
+  nextRoundOf,
+  openInterview,
+} from "@/features/recruitment/data/job_posting_adapter";
+import { checkSlot, ScheduleFields } from "@/features/recruitment/components/InterviewEvaluation";
 import {
   fetchJob,
   scheduleCandidateInterview,
@@ -57,8 +62,6 @@ export function ScheduleInterviewDialog(props) {
   );
 }
 
-const isEmail = (v) => /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]+$/.test(v);
-
 /** Schedules the job's next face-to-face round. */
 function RoundScheduleDialog({ applicant, onClose }) {
   const me = useCurrentUser();
@@ -78,9 +81,11 @@ function RoundScheduleDialog({ applicant, onClose }) {
   }, [applicant.jobId]);
 
   const rounds = job?.rounds ?? [];
-  // Results are not recorded yet, so the next round is the one scheduled, or else round 1.
-  const scheduled = applicant.interviews.find((i) => i.roundId && i.status === "Scheduled");
-  const round = scheduled ? rounds.find((r) => r.id === scheduled.roundId) : rounds[0];
+  // The round waiting for its result (a reschedule), or else the first one not passed yet.
+  const scheduled = openInterview(applicant);
+  const round = scheduled
+    ? rounds.find((r) => r.id === scheduled.roundId)
+    : nextRoundOf(rounds, applicant.interviews);
   const number = round ? rounds.indexOf(round) + 1 : 0;
   const [f, setF] = useState(() => ({
     date: scheduled?.date ?? "",
@@ -89,21 +94,11 @@ function RoundScheduleDialog({ applicant, onClose }) {
     interviewers: scheduled?.panel ?? "",
     instructions: scheduled?.instructions ?? "",
   }));
-  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const emails = splitEmails(f.interviewers);
-  const wrong = emails.find((e) => !isEmail(e));
-  const starts = f.date && f.time ? new Date(`${f.date}T${f.time}:00+05:30`) : null;
-  const problem =
-    (starts && starts <= new Date() && "The interview must be in the future.") ||
-    (wrong && `"${wrong}" is not a valid e-mail address.`) ||
-    (emails.length > 5 && "At most 5 interviewers can be added.") ||
-    (emails.includes(applicant.email.toLowerCase()) &&
-      "The candidate cannot be their own interviewer.") ||
-    "";
-  const ready = round && starts && f.place.trim().length >= 3 && emails.length > 0 && !problem;
+  const { problem, ready: filled } = checkSlot(f, applicant.email);
+  const ready = Boolean(round) && filled;
 
   async function submit(e) {
     e.preventDefault();
@@ -156,84 +151,14 @@ function RoundScheduleDialog({ applicant, onClose }) {
               </>
             ) : (
               <span className="text-destructive">
-                This job has no interview rounds. Edit the job post and add them first.
+                {rounds.length
+                  ? "The candidate has passed every round of this job."
+                  : "This job has no interview rounds. Edit the job post and add them first."}
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label className="text-xs">Mode</Label>
-              <div className="flex flex-wrap gap-2 text-sm">
-                <span className="border-primary bg-primary/5 flex items-center gap-2 rounded-lg border px-3 py-2">
-                  <MapPin className="h-4 w-4" /> Face to face
-                </span>
-                <span className="border-border text-muted-foreground flex items-center gap-2 rounded-lg border px-3 py-2">
-                  <Video className="h-4 w-4" /> Virtual (coming later)
-                </span>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="iv-date" className="text-xs">
-                Date <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="iv-date"
-                type="date"
-                min={istToday()}
-                value={f.date}
-                onChange={(e) => set("date", e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="iv-time" className="text-xs">
-                Time (IST) <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="iv-time"
-                type="time"
-                value={f.time}
-                onChange={(e) => set("time", e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="iv-place" className="text-xs">
-                Place <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="iv-place"
-                maxLength={300}
-                value={f.place}
-                placeholder="Office address, floor and room"
-                onChange={(e) => set("place", e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="iv-people" className="text-xs">
-                Interviewer e-mails <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="iv-people"
-                value={f.interviewers}
-                placeholder="name@company.com, another@company.com"
-                onChange={(e) => set("interviewers", e.target.value)}
-              />
-              <p className="text-muted-foreground text-xs">Up to 5, separated by commas.</p>
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="iv-note" className="text-xs">
-                Instructions for the candidate (optional)
-              </Label>
-              <Textarea
-                id="iv-note"
-                rows={2}
-                maxLength={500}
-                value={f.instructions}
-                placeholder="e.g. Please bring a photo ID."
-                onChange={(e) => set("instructions", e.target.value)}
-              />
-            </div>
-          </div>
+          <ScheduleFields value={f} onChange={setF} />
 
           {(problem || error) && (
             <div role="alert" className="text-destructive text-sm">

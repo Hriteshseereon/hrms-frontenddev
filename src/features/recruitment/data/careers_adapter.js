@@ -100,3 +100,361 @@ export function toApplicationFormData(job, form, answers, cv) {
   body.append("cv_file", cv);
   return body;
 }
+
+/* ========================================================================== */
+/* Offer and onboarding details (the candidate's page)                         */
+/* ========================================================================== */
+/** Hands a file to the browser as a download; it is never opened as a page of this site. */
+export function saveBlob(blob, name) {
+  const url = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const pick = (...values) => values.map((v) => (Array.isArray(v) ? v : [v, v]));
+
+/* What may be typed in a box and what a filled box must look like (the server checks the same). */
+const digits = (max) => (v) => v.replace(/\D/g, "").slice(0, max);
+const phoneKeys = (v) =>
+  (v.trimStart().startsWith("+") ? "+" : "") + v.replace(/\D/g, "").slice(0, 15);
+const letters = (v) => v.replace(/[^\p{L} .'-]/gu, "");
+const code = (max) => (v) =>
+  v
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, max);
+const amount = (v) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+const matches = (pattern, message) => (v) => (pattern.test(v) ? "" : message);
+
+/** The latest date of birth of an 18 year old. */
+export const latestBirthDate = () => {
+  const d = new Date();
+  return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+const NAME = {
+  keep: letters,
+  check: matches(/^\p{L}[\p{L} .'-]*$/u, "Use letters only"),
+};
+const PHONE = {
+  keep: phoneKeys,
+  check: matches(/^\+?\d{10,15}$/, "Enter a number of 10 to 15 digits"),
+  mode: "tel",
+};
+const EMAIL = {
+  keep: (v) => v.replace(/\s/g, ""),
+  check: matches(
+    /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/,
+    "Enter a valid e-mail address, like name@example.com",
+  ),
+};
+const WEB = {
+  keep: (v) => v.replace(/\s/g, ""),
+  check: matches(
+    /^(https?:\/\/)?([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(:\d+)?(\/\S*)?$/,
+    "Enter a valid web address",
+  ),
+};
+const numberOf = (min, max, message) => ({
+  keep: digits(max),
+  check: matches(new RegExp(`^\\d{${min},${max}}$`), message),
+  mode: "numeric",
+});
+
+export const FIELD_RULES = {
+  first_name: NAME,
+  last_name: NAME,
+  nationality: NAME,
+  religion: NAME,
+  father_spouse_name: NAME,
+  emergency_contact_name: NAME,
+  emergency_contact_relationship: NAME,
+  nominee_name: NAME,
+  bank_account_holder_name: NAME,
+  personal_email: EMAIL,
+  phone: PHONE,
+  whatsapp_number: PHONE,
+  emergency_contact_phone: PHONE,
+  linkedin_url: WEB,
+  github_url: WEB,
+  twitter_url: WEB,
+  website_url: WEB,
+  date_of_birth: {
+    check: (v) =>
+      v <= latestBirthDate() && v >= "1900" ? "" : "You must be at least 18 years old",
+  },
+  year_of_passing: {
+    keep: digits(4),
+    check: (v) =>
+      /^\d{4}$/.test(v) && v >= 1950 && v <= new Date().getFullYear()
+        ? ""
+        : `Enter a year from 1950 to ${new Date().getFullYear()}`,
+    mode: "numeric",
+  },
+  aadhaar_number: numberOf(12, 12, "Aadhaar number is 12 digits"),
+  uan_number: numberOf(12, 12, "UAN is 12 digits"),
+  esic_number: numberOf(10, 10, "ESI number is 10 digits"),
+  bank_account_number: numberOf(9, 18, "Account number is 9 to 18 digits"),
+  bank_account_number_again: { keep: digits(18), mode: "numeric" },
+  pan_number: {
+    keep: code(10),
+    check: matches(/^[A-Z]{5}\d{4}[A-Z]$/, "PAN looks like ABCDE1234F"),
+  },
+  ifsc_code: {
+    keep: code(11),
+    check: matches(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks like ABCD0123456"),
+  },
+  passport_number: {
+    keep: code(8),
+    check: matches(/^[A-Z]\d{7}$/, "Passport number looks like A1234567"),
+  },
+  driving_license_number: {
+    keep: (v) => v.toUpperCase().replace(/[^A-Z0-9 /-]/g, ""),
+    check: matches(/^[A-Z0-9][A-Z0-9 /-]{3,29}$/, "Enter 4 to 30 letters or digits"),
+  },
+  bank_name: {
+    keep: (v) => v.replace(/[^\p{L}\p{N}_ .&'()-]/gu, ""),
+    check: (v) =>
+      /^[\p{L}\p{N}_ .&'()-]{2,}$/u.test(v) && /\p{L}/u.test(v) ? "" : "Enter the bank's name",
+  },
+  pf_member_id: { keep: (v) => v.replace(/[^A-Za-z0-9/ -]/g, "") },
+};
+
+/** Why a filled box is wrong, or "". An empty box is the business of "required". */
+export const fieldProblem = (name, value) =>
+  value.trim() ? (FIELD_RULES[name]?.check?.(value.trim()) ?? "") : "";
+
+export const typed = (name, value) => FIELD_RULES[name]?.keep?.(value) ?? value;
+export const typedPrevious = (key, value) => (key === "ctc" ? amount(value) : value);
+
+/** { key: problem } of one previous employment. */
+export function previousProblems(row) {
+  const found = {};
+  const month = new Date().toISOString().slice(0, 7);
+  if (!row.company.trim()) found.company = "Enter the company name, or remove";
+  else if (!row.role.trim()) found.role = "Enter your role";
+  if (row.from && row.from > month) found.from = "Cannot be in the future";
+  if (row.to && row.to > month) found.to = "Cannot be in the future";
+  else if (row.from && row.to && row.to < row.from) found.to = "Cannot be before the start";
+  if (row.ctc.trim() && !/^\d{1,12}(\.\d{1,2})?$/.test(row.ctc.trim()))
+    found.ctc = "Enter an amount";
+  return found;
+}
+
+/** The sections of the details form; names are the API's (those of the employee onboarding form). */
+export const DETAIL_SECTIONS = [
+  {
+    title: "Basic information",
+    fields: [
+      { name: "first_name" },
+      { name: "last_name" },
+      { name: "date_of_birth", type: "date" },
+      { name: "gender", options: pick("Male", "Female", "Other", "Prefer not to say") },
+      {
+        name: "marital_status",
+        options: pick(
+          ["single", "Single"],
+          ["married", "Married"],
+          ["divorced", "Divorced"],
+          ["widowed", "Widowed"],
+        ),
+      },
+      { name: "blood_group", options: pick("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-") },
+      { name: "nationality" },
+      { name: "religion" },
+      { name: "father_spouse_name", max: 100 },
+      { name: "place_of_birth", max: 100 },
+      { name: "identification_mark", max: 200 },
+    ],
+  },
+  {
+    title: "Contact",
+    fields: [
+      { name: "personal_email", type: "email" },
+      { name: "phone", type: "tel" },
+      { name: "whatsapp_number", type: "tel" },
+      { name: "emergency_contact_name", max: 100 },
+      { name: "emergency_contact_phone", type: "tel" },
+      { name: "emergency_contact_relationship", max: 50 },
+    ],
+  },
+  {
+    title: "Address",
+    fields: [
+      { name: "current_address", type: "area", max: 500 },
+      { name: "permanent_address", type: "area", max: 500 },
+    ],
+  },
+  {
+    title: "Social profiles",
+    fields: [
+      { name: "linkedin_url" },
+      { name: "github_url" },
+      { name: "twitter_url" },
+      { name: "website_url" },
+    ],
+  },
+  {
+    title: "Education",
+    fields: [
+      { name: "qualification", max: 120 },
+      { name: "institution", max: 120 },
+      { name: "year_of_passing", type: "number" },
+      { name: "education_score", max: 20 },
+    ],
+  },
+  {
+    title: "Government IDs",
+    fields: [
+      { name: "aadhaar_number", hint: "12 digits", max: 12 },
+      { name: "pan_number", hint: "ABCDE1234F", max: 10, upper: true },
+      { name: "driving_license_number", max: 30, upper: true },
+      { name: "passport_number", hint: "A1234567", max: 8, upper: true },
+      { name: "uan_number", max: 20 },
+      { name: "esic_number", max: 20 },
+      { name: "pf_member_id", max: 30 },
+    ],
+  },
+  {
+    title: "Nomination",
+    fields: [
+      { name: "nominee_name", max: 100 },
+      { name: "pension_scheme", options: pick("EPS", "NPS") },
+      { name: "service_book_number", max: 30 },
+      { name: "family_details", type: "area", max: 500 },
+    ],
+  },
+  {
+    title: "Salary account",
+    fields: [
+      { name: "bank_account_holder_name", max: 100 },
+      { name: "bank_name", max: 150 },
+      { name: "bank_account_number", hint: "9 to 18 digits", max: 18 },
+      { name: "bank_account_number_again", label: "Re-enter account number", max: 18 },
+      { name: "ifsc_code", hint: "ABCD0123456", max: 11, upper: true },
+      { name: "bank_branch", max: 120 },
+      {
+        name: "bank_account_type",
+        options: pick(["savings", "Savings"], ["current", "Current"], ["salary", "Salary"]),
+      },
+      { name: "payment_mode", options: pick("NEFT", "IMPS", "RTGS", "UPI", "Cheque") },
+    ],
+  },
+];
+const DETAIL_NAMES = DETAIL_SECTIONS.flatMap((s) => s.fields.map((f) => f.name)).filter(
+  (name) => name !== "bank_account_number_again",
+);
+
+export const PREVIOUS_FIELDS = [
+  ["company", "Company name"],
+  ["role", "Role / designation"],
+  ["from", "From", "month"],
+  ["to", "To", "month"],
+  ["ctc", "Annual CTC"],
+  ["reason", "Reason for leaving"],
+];
+export const PREVIOUS_DOCUMENTS = [
+  ["relieving_letter", "Relieving letter"],
+  ["experience_letter", "Experience letter"],
+  ["payslip_1", "Payslip 1"],
+  ["payslip_2", "Payslip 2"],
+  ["payslip_3", "Payslip 3"],
+  ["form16", "Form 16"],
+];
+export const MAX_PREVIOUS = 5;
+
+export const IMAGE_DOCUMENTS = ["photo", "e_signature"];
+export const acceptOf = (key) =>
+  IMAGE_DOCUMENTS.includes(key) ? ".jpg,.jpeg,.png,.webp" : ".pdf,.jpg,.jpeg,.png";
+
+/** Why a chosen file cannot be uploaded, or "". The server checks the content too. */
+export function fileProblem(key, file) {
+  const image = IMAGE_DOCUMENTS.includes(key);
+  const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  if (!acceptOf(key).split(",").includes(ext))
+    return image ? "Choose a jpg, png or webp image" : "Choose a pdf, jpg or png file";
+  if (!file.size) return "The file is empty";
+  if (file.size > (image ? 2 : 5) * 1024 * 1024)
+    return `The file must be ${image ? 2 : 5} MB or smaller`;
+  return "";
+}
+
+export const toMyOffer = (r) => ({
+  status: r.status,
+  name: r.candidate_name,
+  reference: r.reference,
+  jobTitle: r.job_title,
+  company: r.company_name,
+  designation: r.designation,
+  role: r.role,
+  ctc: r.annual_ctc,
+  joining: r.joining_date,
+  location: r.work_location,
+  validUntil: r.valid_until,
+  signature: r.signature ?? "",
+  reviewNote: r.review_note ?? "",
+  canRespond: r.can_respond,
+  canEdit: r.can_edit,
+  fields: r.fields,
+  masked: r.masked,
+  labels: r.field_labels,
+  required: r.required_fields,
+  previous: r.previous_employments,
+  documentLabels: r.document_labels,
+  requiredDocuments: r.required_documents,
+  documents: Object.fromEntries(
+    r.documents.map((d) => [
+      d.doc_key,
+      { file: d.file_name, status: d.status, note: d.note ?? "" },
+    ]),
+  ),
+  message: r.message ?? "",
+});
+
+export const toDetailValues = (offer) => ({
+  ...Object.fromEntries(DETAIL_NAMES.map((n) => [n, String(offer.fields[n] ?? "")])),
+  bank_account_number_again: "",
+});
+export const toPreviousRows = (offer) =>
+  offer.previous.map((p) => ({
+    index: p.index,
+    ...Object.fromEntries(PREVIOUS_FIELDS.map(([k]) => [k, String(p[k] ?? "")])),
+  }));
+
+/** The multipart body of Save / Submit: every box, the previous employments and the newly chosen files. */
+export function toDetailsFormData(values, previous, files) {
+  const fd = new FormData();
+  // A box left empty clears the saved value, except for the hidden numbers, which are then kept.
+  DETAIL_NAMES.forEach((name) => fd.append(name, values[name].trim()));
+  fd.append("previous_employments_sent", "true");
+  previous.forEach((row) =>
+    PREVIOUS_FIELDS.forEach(([k]) => fd.append(`prev${row.index}_${k}`, row[k].trim())),
+  );
+  const kept = new Set(previous.map((row) => `prev${row.index}`));
+  Object.entries(files)
+    .filter(([key, file]) => file && (!key.startsWith("prev") || kept.has(key.split("_")[0])))
+    .forEach(([key, file]) => fd.append(key, file));
+  return fd;
+}
+
+/** { field: message } of a refusal, and the text to show. */
+export function toOfferError(err) {
+  const status = err?.response?.status;
+  const detail = err?.response?.data?.detail;
+  const fields = Array.isArray(detail)
+    ? Object.fromEntries(detail.map((d) => [d.loc?.at(-1), d.msg]))
+    : {};
+  const message = Array.isArray(detail)
+    ? "Please correct the marked entries."
+    : typeof detail === "string"
+      ? detail
+      : err?.response
+        ? "Something went wrong. Please try again."
+        : "Could not reach the server. Please try again.";
+  return Object.assign(new Error(message), { fields, gone: status === 404 || status === 410 });
+}

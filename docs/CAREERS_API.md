@@ -126,6 +126,58 @@ e-mails the candidate and interviewers. The list and details return `interviews`
 `applicants.interview_details` column (no database change). Still to come: round results, virtual interviews and picking
 interviewers from the employee list.
 
+## Interview results: connected
+
+| Route | Used for |
+|---|---|
+| `GET .../{application_id}/interviews/{interview_id}/parameters` | Assessment parameters of the round (their Applies to names the round, or all rounds) |
+| `POST .../{application_id}/interviews/{interview_id}/result` | `outcome` pass / hold / reject, `scores`, `feedback`, `next_interview`, or the reject e-mail fields |
+
+After the last round the stored stage is `Finalised`, which the screens call "Shortlisted". Results are kept in
+`applicants.interview_details`.
+
+An interview that was put on hold keeps its earlier evaluations in `earlier`.
+
+## Recruitment e-mails
+
+Pass screening, Reject, interview invitations, "you qualified the previous round" and the interviewer notices are sent
+as HTML (with a plain-text copy) in one layout (`recruitment_email.py`), with the company's logo and brand colour.
+
+## Offer letter and onboarding details
+
+Tables `recruitment_offers` (one per application: terms, status, candidate details) and `recruitment_offer_documents`
+(storage references). Alembic `0066_recruitment_offers`, also applied by the start-up bootstrap.
+
+Status: `sent` -> `accepted` / `declined` -> `submitted` <-> `changes_requested` -> `verified`.
+Stage: `Finalised` -> `Offered` -> `Onboarding` (accepted) or `Rejected` (declined). `Onboarded` is not built yet.
+
+HR (signed in), under `/recruitment/candidate-applications/{id}/offer`:
+
+| Route | Does |
+| --- | --- |
+| `GET` | The offer with the candidate's details and documents |
+| `POST` | Send or revise (until accepted): `designation, role, company_name, annual_ctc, joining_date, work_location, valid_until` |
+| `POST /resend` | New link by e-mail; the old one stops working |
+| `POST /review` | `action` `verify` or `request_changes` (`note`, `documents: [{doc_key, note}]`) |
+| `GET /letter`, `GET /documents/{doc_key}` | Files |
+
+Candidate (no login), under `/recruitment/candidate-offer`, with the secret of the link in the `X-Offer-Token` header:
+`GET`, `GET /letter`, `POST /response` (`decision`, `signature`, `reason`), `POST /details?submit=` (multipart).
+
+The offer e-mail is a written letter (plain text and links) with the offer letter PDF attached, and two links opening
+two separate pages: `<frontend>/offer#<secret>` (acknowledge: accept or decline) and
+`<frontend>/offer/documents#<secret>` (personal details and documents, open after accepting).
+
+`<frontend>` is `RECRUITMENT_PORTAL_URL` when set; else the HR user's origin when it is a public one listed in
+`CORS_ORIGINS`; else the origin of `APP_LOGIN_URL`. A localhost address is mailed only if configured. Only a SHA-256
+of the secret is stored. Identity and bank numbers are masked on the candidate's pages.
+
+### For the onboarding step (later)
+
+`recruitment_offers.details` is `{"fields": {...}, "previous_employments": [...]}` and `doc_key` of a document is the
+file field name, both as used by `/employees/form`. So a verified offer can fill the employee form; HR then adds the
+job, placement and pay part.
+
 ## Security requirements
 
 

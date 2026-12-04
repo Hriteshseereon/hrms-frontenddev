@@ -1,11 +1,15 @@
 // Integration of the public apply page: the only place that page reads or writes data. No login.
-import careersApi from "@/api/careersApi";
+import careersApi, { candidateOfferApi } from "@/api/careersApi";
 import { bodyOf, findByApplyLink } from "@/features/recruitment/data/job_posting_adapter";
 import {
   CareersError,
   fromApi,
+  saveBlob,
   toApplicationFormData,
   toCareersError,
+  toDetailsFormData,
+  toMyOffer,
+  toOfferError,
 } from "@/features/recruitment/data/careers_adapter";
 import { jobPostStore } from "@/features/recruitment/data/recruitment-engine";
 
@@ -42,5 +46,37 @@ export async function applyToJob(job, form, answers, cv) {
     return { reference: body?.application_reference ?? "" };
   } catch (err) {
     throw toCareersError(err);
+  }
+}
+
+/* ========================================================================== */
+/* Offer and onboarding details (the candidate's page)                         */
+/* ========================================================================== */
+async function offerRequest(call) {
+  try {
+    return toMyOffer((await call()).data);
+  } catch (err) {
+    throw toOfferError(err);
+  }
+}
+
+export const getMyOffer = (token) => offerRequest(() => candidateOfferApi.get(token));
+export const answerMyOffer = (token, decision, { signature, reason }) =>
+  offerRequest(() =>
+    candidateOfferApi.respond(token, {
+      decision,
+      signature: signature?.trim() || null,
+      reason: reason?.trim() || null,
+    }),
+  );
+export const saveMyDetails = (token, { values, previous, files }, submit) =>
+  offerRequest(() =>
+    candidateOfferApi.saveDetails(token, toDetailsFormData(values, previous, files), submit),
+  );
+export async function downloadMyLetter(token, reference) {
+  try {
+    saveBlob((await candidateOfferApi.getLetter(token)).data, `Offer-letter-${reference}.pdf`);
+  } catch (err) {
+    throw toOfferError(err);
   }
 }
