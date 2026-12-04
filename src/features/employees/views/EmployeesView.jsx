@@ -152,6 +152,7 @@ import { EmployeeLeaveSheet } from "@/features/leave/components/LeavePieces";
 import { HireEmployeeDialog } from "@/features/employees/components/HireEmployeeDialog";
 import { useScope, useScopeMatch } from "@/features/organization/data/tenancy";
 import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkEmployeeImportDialog";
+import { applyInputRule, findInputError, formatAmount, plainAmount } from "@/features/employees/data/onboardingInputRules";
 
 function Employees() {
   const { id: presetId, onboard } = useSearch(validateSearch);
@@ -1269,7 +1270,7 @@ function PrevEmploymentBlock({ index, onRemove, init, docFiles, onSelect, onRemo
         </FieldRow>
         <FieldRow>
           <Field label="CTC (Annual)">
-            <Input name={`prev${index}_ctc`} placeholder="₹\u00A012,00,000" defaultValue={init?.ctc} />
+            <Input name={`prev${index}_ctc`} inputMode="decimal" placeholder="12,00,000" defaultValue={formatAmount(init?.ctc)} />
           </Field>
           <Field label="Reason for Leaving">
             <Input name={`prev${index}_reason`} placeholder="Career growth" defaultValue={init?.reason} />
@@ -1791,7 +1792,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     const v = {};
     root.querySelectorAll("[name]").forEach((el) => {
       if (el.type === "file") return;
-      v[el.name] = el.value;
+      // Amount boxes show grouping commas; everything below works with the plain number.
+      v[el.name] = /^(ctc|dailyRate|prev\d+_ctc)$/.test(el.name) ? plainAmount(el.value) : el.value;
     });
     const roleObj = apiRoles.find((r) => r.name === roleName);
     const shiftObj = shifts.find((x) => String(x.id) === String(shiftId));
@@ -1808,6 +1810,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       ["personalEmail", "Personal email"],
       ["phone", "Mobile number"],
       ["doj", "Date of joining"],
+      // Also on edit: an older record without a gender gets one the next time it is saved.
+      ["gender", "Gender"],
       ...(isEdit ? [] : [["employeeCode", "Employee ID"]]),
     ];
     const missing = required.filter(([k]) => !v[k]?.trim()).map(([, l]) => l);
@@ -1821,7 +1825,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       toast.error(`Complete the required fields: ${missing.join(", ")}`);
       setTab(
         missing.some((m) =>
-          ["First name", "Last name", "Date of birth", "Personal email", "Mobile number"].includes(m),
+          ["First name", "Last name", "Date of birth", "Gender", "Personal email", "Mobile number"].includes(m),
         )
           ? "personal"
           : "job",
@@ -1833,6 +1837,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       toast.error(msg);
       setTab(t);
     };
+
+    const inputError = findInputError(v, isEdit ? init : null);
+    if (inputError) return fail(inputError.message, inputError.tab);
 
     // An existing employee whose CTC and grade are both untouched is not re-checked, so an old out-of-band
     // record can still have its other details edited.
@@ -2367,6 +2374,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       <form
         ref={formRef}
         className="contents"
+        onInputCapture={applyInputRule}
         onSubmit={(e) => {
           e.preventDefault();
           create();
@@ -2444,7 +2452,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 <Field label="Date of Birth" required>
                   <Input name="dob" defaultValue={init.dob} type="date" />
                 </Field>
-                <Field label="Gender">
+                <Field label="Gender" required>
                   <Select name="gender" defaultValue={init.gender}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select" />
@@ -2514,7 +2522,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
               <SectionTitle icon={Phone} title="Contact" desc="How we reach the employee" />
               <FieldRow>
                 <Field label="Personal Email" required>
-                  <Input name="personalEmail" defaultValue={init.personalEmail} type="email" placeholder="ananya@gmail.com" />
+                  <Input name="personalEmail" defaultValue={init.personalEmail} inputMode="email" placeholder="ananya@gmail.com" />
                 </Field>
                 <Field label="Work Email" field="work_email">
                   {isEdit ? (
@@ -3453,11 +3461,10 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 {wageType === "Monthly" && (
                   <Field label="Annual CTC (₹)" required>
                     <Input
-                      name="ctc" defaultValue={init.ctc}
-                      type="number"
-                      min={1}
-                      placeholder="1200000"
-                      onChange={(e) => setCtcDraft(Number(e.target.value) || 0)}
+                      name="ctc" defaultValue={formatAmount(init.ctc)}
+                      inputMode="decimal"
+                      placeholder="12,00,000"
+                      onChange={(e) => setCtcDraft(Number(plainAmount(e.target.value)) || 0)}
                       aria-invalid={!!ctcBandMessage}
                       className={ctcBandMessage ? "border-destructive" : undefined}
                     />
@@ -3469,12 +3476,10 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 {wageType === "Daily" && (
                   <Field label="Daily rate (₹)" required>
                     <Input
-                      name="dailyRate" defaultValue={init.dailyRate}
-                      type="number"
-                      min={0.01}
-                      step="any"
+                      name="dailyRate" defaultValue={formatAmount(init.dailyRate)}
+                      inputMode="decimal"
                       placeholder="650"
-                      onChange={(e) => setDailyRateDraft(Number(e.target.value) || 0)}
+                      onChange={(e) => setDailyRateDraft(Number(plainAmount(e.target.value)) || 0)}
                     />
                   </Field>
                 )}
