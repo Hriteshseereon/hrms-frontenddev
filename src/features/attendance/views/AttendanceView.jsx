@@ -12,6 +12,7 @@ import {
   AttendanceReportApiTab,
   WorkHoursApiTab,
 } from "@/features/attendance/components/AttendanceReportApiTabs";
+import { AttendanceSheetUploadTab } from "@/features/attendance/components/AttendanceSheetUploadTab";
 import { EmployeeAttendanceTab } from "@/features/attendance/components/EmployeeAttendanceTab";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
@@ -19,12 +20,13 @@ import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-acc
 // Every tab is one screen of the "attendance" module in RBAC_MODULES; it is shown when the login grants View on it
 // (admin roles and the signed-out demo are handled by the permission layer).
 const ATTENDANCE_TABS = [
-  { value: "log", label: "Attendance", screen: "attendance.daily.attendance-log" },
-  { value: "report", label: "Attendance Report", screen: "attendance.daily.attendance-report" },
-  { value: "hours", label: "Work Hours & Overtime", screen: "attendance.daily.work-hours-overtime" },
-  { value: "wages", label: "Daily Wages", screen: "attendance.daily.daily-wages" },
-  { value: "payroll-lock", label: "Payroll Attendance Lock", screen: "attendance.daily.attendance-payroll-lock" },
-  { value: "workorders", label: "Work Orders", screen: "attendance.daily.attendance-work-orders" },
+  // { value: "log", label: "Attendance", screen: "attendance.daily.attendance-log" },
+  { value: "upload", label: "Attendance ", screen: "attendance.daily.attendance-upload" },
+  // { value: "report", label: "Attendance Report", screen: "attendance.daily.attendance-report" },
+  // { value: "hours", label: "Work Hours & Overtime", screen: "attendance.daily.work-hours-overtime" },
+  // { value: "wages", label: "Daily Wages", screen: "attendance.daily.daily-wages" },
+  { value: "payroll-lock", label: " Attendance Lock", screen: "attendance.daily.attendance-payroll-lock" },
+  // { value: "workorders", label: "Work Orders", screen: "attendance.daily.attendance-work-orders" },
 ];
 
 function AttendancePage() {
@@ -42,6 +44,7 @@ function AttendancePage() {
 
   const content = {
     log: apiSession ? <EmployeeAttendanceTab canManage={canCorrectPunches} /> : <AttendanceLogTab />,
+    upload: <AttendanceSheetUploadTab />,
     report: apiSession ? <AttendanceReportApiTab /> : <AttendanceReportTab />,
     hours: apiSession ? <WorkHoursApiTab /> : <WorkHoursTab />,
     wages: <DailyWagesTab />,
@@ -55,9 +58,9 @@ function AttendancePage() {
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Clock className="text-primary h-6 w-6" /> Attendance
         </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
+        {/* <p className="text-muted-foreground mt-1 text-sm">
           Day, week and month-wise P/A/L register for the employees in your scope.
-        </p>
+        </p> */}
       </div>
 
       {tabs.list.length === 0 ? (
