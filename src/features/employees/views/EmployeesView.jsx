@@ -132,6 +132,7 @@ import { hireEmployee, validateHireInput } from "@/features/recruitment/data/hir
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
 import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
+import { SalaryStructureComponents } from "@/features/employees/components/SalaryStructureComponents";
 import { Switch } from "@/components/ui/switch";
 import { setManager } from "@/features/organization/data/manager-data";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
@@ -953,6 +954,7 @@ const FORM_TO_API = {
   payFrequency: "pay_frequency",
   wageType: "wage_type",
   salaryStructure: "salary_configuration_id",
+  salaryComponents: "salary_excluded_components",
   dailyRate: "daily_rate",
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
@@ -1337,6 +1339,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
       salaryStructureId: e.salary_configuration_id || "",
+      salaryExcluded: e.salary_excluded_components ?? [],
       experience: (e.previous_employments ?? []).map((x) => ({
         company: x.company_name ?? "",
         role: x.designation ?? "",
@@ -1625,7 +1628,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
   // pay grade, so choosing one sets the grade, and moving to another grade drops the structure.
   const [gradeValue, setGradeValue] = useState(init.grade ?? "");
-  const [structureId, setStructureId] = useState(init.salaryStructureId ?? "");
+  const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? "");
+  // Component codes of the chosen structure removed for this employee; another structure starts with none removed.
+  const [excludedCodes, setExcludedCodes] = useState(init.salaryExcluded ?? []);
+  const setStructureId = (id) => {
+    setStructureIdOnly(id);
+    setExcludedCodes([]);
+  };
   const [structures, setStructures] = useState([]);
   useEffect(() => {
     let alive = true;
@@ -1812,6 +1821,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       daily_rate: wageType === "Daily" && v.dailyRate ? String(Number(v.dailyRate)) : "",
       grade: gradeValue || "",
       salary_configuration_id: structureId || "",
+      salary_excluded_components: structureId ? excludedCodes.join(",") : "",
       wage_type: wageType,
       pf_applicable: String(pfApplicable),
       esi_applicable: String(esiApplicable),
@@ -1915,7 +1925,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       const locked = new Set(["work_email", "organization_id", "company_id", "branch_id"]);
       // Optional fields the backend lets us clear with the literal string "null".
       const clearable = new Set([
-        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "pan_number",
+        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "salary_excluded_components", "pan_number",
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "pt_state", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
@@ -3382,6 +3392,14 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 </Field>
                 <div />
               </FieldRow>
+              {structures.find((x) => x.id === structureId) && (
+                <SalaryStructureComponents
+                  structure={structures.find((x) => x.id === structureId)}
+                  ctc={ctcDraft}
+                  excluded={excludedCodes}
+                  onChange={setExcludedCodes}
+                />
+              )}
               <FieldRow>
                 <Field label="Provident Fund (PF) applicable">
                   <div className="flex h-9 items-center gap-2">
@@ -3454,6 +3472,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 esiApplicable={esiApplicable}
                 ptState={ptStateDraft}
                 structureId={structureId}
+                excluded={excludedCodes}
               />
 
               <div className="flex justify-between pt-2">
