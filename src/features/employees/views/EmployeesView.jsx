@@ -20,6 +20,8 @@ import {
 import Company_api from "@/api/company";
 import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDialog";
 import { useSearch } from "@/lib/navigation";
+import { useRouter } from "@/lib/router";
+import { OnboardCandidate } from "@/features/recruitment/components/OnboardCandidate";
 import { captureFiles } from "@/lib/attachments";
 import {
   Children,
@@ -150,7 +152,8 @@ import { useScope, useScopeMatch } from "@/features/organization/data/tenancy";
 import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkEmployeeImportDialog";
 
 function Employees() {
-  const { id: presetId } = useSearch(validateSearch);
+  const { id: presetId, onboard } = useSearch(validateSearch);
+  const router = useRouter();
   const [openAdd, setOpenAdd] = useState(false);
   const [openBulk, setOpenBulk] = useState(false);
   const [picked, setPicked] = useState(null);
@@ -470,6 +473,16 @@ function Employees() {
                 <AddEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
               )}
             </Dialog>
+            {/* Recruitment › Onboard: the same form, filled with the verified candidate's details. */}
+            {onboard && canManagePeople && (
+              <OnboardCandidate
+                key={onboard}
+                applicationId={onboard}
+                Form={AddEmployeeDialog}
+                onCreated={() => fetchBackendEmployees()}
+                onClose={() => router.replace("/org/employees")}
+              />
+            )}
           </div>
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
@@ -1306,7 +1319,9 @@ function makeTempPassword(firstName, dob) {
 // Radix Select cannot hold an empty value: this stands for "nothing chosen" in optional dropdowns.
 const NONE = "__none__";
 
-function AddEmployeeDialog({ onClose, onCreated, employee }) {
+// `prefill` (optional, new form only): { init, files, companyId, branchId } — the starting values of a candidate who
+// comes from Recruitment. Without it the form behaves as before.
+function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const isEdit = !!employee;
   const me = useCurrentUser();
   const session = useSessionStore();
@@ -1330,7 +1345,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
   // Values the uncontrolled inputs start with when editing — the full record from GET /employees/{id}.
   const [init] = useState(() => {
-    if (!employee) return {};
+    if (!employee) return prefill?.init ?? {};
     const e = employee;
     const edu = e.education?.[0] ?? {};
     return {
@@ -1421,15 +1436,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [backendCompanies, setBackendCompanies] = useState([]);
   const [backendBranches, setBackendBranches] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState(
-    isEdit ? employee.company_id || "" : sessionCompanyId || "",
+    isEdit ? employee.company_id || "" : sessionCompanyId || prefill?.companyId || "",
   );
   const [selectedBranchId, setSelectedBranchId] = useState(
-    isEdit ? employee.branch_id || "" : sessionBranchId || "",
+    isEdit ? employee.branch_id || "" : sessionBranchId || prefill?.branchId || "",
   );
   const [loadingScope, setLoadingScope] = useState(false);
 
   // Document files state
-  const [docFiles, setDocFiles] = useState({});
+  const [docFiles, setDocFiles] = useState(() => prefill?.files ?? {});
   const [existingDocs, setExistingDocs] = useState({});
   const [formErrors, setFormErrors] = useState({});
   // Work email is generated from the organisation + employee name (locked); a duplicate bumps `emailAttempt`.
@@ -1600,7 +1615,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
   // Job & Role options — all of them come from the backend masters.
   const [placementMode, setPlacementMode] = useState(
-    (isEdit ? employee.company_id : sessionCompanyId) ? "company" : "org",
+    (isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org",
   );
   const [deptId, setDeptId] = useState(employee?.department_id ?? "");
   const [designationId, setDesignationId] = useState(employee?.designation_id ?? "");
@@ -3542,7 +3557,10 @@ function EditEmployeeForm({ employee, onClose, onUpdated }) {
 
 /** Query-string contract of this screen (was the route's validateSearch). */
 function validateSearch(s) {
-  return typeof s.id === "string" ? { id: s.id } : {};
+  return {
+    ...(typeof s.id === "string" ? { id: s.id } : {}),
+    ...(typeof s.onboard === "string" ? { onboard: s.onboard } : {}),
+  };
 }
 
 export default Employees;

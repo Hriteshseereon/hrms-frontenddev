@@ -31,6 +31,14 @@ What the frontend uses, and what it still needs from the backend. All paths are 
    companies. Until then these routes refuse companies that do not have it.
 7. **`applicants_count`** must include rejected applicants. Please confirm. It decides between Delete and Deactivate.
 
+## Interview rounds: connected
+
+| Route | Used for |
+|---|---|
+| `GET`, `POST`, `PUT`, `PATCH`, `DELETE /recruitment/interview-rounds` | Master Data. A round has no job (`job_name` left out) |
+| `POST` and `PUT /recruitment/job-postings`, field `interview_round_ids` | The rounds of a job, comma-separated, first round first |
+| `GET /recruitment/job-postings/{id}`, `interview_rounds` | The rounds of a job, in order |
+
 ## Application form: connected
 
 | Route | Used for |
@@ -67,7 +75,8 @@ Please change or confirm:
 
 | Route | Used for |
 |---|---|
-| `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form |
+| `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form and the job's public details (company, branch, location, department, job type, openings, experience, skills) |
+| `GET /recruitment/candidate-applications/form/{job_posting_id}/jd-file` | View or download the job description document |
 | `POST /recruitment/candidate-applications` | Submits the application with the CV |
 
 Please change or confirm:
@@ -76,8 +85,8 @@ Please change or confirm:
    is not open or its deadline has passed.
 2. **Skills.** `POST` always requires skills, so the form shows them as required even when HR chose optional or hidden.
    Make `POST` follow the form's setting, as for the other fields.
-3. **More details in `GET`.** Add company name, department, job type, location, positions, experience, salary and
-   required skills if candidates should see them, and the form's `title`, `theme` and `confirmation_message`.
+3. **Form look.** The form's `title`, `theme` and `confirmation_message` are still not stored. Salary, pay grade,
+   priority and interview rounds are deliberately not public.
 4. **`POST` reply.** The candidate needs only `application_reference`. Do not return the internal IDs and the CV
    `download_url` to a caller without login.
 5. **Error codes.** 409 means both "already applied" and "closed". Add a code to tell them apart.
@@ -99,15 +108,82 @@ Please also:
 - **Remarks: connected.** Reject sends `{ "remarks": "…" }` and the details return `rejection_remarks`. Please also
   require it, return it in the list (it costs one details call per rejected candidate), and return who shortlisted or
   rejected and when.
-- **E-mail.** Send the candidate a mail on shortlist ("your resume is shortlisted for the screening round") and, when HR
-  asks, on reject. Suggested body field on both: `"send_email": true`, with `"email_subject"` and `"email_message"`.
-  Never include the remark. Today HR's own mail opens with a ready draft; it will be replaced once this exists.
+- **E-mail: connected** on both Pass screening (`/shortlist`) and Reject, with `send_email`, `subject`, `message` and
+  `email_provider`.
+- **Stage names.** The screens call the stored stage `Shortlisted` "Screening passed", and a candidate who cleared every
+  round "Shortlisted".
 - Return `ats_score` in the list, so scores survive on another device.
 
 Please add `notice_period`, `current_ctc`, `expected_ctc` and `current_company` to the list: without them the details
 route is called once per candidate. `status` values must be `Applied`, `Shortlisted`, `Interviewing`, `Finalised`,
 `Offered`, `Onboarding` or `Rejected`. Add, edit, interviews and offers are saved in the browser until their routes
 exist.
+
+## Interviews: connected
+
+`POST /recruitment/candidate-applications/{application_id}/interviews` schedules the job's next round (face to face) and
+e-mails the candidate and interviewers. The list and details return `interviews`. They are kept in the existing
+`applicants.interview_details` column (no database change). Still to come: round results, virtual interviews and picking
+interviewers from the employee list.
+
+## Interview results: connected
+
+| Route | Used for |
+|---|---|
+| `GET .../{application_id}/interviews/{interview_id}/parameters` | Assessment parameters of the round (their Applies to names the round, or all rounds) |
+| `POST .../{application_id}/interviews/{interview_id}/result` | `outcome` pass / hold / reject, `scores`, `feedback`, `next_interview`, or the reject e-mail fields |
+
+After the last round the stored stage is `Finalised`, which the screens call "Shortlisted". Results are kept in
+`applicants.interview_details`.
+
+An interview that was put on hold keeps its earlier evaluations in `earlier`.
+
+## Recruitment e-mails
+
+Pass screening, Reject, interview invitations, "you qualified the previous round" and the interviewer notices are sent
+as HTML (with a plain-text copy) in one layout (`recruitment_email.py`), with the company's logo and brand colour.
+
+## Offer letter and onboarding details
+
+Tables `recruitment_offers` (one per application: terms, status, candidate details) and `recruitment_offer_documents`
+(storage references). Alembic `0066_recruitment_offers`, also applied by the start-up bootstrap.
+
+Status: `sent` -> `accepted` / `declined` -> `submitted` <-> `changes_requested` -> `verified`.
+Stage: `Finalised` -> `Offered` -> `Onboarding` (accepted) or `Rejected` (declined) -> `Onboarded`.
+
+HR (signed in), under `/recruitment/candidate-applications/{id}/offer`:
+
+| Route | Does |
+| --- | --- |
+| `GET` | The offer with the candidate's details and documents |
+| `POST` | Send or revise (until accepted): `designation, role, company_name, annual_ctc, joining_date, work_location, valid_until` |
+| `POST /resend` | New link by e-mail; the old one stops working |
+| `POST /review` | `action` `verify` or `request_changes` (`note`, `documents: [{doc_key, note}]`) |
+| `GET /letter`, `GET /documents/{doc_key}` | Files |
+
+Candidate (no login), under `/recruitment/candidate-offer`, with the secret of the link in the `X-Offer-Token` header:
+`GET`, `GET /letter`, `POST /response` (`decision`, `signature`, `reason`), `POST /details?submit=` (multipart).
+
+The offer e-mail is a written letter (plain text and links) with the offer letter PDF attached, and two links opening
+two separate pages: `<frontend>/offer#<secret>` (acknowledge: accept or decline) and
+`<frontend>/offer/documents#<secret>` (personal details and documents, open after accepting).
+
+`<frontend>` is `RECRUITMENT_PORTAL_URL` when set; else the HR user's origin when it is a public one listed in
+`CORS_ORIGINS`; else the origin of `APP_LOGIN_URL`. A localhost address is mailed only if configured. Only a SHA-256
+of the secret is stored. Identity and bank numbers are masked on the candidate's pages.
+
+### Onboarding (candidate -> employee)
+
+`Onboard` (verified candidates) opens `/org/employees?onboard=<application id>`: the employee module's own onboarding
+form, filled from the offer (details, previous employment, documents, joining date, CTC, the job's company/branch).
+The employee is created through the usual `POST /employees/form`. Then
+`POST /recruitment/candidate-applications/{id}/offer/onboarded {employee_id}` stores the employee on the offer, moves
+the stage to `Onboarded` and closes the candidate's link. If that call is lost, `GET .../offer` returns
+`existing_employee` (same personal e-mail, created after verification) and the screen offers to finish.
+Columns: alembic `0067_recruitment_offer_employee`.
+
+Backend code of recruitment: `app/modules/recruitment/` (job_postings, application_forms, candidate_applications,
+interviews, offers, recruitment_email.py).
 
 ## Security requirements
 

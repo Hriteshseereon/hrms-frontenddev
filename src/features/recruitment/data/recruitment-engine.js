@@ -199,7 +199,7 @@ export function atsScore(a, job) {
     score >= 80
       ? "Strong match — recommend shortlisting"
       : score >= 65
-        ? "Good match — shortlist for screening"
+        ? "Good match — pass screening"
         : score >= 50
           ? "Partial match — consider if pipeline is thin"
           : "Weak match";
@@ -244,15 +244,15 @@ export function shortlistManually(id, by) {
   const a = applicantStore.get().find((x) => x.id === id);
   if (!a) return { ok: false, message: "Candidate not found." };
   if (a.stage !== "Applied")
-    return { ok: false, message: `${a.name} is already ${a.stage.toLowerCase()}.` };
+    return { ok: false, message: `${a.name} is already ${stageLabel(a.stage).toLowerCase()}.` };
   patch(id, (a) =>
     log(
       { ...a, stage: "Shortlisted", shortlist: { by: by.name, how: "Manual", on: today() } },
       by.name,
-      "Shortlisted manually",
+      "Passed screening",
     ),
   );
-  return { ok: true, message: "Shortlisted — schedule the interview from Step 3." };
+  return { ok: true, message: "Screening passed — schedule the interview from Step 3." };
 }
 export function rejectApplicant(id, by, reason) {
   patch(id, (a) =>
@@ -273,7 +273,7 @@ export function scheduleInterview(id, input, by) {
   if (cur.stage !== "Shortlisted" && cur.stage !== "Interviewing")
     return {
       ok: false,
-      message: `${cur.name} is ${cur.stage.toLowerCase()} — only shortlisted candidates can be interviewed.`,
+      message: `${cur.name} is ${stageLabel(cur.stage).toLowerCase()} — only candidates who passed screening can be interviewed.`,
     };
   if (cur.interviews.some((i) => i.status === "Scheduled"))
     return { ok: false, message: "An interview is already scheduled — record its feedback first." };
@@ -339,7 +339,7 @@ export function submitInterviewFeedback(id, interviewId, input, by) {
       return log(
         { ...x, interviews, stage: "Finalised", finalisedOn: today(), finalisedBy: by.name },
         by.name,
-        `Fit for the job after ${iv.round} — finalised`,
+        `Fit for the job after ${iv.round} — shortlisted`,
       );
     if (input.result === "Reject")
       return log(
@@ -357,7 +357,7 @@ export function submitInterviewFeedback(id, interviewId, input, by) {
     ok: true,
     message:
       input.result === "Fit for the job"
-        ? `${a.name} moved to Finalised candidates.`
+        ? `${a.name} is shortlisted: all rounds cleared.`
         : input.result === "Reject"
           ? "Candidate rejected."
           : `Feedback saved — schedule ${input.nextRound || "the next round"}.`,
@@ -372,7 +372,7 @@ export function createOfferForApplicant(id, input, by, send) {
   if (a.stage !== "Finalised" && a.stage !== "Interviewing")
     return {
       ok: false,
-      message: `${a.name} is ${a.stage.toLowerCase()} — an offer needs a finalised candidate.`,
+      message: `${a.name} is ${stageLabel(a.stage).toLowerCase()} — an offer needs a shortlisted candidate.`,
     };
   if (
     input.customComponents &&
@@ -505,8 +505,15 @@ export function useScopedApplicants() {
   return all.filter((a) => inScope(jobs.find((j) => j.id === a.jobId)?.orgId));
 }
 
+/**
+ * What the screens call a stage. The stored values stay as the backend has them: "Shortlisted" there means screening
+ * passed, and a candidate who cleared every round ("Finalised") is the shortlisted one.
+ */
+const STAGE_LABELS = { Shortlisted: "Screening passed", Finalised: "Shortlisted" };
+export const stageLabel = (s) => STAGE_LABELS[s] ?? s;
+
 export const stageTone = (s) =>
-  s === "Finalised" || s === "Offered" || s === "Onboarding"
+  s === "Finalised" || s === "Offered" || s === "Onboarding" || s === "Onboarded"
     ? "border-primary/30 bg-primary/10 text-primary"
     : s === "Rejected"
       ? "border-destructive/30 text-destructive"

@@ -14,6 +14,9 @@ const jobFormOptionsApi = {
   // GET /pay-grades (page_size up to 100)
   getPayGrades: (params) => get("/pay-grades", params),
 
+  // GET /recruitment/interview-rounds (page_size up to 100)
+  getInterviewRounds: (params) => get("/recruitment/interview-rounds", params),
+
   // GET /branches
   getBranches: () => get("/branches"),
 

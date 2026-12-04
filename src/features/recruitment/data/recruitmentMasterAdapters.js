@@ -23,7 +23,10 @@ const EVAL_LIST_PAGE_SIZE = 100;
 export function apiErrorMessage(error, fallback = "Something went wrong.") {
   const detail = error?.response?.data?.detail;
   if (Array.isArray(detail)) {
-    const msg = detail.map((d) => d?.msg).filter(Boolean).join(", ");
+    const msg = detail
+      .map((d) => d?.msg)
+      .filter(Boolean)
+      .join(", ");
     if (msg) return msg;
   }
   if (typeof detail === "string" && detail) return detail;
@@ -31,7 +34,7 @@ export function apiErrorMessage(error, fallback = "Something went wrong.") {
 }
 
 /* ---------- interview rounds ----------
-   UI job <-> API job_name. The API returns its own code (IR-001). */
+   A master round: job postings pick the ones they use. The API returns its own code (IR-001). */
 export function createInterviewRoundApi(organizationId) {
   const service = SuperAdmin_interviewRound;
   const scope = organizationId ? { organization_id: organizationId } : undefined;
@@ -49,14 +52,12 @@ export function createInterviewRoundApi(organizationId) {
       _apiId: r.id,
       code: r.code,
       name: r.name ?? "",
-      job: r.job_name ?? "",
       status: r.status ?? "",
       description: r.description ?? "",
     }),
 
     toPayload: (form) => ({
       name: clean(form.name),
-      job_name: clean(form.job),
       status: form.status || "Active",
       description: clean(form.description),
     }),
@@ -64,7 +65,6 @@ export function createInterviewRoundApi(organizationId) {
     toPatchPayload: (form, existingRow) => {
       const patch = {};
       if (clean(form.name) !== (existingRow?.name ?? "")) patch.name = clean(form.name);
-      if (clean(form.job) !== (existingRow?.job ?? "")) patch.job_name = clean(form.job);
       const nextStatus = form.status || "Active";
       if (nextStatus !== (existingRow?.status ?? "")) patch.status = nextStatus;
       if (clean(form.description) !== (existingRow?.description ?? "")) {
@@ -143,7 +143,11 @@ export function createJobLocationApi(organizationId) {
 const ALL_ROLES = "All roles";
 
 const parseScale = (s) => {
-  const n = Number(String(s ?? "").split(/[-–]/).pop());
+  const n = Number(
+    String(s ?? "")
+      .split(/[-–]/)
+      .pop(),
+  );
   return Number.isFinite(n) && n > 0 ? n : 10;
 };
 
@@ -457,25 +461,18 @@ export async function loadShiftOffices(organizationId) {
   const items = Array.isArray(data) ? data : (data?.items ?? data?.data ?? []);
   return items
     .map((o) =>
-      typeof o === "string"
-        ? o
-        : (o?.office_name ?? o?.name ?? o?.branch_name ?? o?.label ?? ""),
+      typeof o === "string" ? o : (o?.office_name ?? o?.name ?? o?.branch_name ?? o?.label ?? ""),
     )
     .filter(Boolean);
 }
 
-
 export function createShiftApi(organizationId) {
   const service = SuperAdmin_shift;
-  const scope = organizationId
-    ? { organization_id: organizationId }
-    : undefined;
+  const scope = organizationId ? { organization_id: organizationId } : undefined;
 
   const unwrap = (res) => {
     const body = res?.data;
-    return body?.data && !Array.isArray(body.data)
-      ? body.data
-      : body;
+    return body?.data && !Array.isArray(body.data) ? body.data : body;
   };
 
   const fromApi = (r) => {
@@ -519,9 +516,7 @@ export function createShiftApi(organizationId) {
       });
 
       const data = unwrap(res);
-      const items = Array.isArray(data)
-        ? data
-        : data?.items ?? data?.results ?? [];
+      const items = Array.isArray(data) ? data : (data?.items ?? data?.results ?? []);
 
       return items.map(fromApi).filter(Boolean);
     },

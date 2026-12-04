@@ -84,6 +84,7 @@ import {
   createEvaluationParamApi,
   createHolidayCalendarApi,
   apiErrorMessage,
+  createInterviewRoundApi,
 } from "@/features/recruitment/data/recruitmentMasterAdapters";
 import {
   useLeaveMaster,
@@ -1546,7 +1547,9 @@ export function AssessmentParamsTab({ screen } = {}) {
   const [evals, setEvals] = useState([]);
   const [edit, setEdit] = useState(null);
   const [ev, setEv] = useState(null);
-  const totalW = params.filter((p) => p.active).reduce((s, p) => s + p.weight, 0);
+  const rounds = useMasterRounds(orgId);
+  // "Applies to" holds round ids; anything else (older job families) is shown as written.
+  const roundName = (value) => rounds.find((r) => r.id === value)?.name ?? value;
   // Next free ids — a count-based id reused an existing one after a parameter was removed, so "Save" overwrote it.
   const nextId = (prefix, rows) =>
     `${prefix}-${String(rows.reduce((m, r) => Math.max(m, Number(String(r.id).replace(`${prefix}-`, "")) || 0), 0) + 1).padStart(2, "0")}`;
@@ -1640,7 +1643,7 @@ export function AssessmentParamsTab({ screen } = {}) {
                 <ClipboardList className="text-primary h-4 w-4" /> Candidate assessment parameters
               </div>
               <div className="text-muted-foreground text-xs">
-                Used in the recruitment scorecard; weights must total 100 % (currently {totalW} %).
+                Scored after each interview round; weights compare the parameters of the same round.
               </div>
             </div>
             {gate.can("Create") && <Button
@@ -1695,7 +1698,7 @@ export function AssessmentParamsTab({ screen } = {}) {
                   <td className="p-2">{p.weight} %</td>
                   <td className="p-2">1–{p.scale}</td>
                   <td className="p-2 text-xs">
-                    {p.appliesTo.length ? p.appliesTo.join(", ") : "All roles"}
+                    {p.appliesTo.length ? p.appliesTo.map(roundName).join(", ") : "All rounds"}
                   </td>
                   <td className="p-2">{p.mandatory ? "Yes" : "—"}</td>
                   <td className="p-2">
@@ -1837,20 +1840,12 @@ export function AssessmentParamsTab({ screen } = {}) {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Applies to (comma-separated job families)</Label>
-                <Input
-                  className="h-8"
-                  value={edit.appliesTo.join(", ")}
-                  onChange={(e) =>
-                    setEdit({
-                      ...edit,
-                      appliesTo: e.target.value
-                        .split(",")
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs">Applies to interview rounds</Label>
+                <RoundChoices
+                  value={edit.appliesTo}
+                  rounds={rounds}
+                  onChange={(appliesTo) => setEdit({ ...edit, appliesTo })}
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">

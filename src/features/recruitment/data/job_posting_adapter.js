@@ -66,6 +66,8 @@ export function toRow(r, known, { companyId, orgId }) {
     grade: r.grade_code ?? "",
     description: r.job_summary ?? "",
     jdFile: r.jd_file?.file_name ?? "",
+    rounds: (r.interview_rounds ?? []).map((x) => ({ id: x.id, name: x.name })),
+    roundIds: (r.interview_rounds ?? []).map((x) => x.id),
     companyName: r.company_name ?? "",
     detailOf: row.updatedAt,
   };
@@ -87,6 +89,7 @@ const EMPTY_FORM = {
   skills: "",
   description: "",
   gradeId: "",
+  roundIds: [], // sent as "id1,id2", first round first
 };
 /** Form key → API field. */
 const API_FIELD = {
@@ -103,6 +106,7 @@ const API_FIELD = {
   maxSalary: "max_salary",
   gradeId: "grade_id",
   description: "job_summary",
+  roundIds: "interview_round_ids",
 };
 
 export const formOfJob = (job) =>
@@ -145,6 +149,10 @@ export function toOptions(value, companyId) {
     departments: (value.departments ?? [])
       .filter(ofCompany)
       .map((d) => ({ id: d.id, name: d.department_name })),
+    // Rounds of the master; a round tied to one job (older data) is not offered to others.
+    rounds: (value.rounds ?? [])
+      .filter((r) => isActive(r) && !r.job_id)
+      .map((r) => ({ id: r.id, name: r.name })),
     grades: (value.grades ?? [])
       .filter(isActive)
       .map((g) => ({ id: g.id, name: [g.grade_code, g.band].filter(Boolean).join(" · ") })),
@@ -390,19 +398,103 @@ const OPTIONAL_NUMBER = {
   expectedCtc: "expected_ctc",
 };
 
-/** Interviews, offers and onboarding have no routes yet: a stage reached there is only in this browser. */
-const isBrowserStage = (a) =>
-  ["Interviewing", "Finalised", "Offered", "Onboarding"].includes(a.stage) ||
-  (a.stage === "Rejected" && Boolean(a.interviews?.length || a.offerId));
+/** API status of an interview -> [status, result] as the interview screens show them. */
+const INTERVIEW_STATUS = {
+  scheduled: ["Scheduled"],
+  hold: ["On hold", "Hold"],
+  passed: ["Completed", "Passed"],
+  rejected: ["Completed", "Rejected"],
+};
 
-/**
- * API record -> applicant row. A record without answers keeps the details already known. The stage is the backend's,
- * except for a later step taken in this browser while the backend's stage has not changed.
- */
+const OUTCOME_TEXT = { pass: "Passed", hold: "Hold", reject: "Rejected" };
+
+/** One saved evaluation of an interview. */
+const toEvaluation = (r) => ({
+  result: OUTCOME_TEXT[r.outcome] ?? r.outcome,
+  feedback: r.feedback,
+  percent: r.percent,
+  marks: r.scores.map((s) => ({
+    name: s.name,
+    score: s.score,
+    max: s.max_score,
+    weight: s.weight,
+  })),
+  scoreText: r.scores.map((s) => `${s.name} ${s.score}/${s.max_score}`).join(", "),
+  completedOn: localDate(r.evaluated_at),
+  completedBy: r.evaluated_by,
+});
+
+/** API interview -> the row the interview screens show. */
+const toInterview = (i) => {
+  const [status, result] = INTERVIEW_STATUS[i.status] ?? ["Scheduled"];
+  return {
+    id: i.id,
+    roundId: i.round_id,
+    round: i.round_name,
+    roundNumber: i.round_number,
+    totalRounds: i.total_rounds,
+    type: `Round ${i.round_number} of ${i.total_rounds}`,
+    mode: "In-person",
+    date: i.date,
+    time: i.time,
+    venue: i.place,
+    link: "",
+    panel: (i.interviewer_emails ?? []).join(", "),
+    instructions: i.instructions ?? "",
+    status,
+    ...(i.result && status !== "Scheduled" ? toEvaluation(i.result) : {}),
+    result: status === "Scheduled" ? undefined : result,
+    earlier: (i.earlier ?? []).map(toEvaluation),
+  };
+};
+
+function interviewsOf(list, known) {
+  const interviews = (list ?? []).map(toInterview);
+  const cleared = interviews.filter((i) => i.result === "Passed").at(-1);
+  return {
+    interviews,
+    currentRound: interviews.at(-1)?.round ?? known?.currentRound ?? "",
+    ...(cleared ? { finalisedOn: cleared.completedOn, finalisedBy: cleared.completedBy } : {}),
+  };
+}
+
+/** The interview of a candidate that still waits for a pass or reject. */
+export const openInterview = (a) =>
+  a.interviews?.find((i) => i.roundId && (i.status === "Scheduled" || i.status === "On hold"));
+
+/** The job's first round the candidate has not passed; `except` counts as passed too. */
+export function nextRoundOf(rounds, interviews, except) {
+  const done = new Set(interviews.filter((i) => i.result === "Passed").map((i) => i.roundId));
+  return rounds.find((r) => r.id !== except && !done.has(r.id));
+}
+
+/** Date, time, place and interviewers of a schedule form -> API fields. */
+const slotBody = (f) => ({
+  interview_date: f.date,
+  interview_time: f.time,
+  place: f.place.trim(),
+  interviewer_emails: splitEmails(f.interviewers),
+  instructions: f.instructions.trim() || null,
+});
+/** Schedule dialog -> body of the interview route. */
+export const toInterviewBody = (f) => ({
+  interview_round_id: f.roundId,
+  ...slotBody(f),
+  reschedule: f.reschedule,
+});
+export const splitEmails = (value) => [
+  ...new Set(
+    String(value)
+      .split(/[,;\s]+/)
+      .map((x) => x.trim().toLowerCase())
+      .filter(Boolean),
+  ),
+];
+
+/** API record -> applicant row. A record without answers keeps the details already known. The stage is the backend's. */
 export function toApplicantRow(r, known, companyId) {
   const name = r.full_name ?? r.candidate_name ?? "";
-  const keepStage = Boolean(known && known.serverStage === r.status && isBrowserStage(known));
-  const stage = keepStage ? known.stage : r.status;
+  const stage = r.status;
   const row = {
     noticeDays: 0,
     currentCtc: 0,
@@ -439,6 +531,8 @@ export function toApplicantRow(r, known, companyId) {
     appliedOn: localDate(r.submitted_at ?? r.applied_date),
     stage,
     serverStage: r.status,
+    // The list and the details leave `interviews` out when there is none.
+    ...("interviews" in r || "answers" in r ? interviewsOf(r.interviews, known) : {}),
     // Left over from before these were the backend's: a score worked out here, or a decision it does not have.
     ats: known?.ats?.server ? known.ats : undefined,
     shortlist: stage === "Applied" ? undefined : known?.shortlist,
@@ -470,22 +564,37 @@ export function toDecidedRow(r, known, companyId, by, remark) {
   const row = toApplicantRow(r, known, companyId);
   const on = localDate(new Date().toISOString());
   const shortlisted = r.status === "Shortlisted";
+  const note = r.remarks || remark;
   return {
     ...row,
     ...(shortlisted ? { shortlist: { by, how: "Manual", on } } : {}),
-    ...(remark ? { rejectedReason: remark } : {}),
+    ...(note ? { rejectedReason: note } : {}),
     history: [
       ...row.history,
       {
         at: on,
         by,
-        action: [shortlisted ? "Shortlisted" : "Rejected", remark].filter(Boolean).join(" — "),
+        action: [shortlisted ? "Passed screening" : "Rejected", note].filter(Boolean).join(" — "),
       },
     ],
   };
 }
 
-export const toRejectBody = (remark) => ({ remarks: remark });
+/** `mail` ({ subject, message, via }) is given when the backend should e-mail the candidate. */
+const mailBody = (mail) => ({
+  send_email: true,
+  subject: mail.subject.trim(),
+  message: mail.message.trim(),
+  email_provider: mail.via === "gmail" ? "gmail" : "outlook",
+});
+export const toRejectBody = (remark, mail) => ({
+  remarks: remark,
+  ...(mail ? mailBody(mail) : {}),
+});
+export const toShortlistBody = (mail) => (mail ? mailBody(mail) : null);
+
+/** Reply of Pass screening / Reject -> what happened to the e-mail. */
+export const toMailResult = (r) => ({ queued: r.email_queued === true, to: r.email_to ?? "" });
 
 export const toShortlistingBody = (cutoff, jobId) => ({
   cut_off_score: cutoff,
@@ -519,7 +628,7 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
   const middle = shortlisted
     ? [
         `Thank you for applying for ${position}${code ? ` (reference ${code})` : ""}.`,
-        "We are pleased to inform you that your resume has been shortlisted and you have moved to the screening round. Our HR team will contact you with the next steps.",
+        "We are pleased to inform you that you have passed the screening of your application. Our HR team will share your interview schedule with you.",
       ]
     : [
         `Thank you for your interest in ${position}${code ? ` (reference ${code})` : ""} and for the time you spent applying.`,
@@ -527,7 +636,7 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
       ];
   return {
     subject: shortlisted
-      ? `Your application for ${jobTitle} is shortlisted`
+      ? `You have passed screening for ${jobTitle}`
       : `Update on your application for ${jobTitle}`,
     message: [
       `Dear ${name},`,
@@ -544,4 +653,284 @@ export function toMailLink(via, to, { subject, message }) {
   // Everything is encoded, so an address cannot add recipients or other fields.
   const address = encodeURIComponent(to).replace(/%40/g, "@");
   return `mailto:${address}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message.replace(/\n/g, "\r\n"))}`;
+}
+
+/* ========================================================================== */
+/* Interview results                                                          */
+/* ========================================================================== */
+/**
+ * Where an online candidate stands in the job's rounds, or null outside them:
+ * { label, detail, next } with `next` the round waiting to be scheduled.
+ */
+export function interviewProgress(a, rounds = []) {
+  if (!a.api || a.stage !== "Interviewing" || !a.interviews?.length) return null;
+  const open = openInterview(a);
+  if (open) {
+    const over = new Date(`${open.date}T${open.time}:00+05:30`) <= new Date();
+    const state = open.status === "On hold" ? "on hold" : over ? "awaiting result" : "scheduled";
+    return {
+      label: `Round ${open.roundNumber} ${state}`,
+      detail: `${open.round} · ${open.date} ${open.time}`,
+    };
+  }
+  const cleared = a.interviews.filter((i) => i.result === "Passed").at(-1);
+  const next = nextRoundOf(rounds, a.interviews);
+  const number = next ? rounds.indexOf(next) + 1 : (cleared?.roundNumber ?? 0) + 1;
+  return {
+    label: `Round ${number} to schedule`,
+    detail: [cleared && `${cleared.round} cleared`, next && `next: ${next.name}`]
+      .filter(Boolean)
+      .join(" · "),
+    next: next?.name,
+  };
+}
+
+/** Every round of a candidate's job with its interview (null while not scheduled), in order. */
+export function roundsReport(a, rounds = []) {
+  const done = a.interviews.map((i) => ({ key: i.id, number: i.roundNumber, name: i.round, i }));
+  const scheduled = new Set(a.interviews.map((i) => i.roundId));
+  const waiting =
+    a.stage === "Interviewing"
+      ? rounds
+          .map((r, n) => ({ key: r.id, number: n + 1, name: r.name, i: null }))
+          .filter((r) => !scheduled.has(r.key))
+      : [];
+  const percents = a.interviews.map((i) => i.percent).filter((v) => v != null);
+  return {
+    rows: [...done, ...waiting],
+    average: percents.length
+      ? Math.round(percents.reduce((t, v) => t + v, 0) / percents.length)
+      : null,
+  };
+}
+
+export const toRoundParameter = (r) => ({
+  id: r.id,
+  name: r.name,
+  description: r.description ?? "",
+  weight: Number(r.weight),
+  max: r.max_score,
+  mandatory: r.mandatory,
+});
+
+/** Weighted score of what is ticked so far, 0-100, or null. The server works out the saved one. */
+export function scorePercent(parameters, scores) {
+  const scored = parameters.filter((p) => scores[p.id]);
+  const weight = scored.reduce((t, p) => t + p.weight, 0);
+  if (!weight) return null;
+  return Math.round(
+    (scored.reduce((t, p) => t + (scores[p.id] / p.max) * p.weight, 0) / weight) * 100,
+  );
+}
+
+/** Evaluation form -> body. `next` schedules the following round; `mail` e-mails a rejection. */
+export const toResultBody = (f) => ({
+  outcome: f.outcome,
+  feedback: f.feedback.trim(),
+  scores: Object.entries(f.scores).map(([parameter_id, score]) => ({ parameter_id, score })),
+  ...(f.next ? { next_interview: slotBody(f.next) } : {}),
+  ...(f.mail ? mailBody(f.mail) : {}),
+});
+
+/* ------------------------------------ Offer letter and onboarding details ------------------------------------ */
+export const OFFER_STATUS = {
+  sent: "Waiting for the candidate's answer",
+  accepted: "Accepted — the candidate is filling in the details",
+  declined: "Declined by the candidate",
+  submitted: "Details submitted — please check them",
+  changes_requested: "Changes requested from the candidate",
+  verified: "Details verified",
+  onboarded: "Onboarded as an employee",
+};
+
+/** The remark the server stores when a candidate declines; HR may then make a new offer. */
+export const declinedOffer = (a) =>
+  Boolean(a.api && a.stage === "Rejected" && /^Offer declined/.test(a.rejectedReason ?? ""));
+
+/** The applicant has an offer, or is ready for one. */
+export const hasOffer = (a) =>
+  Boolean(a.api && (["Offered", "Onboarding", "Onboarded"].includes(a.stage) || declinedOffer(a)));
+
+export const isoDay = (daysAhead = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + daysAhead);
+  return localDate(d.toISOString());
+};
+
+export const toOffer = (r) => ({
+  status: r.status,
+  stage: r.stage,
+  designation: r.designation,
+  role: r.role,
+  company: r.company_name,
+  ctc: r.annual_ctc,
+  joining: r.joining_date,
+  location: r.work_location,
+  validUntil: r.valid_until,
+  email: r.candidate_email,
+  sentOn: localDate(r.sent_at),
+  respondedOn: r.responded_at ? localDate(r.responded_at) : "",
+  signature: r.signature ?? "",
+  declineReason: r.decline_reason ?? "",
+  submittedOn: r.details_submitted_at ? localDate(r.details_submitted_at) : "",
+  reviewNote: r.review_note ?? "",
+  verifiedOn: r.verified_at ? localDate(r.verified_at) : "",
+  verifiedBy: r.verified_by ?? "",
+  fields: Object.entries(r.field_labels)
+    .filter(([key]) => r.fields[key] != null && r.fields[key] !== "")
+    .map(([key, label]) => ({ key, label, value: String(r.fields[key]) })),
+  previous: r.previous_employments,
+  documents: r.documents.map((d) => ({
+    key: d.doc_key,
+    label: d.label,
+    file: d.file_name,
+    status: d.status,
+    note: d.note ?? "",
+  })),
+  missing: r.missing,
+});
+
+/** The offer form: from the offer already made, else from the job and the application. */
+export const offerForm = (a, job, companyName, offer) =>
+  offer
+    ? {
+        designation: offer.designation,
+        role: offer.role,
+        company: offer.company,
+        ctc: String(offer.ctc),
+        joining: offer.joining,
+        location: offer.location,
+        validUntil: offer.validUntil,
+      }
+    : {
+        designation: job?.title ?? a.jobTitle,
+        role: job?.department || a.jobTitle,
+        company: companyName ?? "",
+        ctc: a.expectedCtc ? String(a.expectedCtc) : "",
+        joining: isoDay(30),
+        location: job?.location || job?.branch || "",
+        validUntil: isoDay(7),
+      };
+
+/** The first problem of each box of the offer form (the server checks the same). */
+export function offerErrors(f) {
+  const e = {};
+  for (const key of ["designation", "role", "company", "location"])
+    if (f[key].trim().length < 2) e[key] = "Required";
+  if (!/^\d{1,12}(\.\d{1,2})?$/.test(f.ctc.trim()) || !(Number(f.ctc) > 0))
+    e.ctc = "Enter the yearly amount in rupees";
+  if (!f.validUntil) e.validUntil = "Required";
+  else if (f.validUntil < isoDay()) e.validUntil = "Cannot be in the past";
+  else if (f.validUntil > isoDay(90)) e.validUntil = "At most 90 days from today";
+  if (!f.joining) e.joining = "Required";
+  else if (f.joining < isoDay()) e.joining = "Cannot be in the past";
+  else if (f.joining > isoDay(365)) e.joining = "At most a year from today";
+  else if (f.validUntil && f.joining < f.validUntil)
+    e.joining = "Cannot be before the last day to answer";
+  return e;
+}
+
+export const toOfferBody = (f) => ({
+  designation: f.designation.trim(),
+  role: f.role.trim(),
+  company_name: f.company.trim(),
+  annual_ctc: f.ctc.trim(),
+  joining_date: f.joining,
+  work_location: f.location.trim(),
+  valid_until: f.validUntil,
+});
+
+/** `rejected` is { documentKey: what is wrong } of the documents to upload again. */
+export const toReviewBody = (action, note, rejected = {}, sendEmail = true) => ({
+  action,
+  note: note?.trim() || null,
+  documents: Object.entries(rejected).map(([doc_key, text]) => ({ doc_key, note: text.trim() })),
+  send_email: sendEmail,
+});
+
+/* ------------------------------------ Verified candidate -> employee onboarding form ------------------------------------ */
+/** Box of the employee onboarding form -> field the candidate sent. */
+const EMPLOYEE_BOX = {
+  firstName: "first_name",
+  lastName: "last_name",
+  dob: "date_of_birth",
+  religion: "religion",
+  fatherSpouse: "father_spouse_name",
+  placeOfBirth: "place_of_birth",
+  identificationMark: "identification_mark",
+  personalEmail: "personal_email",
+  phone: "phone",
+  whatsapp: "whatsapp_number",
+  emergencyName: "emergency_contact_name",
+  emergencyPhone: "emergency_contact_phone",
+  emergencyRelation: "emergency_contact_relationship",
+  currentAddress: "current_address",
+  permanentAddress: "permanent_address",
+  linkedin: "linkedin_url",
+  github: "github_url",
+  twitter: "twitter_url",
+  website: "website_url",
+  qualification: "qualification",
+  institution: "institution",
+  yearOfPassing: "year_of_passing",
+  eduScore: "education_score",
+  aadhaar: "aadhaar_number",
+  pan: "pan_number",
+  drivingLicence: "driving_license_number",
+  passport: "passport_number",
+  uan: "uan_number",
+  esiNo: "esic_number",
+  pfMemberId: "pf_member_id",
+  nominee: "nominee_name",
+  serviceBook: "service_book_number",
+  familyDetails: "family_details",
+  bankHolder: "bank_account_holder_name",
+  bankName: "bank_name",
+  accountNo: "bank_account_number",
+  accountNo2: "bank_account_number",
+  ifsc: "ifsc_code",
+  bankBranch: "bank_branch",
+};
+/** Dropdowns of the form: left unset when the candidate chose nothing. */
+const EMPLOYEE_CHOICE = {
+  gender: "gender",
+  maritalStatus: "marital_status",
+  bloodGroup: "blood_group",
+  nationality: "nationality",
+  pensionScheme: "pension_scheme",
+  accountType: "bank_account_type",
+  payMode: "payment_mode",
+};
+
+/**
+ * What the employee onboarding form starts with: the candidate's details, the joining date and CTC of the offer and
+ * the job's company / branch. `documents` is [{ key, file }]; previous employments are numbered 1, 2, … as the form does.
+ */
+export function toOnboardingPrefill(offer, job, documents) {
+  const sent = offer.fields ?? {};
+  const previous = offer.previous_employments ?? [];
+  const position = new Map(previous.map((p, i) => [`prev${p.index}`, `prev${i + 1}`]));
+  const init = {
+    ...Object.fromEntries(Object.entries(EMPLOYEE_BOX).map(([box, k]) => [box, text(sent[k])])),
+    ...Object.fromEntries(
+      Object.entries(EMPLOYEE_CHOICE).map(([box, k]) => [box, sent[k] ? text(sent[k]) : undefined]),
+    ),
+    doj: offer.joining_date ?? "",
+    ctc: offer.annual_ctc ? String(Math.round(offer.annual_ctc)) : "",
+    experience: previous.map((p) => ({
+      company: text(p.company),
+      role: text(p.role),
+      from: text(p.from),
+      to: text(p.to),
+      ctc: text(p.ctc),
+      reason: text(p.reason),
+    })),
+  };
+  const files = Object.fromEntries(
+    documents.map(({ key, file }) => {
+      const [block, ...rest] = key.split("_");
+      return [position.has(block) ? `${position.get(block)}_${rest.join("_")}` : key, file];
+    }),
+  );
+  return { init, files, companyId: job?.company_id ?? "", branchId: job?.branch_id ?? "" };
 }

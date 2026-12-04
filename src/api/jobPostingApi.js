@@ -86,11 +86,59 @@ export const candidateApplicationApi = {
   runShortlisting: (payload) =>
     SuperAdmin_axios.post(`${APPLICATIONS}/shortlisting/run`, payload, OPTS),
 
-  // PATCH /recruitment/candidate-applications/{application_id}/shortlist
-  shortlist: (id) => SuperAdmin_axios.patch(`${application(id)}/shortlist`, null, OPTS),
+  // PATCH /recruitment/candidate-applications/{application_id}/shortlist (Pass screening)
+  shortlist: (id, payload) => SuperAdmin_axios.patch(`${application(id)}/shortlist`, payload, OPTS),
+
+  // POST /recruitment/candidate-applications/{application_id}/interviews (face to face; e-mails everyone)
+  scheduleInterview: (id, payload) =>
+    SuperAdmin_axios.post(`${application(id)}/interviews`, payload, OPTS),
+
+  // GET .../{application_id}/interviews/{interview_id}/parameters (assessment parameters of the round)
+  getRoundParameters: (id, interviewId) =>
+    SuperAdmin_axios.get(
+      `${application(id)}/interviews/${encodeURIComponent(interviewId)}/parameters`,
+      OPTS,
+    ),
+
+  // POST .../{application_id}/interviews/{interview_id}/result (pass / hold / reject)
+  recordResult: (id, interviewId, payload) =>
+    SuperAdmin_axios.post(
+      `${application(id)}/interviews/${encodeURIComponent(interviewId)}/result`,
+      payload,
+      OPTS,
+    ),
 
   // PATCH /recruitment/candidate-applications/{application_id}/reject
   reject: (id, payload) => SuperAdmin_axios.patch(`${application(id)}/reject`, payload, OPTS),
+
+  /* ---------------------------- Offer letter and onboarding details ---------------------------- */
+  // GET .../{application_id}/offer (404 until an offer is made)
+  getOffer: (id) => SuperAdmin_axios.get(`${application(id)}/offer`, OPTS),
+
+  // POST .../{application_id}/offer (creates or revises it; e-mails the letter and the secret link)
+  sendOffer: (id, payload) => SuperAdmin_axios.post(`${application(id)}/offer`, payload, OPTS),
+
+  // POST .../{application_id}/offer/resend (a new link; the old one stops working)
+  resendOffer: (id) => SuperAdmin_axios.post(`${application(id)}/offer/resend`, null, OPTS),
+
+  // POST .../{application_id}/offer/review (verify, or request changes)
+  reviewOffer: (id, payload) =>
+    SuperAdmin_axios.post(`${application(id)}/offer/review`, payload, OPTS),
+
+  // GET .../{application_id}/offer/letter (PDF)
+  getOfferLetter: (id) =>
+    SuperAdmin_axios.get(`${application(id)}/offer/letter`, { ...OPTS, responseType: "blob" }),
+
+  // GET .../{application_id}/offer/documents/{doc_key}
+  // POST .../{application_id}/offer/onboarded (after the employee is created: status Onboarded, link closed)
+  markOnboarded: (id, employeeId) =>
+    SuperAdmin_axios.post(`${application(id)}/offer/onboarded`, { employee_id: employeeId }, OPTS),
+
+  getOfferDocument: (id, key) =>
+    SuperAdmin_axios.get(`${application(id)}/offer/documents/${encodeURIComponent(key)}`, {
+      ...OPTS,
+      responseType: "blob",
+    }),
 };
 
 export default jobPostingApi;
