@@ -16,7 +16,7 @@ export const IMPORT_COLUMNS = [
   "year_of_passing", "education_score", "manager_employee_code", "hr_partner_employee_code",
 ];
 const KNOWN = new Set([...IMPORT_COLUMNS, "status"]);
-const REQUIRED_COLUMNS = ["employee_code", "first_name", "department"];
+const REQUIRED_COLUMNS = ["employee_code", "first_name", "department", "gender"];
 
 /** Header spellings from older templates that map onto a server column. */
 const ALIASES = { shift_name: "shift", department_name: "department", designation_name: "designation" };
