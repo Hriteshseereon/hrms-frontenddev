@@ -140,8 +140,9 @@ An interview that was put on hold keeps its earlier evaluations in `earlier`.
 
 ## Recruitment e-mails
 
-Pass screening, Reject, interview invitations, "you qualified the previous round" and the interviewer notices are sent
-as HTML (with a plain-text copy) in one layout (`recruitment_email.py`), with the company's logo and brand colour.
+All recruitment e-mails (`app/modules/recruitment/recruitment_email.py`) read as written letters: running text and
+links, with no boxes, buttons or pictures, as HTML with a plain-text copy. Pass screening and Reject send exactly the
+subject and message HR wrote. The company's logo and colour appear in the offer letter PDF only.
 
 ## Offer letter and onboarding details
 
