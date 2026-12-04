@@ -35,12 +35,15 @@ export const PAY_GRADE_ROWS = [
 
 export const PAY_BANDS = [
   // Must match the bands the backend accepts (POST /pay-grades returns 422 for anything else).
-  "Entry Level",
   "Individual Contributor",
   "Senior IC",
   "People Manager",
-  "Management",
   "Executive / Leadership",
+  "Entry Level",
+  "Management",
+  "Contractual",
+  "On-role",
+  "Trainee",
 ];
 
 export const SALARY_STRUCTURE_ROWS = [
