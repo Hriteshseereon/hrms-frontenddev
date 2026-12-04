@@ -46,6 +46,7 @@ import {
   markApplicantOnboarding,
   useOrgScopeFilter,
 } from "@/features/recruitment/data/recruitment-engine";
+import { OnlineOffers } from "@/features/recruitment/components/OfferDialogs";
 import { syncReferralOnHire } from "@/features/employees/data/people-cases";
 import {
   OFFER_STEPS,
@@ -127,6 +128,8 @@ export function OffersWorkspace() {
           <Plus className="h-4 w-4" /> Create Offer
         </Button>
       </div>
+
+      <OnlineOffers />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card className="shadow-card">

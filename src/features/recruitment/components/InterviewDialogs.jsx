@@ -1,5 +1,5 @@
 // Schedule-interview and Feedback + Assessment dialogs shared by Step 2 (Candidates) and Step 3 (Interview stages).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CalendarClock, ClipboardCheck, Video, MapPin } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,17 @@ import {
   submitInterviewFeedback,
 } from "@/features/recruitment/data/recruitment-engine";
 import { useAssessmentParams } from "@/features/recruitment/data/onboarding-data";
+import { useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
+import {
+  apiErrorText,
+  nextRoundOf,
+  openInterview,
+} from "@/features/recruitment/data/job_posting_adapter";
+import { checkSlot, ScheduleFields } from "@/features/recruitment/components/InterviewEvaluation";
+import {
+  fetchJob,
+  scheduleCandidateInterview,
+} from "@/features/recruitment/integration/useJobPostings";
 import { weightedScore } from "@/features/recruitment/data/onboarding-data";
 import { useScopedEmployees } from "@/features/employees/components/CasePieces";
 
@@ -42,7 +53,140 @@ const act = (r) => toast[r.ok ? "success" : "error"](r.message);
 /** Today in IST — interviews are scheduled on Indian working days; evaluated in the click handler only. */
 const istToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 
-export function ScheduleInterviewDialog({ applicant, onClose, defaultRound }) {
+export function ScheduleInterviewDialog(props) {
+  // A candidate who applied online is scheduled on the server; one added by HR stays in this browser.
+  return props.applicant.api ? (
+    <RoundScheduleDialog {...props} />
+  ) : (
+    <LocalScheduleDialog {...props} />
+  );
+}
+
+/** Schedules the job's next face-to-face round. */
+function RoundScheduleDialog({ applicant, onClose }) {
+  const me = useCurrentUser();
+  const job = useScopedJobPosts().find((j) => j.id === applicant.jobId);
+  const [loaded, setLoaded] = useState({ status: "loading", error: "" });
+  useEffect(() => {
+    let live = true;
+    // The job is read again: its rounds may have been changed.
+    fetchJob(applicant.jobId).then(
+      () => live && setLoaded({ status: "ready", error: "" }),
+      (err) =>
+        live && setLoaded({ status: "error", error: apiErrorText(err, "Could not load the job.") }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [applicant.jobId]);
+
+  const rounds = job?.rounds ?? [];
+  // The round waiting for its result (a reschedule), or else the first one not passed yet.
+  const scheduled = openInterview(applicant);
+  const round = scheduled
+    ? rounds.find((r) => r.id === scheduled.roundId)
+    : nextRoundOf(rounds, applicant.interviews);
+  const number = round ? rounds.indexOf(round) + 1 : 0;
+  const [f, setF] = useState(() => ({
+    date: scheduled?.date ?? "",
+    time: scheduled?.time ?? "",
+    place: scheduled?.venue ?? job?.location ?? "",
+    interviewers: scheduled?.panel ?? "",
+    instructions: scheduled?.instructions ?? "",
+  }));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const { problem, ready: filled } = checkSlot(f, applicant.email);
+  const ready = Boolean(round) && filled;
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!ready || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const sent = await scheduleCandidateInterview(
+        applicant.id,
+        { ...f, roundId: round.id, reschedule: Boolean(scheduled) },
+        me.name,
+      );
+      toast.success(`${round.name} ${scheduled ? "rescheduled" : "scheduled"}`, {
+        description: `E-mails are being sent to ${sent.candidate} and ${sent.interviewers.length} interviewer(s).`,
+      });
+      onClose();
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <form className="space-y-4" onSubmit={submit}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <CalendarClock className="text-primary h-5 w-5 shrink-0" />
+              {scheduled ? "Reschedule interview" : "Schedule interview"}
+            </DialogTitle>
+            <DialogDescription>
+              {[applicant.name, applicant.code, applicant.jobTitle].filter(Boolean).join(" · ")}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="border-border bg-muted/30 rounded-lg border p-3 text-sm">
+            {loaded.status === "loading" ? (
+              "Loading the job's rounds…"
+            ) : loaded.status === "error" ? (
+              <span className="text-destructive">{loaded.error}</span>
+            ) : round ? (
+              <>
+                <div className="font-medium">
+                  Round {number} of {rounds.length} · {round.name}
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  {rounds.map((r, i) => `${i + 1}. ${r.name}`).join("  →  ")}
+                </div>
+              </>
+            ) : (
+              <span className="text-destructive">
+                {rounds.length
+                  ? "The candidate has passed every round of this job."
+                  : "This job has no interview rounds. Edit the job post and add them first."}
+              </span>
+            )}
+          </div>
+
+          <ScheduleFields value={f} onChange={setF} />
+
+          {(problem || error) && (
+            <div role="alert" className="text-destructive text-sm">
+              {problem || error}
+            </div>
+          )}
+          <p className="text-muted-foreground text-xs">
+            The server e-mails the candidate ({applicant.email}) and every interviewer.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              className="bg-gradient-emerald text-white"
+              disabled={!ready || busy || loaded.status !== "ready"}
+            >
+              {busy ? "Scheduling…" : `${scheduled ? "Reschedule" : "Schedule"} & send e-mails`}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function LocalScheduleDialog({ applicant, onClose, defaultRound }) {
   const me = useCurrentUser();
   // Panel members come from the employee directory of the active entity (the old fixed list mislabelled people,
   // e.g. an HR business partner as "COO", and could not be extended).

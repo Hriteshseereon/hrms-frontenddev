@@ -79,6 +79,7 @@ import {
   createEvaluationParamApi,
   createHolidayCalendarApi,
   apiErrorMessage,
+  createInterviewRoundApi,
 } from "@/features/recruitment/data/recruitmentMasterAdapters";
 import {
   useLeaveMaster,
@@ -90,20 +91,12 @@ import {
   saveLeavePolicy,
 } from "@/features/organization/data/hr-masters";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
-import { getPayGrades } from "@/api/payGradeApi";
-import {
-  calculateSalaryConfiguration,
-  createSalaryConfiguration,
-  deleteSalaryConfiguration,
-  getSalaryConfigurationById,
-  getSalaryConfigurationOptions,
-  getSalaryConfigurations,
-  previewSalaryConfiguration,
-  updateSalaryConfiguration,
-} from "@/api/salaryConfigurationApi";
+import { useScreenGate } from "@/components/common/useScreenGate";
 
 /* ------------------------------ Doc Master ------------------------------ */
-export function DocMasterTab() {
+export function DocMasterTab({ screen } = {}) {
+  // Master Data scopes this to "doc-master"; elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
   const me = useCurrentUser();
   const tenant = useCurrentTenant();
   const orgs = useOrgs();
@@ -172,7 +165,7 @@ export function DocMasterTab() {
                   ))}
                 </SelectContent>
               </Select>
-              <Button
+              {gate.can("Create") && <Button
                 size="sm"
                 className="bg-gradient-emerald text-white"
                 onClick={() =>
@@ -194,7 +187,7 @@ export function DocMasterTab() {
                 }
               >
                 <Plus className="h-4 w-4" /> New template
-              </Button>
+              </Button>}
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -258,15 +251,15 @@ export function DocMasterTab() {
                         >
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
-                        <Button
+                        {gate.can("Edit") && <Button
                           size="sm"
                           variant="ghost"
                           className="h-7"
                           onClick={() => setEdit(t)}
                         >
                           Edit
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Create") && <Button
                           size="sm"
                           variant="ghost"
                           className="h-7"
@@ -276,8 +269,8 @@ export function DocMasterTab() {
                           }}
                         >
                           <Copy className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Delete") && <Button
                           size="sm"
                           variant="ghost"
                           className="text-destructive h-7"
@@ -294,7 +287,7 @@ export function DocMasterTab() {
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </div>
                     </td>
                   </tr>
@@ -309,7 +302,7 @@ export function DocMasterTab() {
         <CardContent className="p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="text-sm font-semibold">Design styles (header · footer · watermark)</div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               variant="outline"
               onClick={() =>
@@ -328,7 +321,7 @@ export function DocMasterTab() {
               }
             >
               <Plus className="h-4 w-4" /> Style
-            </Button>
+            </Button>}
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {styles.map((s) => (
@@ -576,7 +569,7 @@ export function DocMasterTab() {
             <Button variant="outline" onClick={() => edit && preview(edit)}>
               <Eye className="h-4 w-4" /> Preview
             </Button>
-            <Button
+            {gate.can(templates.some((t) => t.id === edit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!edit?.name.trim() || !edit?.subject.trim()}
               onClick={() => {
@@ -586,7 +579,7 @@ export function DocMasterTab() {
               }}
             >
               <Save className="h-4 w-4" /> Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -665,7 +658,7 @@ export function DocMasterTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(styles.some((s) => s.id === styleEdit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!styleEdit?.name.trim()}
               onClick={() => {
@@ -675,7 +668,7 @@ export function DocMasterTab() {
               }}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -684,84 +677,10 @@ export function DocMasterTab() {
 }
 
 /* --------------------------- Salary configuration --------------------------- */
-// Backed by the Salary Configuration API (/salary-configurations). The UI keeps its camelCase shape; these two
-// mappers are the only place that knows the API field names.
-const SALARY_FALLBACK_OPTIONS = {
-  wageTypes: WAGE_TYPES,
-  employeeCategories: ["On-Roll", "Contractual", "Trainee"],
-  bases: ["% of CTC", "% of Basic", "Fixed monthly", "Fixed daily", "Balancing"],
-  templates: [],
-};
-
-const salaryComponentFromApi = (c) => ({
-  code: c.code ?? undefined,
-  label: c.label,
-  section: c.section,
-  basis: c.basis,
-  value: Number(c.value ?? 0),
-  cap: c.cap == null ? undefined : Number(c.cap),
-  taxable: !!c.taxable,
-  showOnPayslip: !!c.show_on_payslip,
-});
-
-const salaryStructureFromApi = (r) => ({
-  id: r.id,
-  grade: r.grade_code,
-  name: r.name,
-  wageType: r.wage_type,
-  employeeCategory: r.employee_category,
-  workingDays: r.working_days,
-  notes: r.notes ?? "",
-  active: r.is_active,
-  components: (r.components ?? []).map(salaryComponentFromApi),
-});
-
-const salaryStructureToApi = (d) => ({
-  grade_code: d.grade.trim(),
-  name: d.name.trim(),
-  wage_type: d.wageType,
-  employee_category: d.employeeCategory,
-  working_days: Number(d.workingDays) || 26,
-  notes: d.notes?.trim() || null,
-  is_active: d.active ?? true,
-  components: d.components.map((c) => ({
-    // A new row has no code yet: the server derives one (BASIC, HRA, VDA … or C<n>).
-    ...(c.code ? { code: c.code } : {}),
-    label: c.label.trim(),
-    section: c.section,
-    basis: c.basis,
-    value: c.basis === "Balancing" ? 0 : Number(c.value) || 0,
-    cap: c.basis === "Balancing" || !c.cap ? null : Number(c.cap),
-    taxable: !!c.taxable,
-    show_on_payslip: !!c.showOnPayslip,
-  })),
-});
-
-const salaryBreakupFromApi = (b) => ({
-  wageType: b.wage_type,
-  workingDays: b.working_days,
-  basic: b.basic,
-  monthlyGross: b.monthly_gross,
-  employerCostMonthly: b.employer_cost_monthly,
-  dailyRate: b.daily_rate,
-  employerPf: b.employer_pf_monthly,
-  // one amount per component, in the structure's own order
-  monthly: (b.components ?? []).map((c) => c.monthly_amount),
-});
-
-const salaryValueText = (c) =>
-  c.basis === "Fixed monthly"
-    ? inr(c.value)
-    : c.basis === "Fixed daily"
-      ? `${inr(c.value)} / day`
-      : c.basis === "Balancing"
-        ? "residual"
-        : `${c.value} %`;
-
-const salaryStructureLabel = (x) =>
-  `${x.grade} — ${x.name} (${x.wageType} · ${x.employeeCategory})`;
-
-export function SalaryConfigTab() {
+export function SalaryConfigTab({ screen } = {}) {
+  // Master Data scopes this to "salary-configuration"; elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
+  const me = useCurrentUser();
   const [structures, setStructures] = useState([]);
   const [listState, setListState] = useState("loading"); // loading | ready | error
   const [options, setOptions] = useState(SALARY_FALLBACK_OPTIONS);
@@ -1021,41 +940,36 @@ export function SalaryConfigTab() {
               </div>
             </div>
             <div className="ml-auto flex w-full min-w-0 flex-wrap gap-2 sm:w-auto">
-              {s && (
-                <>
-                  <Select value={s.id} onValueChange={setSelectedId}>
-                    <SelectTrigger className="h-8 w-full sm:w-[300px]">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {structures.map((x) => (
-                        <SelectItem key={x.id} value={x.id}>
-                          {salaryStructureLabel(x)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button size="sm" variant="outline" onClick={openEdit}>
-                    Edit structure
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="text-destructive"
-                    onClick={() => setToDelete(s)}
-                  >
-                    <Trash2 className="h-4 w-4" /> Delete
-                  </Button>
-                </>
-              )}
-              <Button
+              <Select value={grade} onValueChange={setGrade}>
+                <SelectTrigger className="h-8 w-full sm:w-[260px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {structures.map((x) => (
+                    <SelectItem key={x.grade} value={x.grade}>
+                      {x.grade} — {x.name} ({x.wageType})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {gate.can("Edit") && <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setDraftFrom(s.grade);
+                  setDraft({ ...s });
+                }}
+              >
+                Edit structure
+              </Button>}
+              {gate.can("Create") && <Button
                 size="sm"
                 className="bg-gradient-emerald text-white"
                 disabled={listState !== "ready"}
                 onClick={openNew}
               >
                 <Plus className="h-4 w-4" /> New
-              </Button>
+              </Button>}
             </div>
           </div>
           {!s ? (
@@ -1196,6 +1110,100 @@ export function SalaryConfigTab() {
               </div>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      <Card className="shadow-card">
+        <CardContent className="space-y-3 p-5">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <Settings2 className="text-primary h-4 w-4" /> Payroll processing policy
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
+            <div className="space-y-1">
+              <Label className="text-xs">Salary processed on</Label>
+              <Select
+                value={pol.processingDay}
+                onValueChange={(v) => setPol({ ...pol, processingDay: v })}
+              >
+                <SelectTrigger className="h-8">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["Last day of month", "Last working day", "Fixed day"].map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {o}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Fixed day</Label>
+              <Input
+                className="h-8"
+                type="number"
+                disabled={pol.processingDay !== "Fixed day"}
+                value={pol.fixedDay}
+                onChange={(e) => setPol({ ...pol, fixedDay: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Input cut-off day</Label>
+              <Input
+                className="h-8"
+                type="number"
+                value={pol.cutoffDay}
+                onChange={(e) => setPol({ ...pol, cutoffDay: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">HR-head evaluation (days before)</Label>
+              <Input
+                className="h-8"
+                type="number"
+                value={pol.evaluationLeadDays}
+                onChange={(e) => setPol({ ...pol, evaluationLeadDays: Number(e.target.value) })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Evaluator</Label>
+              <Select
+                value={pol.evaluatorRole}
+                onValueChange={(v) => setPol({ ...pol, evaluatorRole: v })}
+              >
+                <SelectTrigger className="h-8">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["HR", "CHRO", "CFO"].map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {o}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="text-muted-foreground flex items-center gap-3 text-xs">
+            <span>
+              This month processes on{" "}
+              <b className="text-foreground">
+                {processingDateFor(new Date().toISOString().slice(0, 7), pol)}
+              </b>
+              ; evaluation window opens {pol.evaluationLeadDays} day(s) earlier; attendance inputs
+              close on the {pol.cutoffDay}th.
+            </span>
+            {gate.can("Edit") && <Button
+              size="sm"
+              className="bg-gradient-emerald ml-auto text-white"
+              onClick={() => {
+                savePayrollPolicy(pol, me.name);
+                toast.success("Payroll policy saved");
+              }}
+            >
+              <Save className="h-4 w-4" /> Save
+            </Button>}
+          </div>
         </CardContent>
       </Card>
 
@@ -1485,7 +1493,9 @@ export function SalaryConfigTab() {
 }
 
 /* --------------------- Assessment & evaluation parameters --------------------- */
-export function AssessmentParamsTab() {
+export function AssessmentParamsTab({ screen } = {}) {
+  // Master Data scopes this to "assessment-evaluation-parameters"; elsewhere every button is shown.
+  const gate = useScreenGate(screen);
   const orgId = useActiveOrgId();
   const api = useMemo(() => createAssessmentParamApi(orgId), [orgId]);
   const evalApi = useMemo(() => createEvaluationParamApi(orgId), [orgId]);
@@ -1493,7 +1503,9 @@ export function AssessmentParamsTab() {
   const [evals, setEvals] = useState([]);
   const [edit, setEdit] = useState(null);
   const [ev, setEv] = useState(null);
-  const totalW = params.filter((p) => p.active).reduce((s, p) => s + p.weight, 0);
+  const rounds = useMasterRounds(orgId);
+  // "Applies to" holds round ids; anything else (older job families) is shown as written.
+  const roundName = (value) => rounds.find((r) => r.id === value)?.name ?? value;
   // Next free ids — a count-based id reused an existing one after a parameter was removed, so "Save" overwrote it.
   const nextId = (prefix, rows) =>
     `${prefix}-${String(rows.reduce((m, r) => Math.max(m, Number(String(r.id).replace(`${prefix}-`, "")) || 0), 0) + 1).padStart(2, "0")}`;
@@ -1587,10 +1599,10 @@ export function AssessmentParamsTab() {
                 <ClipboardList className="text-primary h-4 w-4" /> Candidate assessment parameters
               </div>
               <div className="text-muted-foreground text-xs">
-                Used in the recruitment scorecard; weights must total 100 % (currently {totalW} %).
+                Scored after each interview round; weights compare the parameters of the same round.
               </div>
             </div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               className="bg-gradient-emerald ml-auto text-white"
               onClick={() =>
@@ -1608,7 +1620,7 @@ export function AssessmentParamsTab() {
               }
             >
               <Plus className="h-4 w-4" /> Parameter
-            </Button>
+            </Button>}
           </div>
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
@@ -1642,24 +1654,24 @@ export function AssessmentParamsTab() {
                   <td className="p-2">{p.weight} %</td>
                   <td className="p-2">1–{p.scale}</td>
                   <td className="p-2 text-xs">
-                    {p.appliesTo.length ? p.appliesTo.join(", ") : "All roles"}
+                    {p.appliesTo.length ? p.appliesTo.map(roundName).join(", ") : "All rounds"}
                   </td>
                   <td className="p-2">{p.mandatory ? "Yes" : "—"}</td>
                   <td className="p-2">
-                    <Switch checked={p.active} onCheckedChange={(v) => handleToggle(p, v)} />
+                    <Switch checked={p.active} disabled={!gate.can("Edit")} onCheckedChange={(v) => handleToggle(p, v)} />
                   </td>
                   <td className="p-2">
-                    <Button size="sm" variant="ghost" className="h-7" onClick={() => setEdit(p)}>
+                    {gate.can("Edit") && <Button size="sm" variant="ghost" className="h-7" onClick={() => setEdit(p)}>
                       Edit
-                    </Button>
-                    <Button
+                    </Button>}
+                    {gate.can("Delete") && <Button
                       size="sm"
                       variant="ghost"
                       className="text-destructive h-7"
                       onClick={() => handleRemove(p)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    </Button>}
                   </td>
                 </tr>
               ))}
@@ -1679,7 +1691,7 @@ export function AssessmentParamsTab() {
                 annual appraisal.
               </div>
             </div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               variant="outline"
               className="ml-auto"
@@ -1695,7 +1707,7 @@ export function AssessmentParamsTab() {
               }
             >
               <Plus className="h-4 w-4" /> Parameter
-            </Button>
+            </Button>}
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {evals.map((e) => (
@@ -1784,20 +1796,12 @@ export function AssessmentParamsTab() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Applies to (comma-separated job families)</Label>
-                <Input
-                  className="h-8"
-                  value={edit.appliesTo.join(", ")}
-                  onChange={(e) =>
-                    setEdit({
-                      ...edit,
-                      appliesTo: e.target.value
-                        .split(",")
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs">Applies to interview rounds</Label>
+                <RoundChoices
+                  value={edit.appliesTo}
+                  rounds={rounds}
+                  onChange={(appliesTo) => setEdit({ ...edit, appliesTo })}
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">
@@ -1818,14 +1822,14 @@ export function AssessmentParamsTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(params.some((p) => p.id === edit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!edit?.name.trim() || !(edit.weight > 0 && edit.weight <= 100)}
               title="Weight must be between 1 and 100"
               onClick={handleSave}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1881,13 +1885,13 @@ export function AssessmentParamsTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(evals.some((e) => e.id === ev?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!ev?.name.trim() || !(ev.weight >= 0 && ev.weight <= 100)}
               onClick={handleSaveEval}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1896,7 +1900,7 @@ export function AssessmentParamsTab() {
 }
 
 /* --------------------------- Leave master & calendars --------------------------- */
-function LeavePolicyCard() {
+function LeavePolicyCard({ gate }) {
   const me = useCurrentUser();
   const cur = useLeavePolicy();
   const [p, setP] = useState(cur);
@@ -2002,7 +2006,7 @@ function LeavePolicyCard() {
           <div className="text-muted-foreground text-xs">
             Updated <span className="whitespace-nowrap">{cur.updatedOn}</span> by {cur.updatedBy}
           </div>
-          <Button
+          {gate.can("Edit") && <Button
             size="sm"
             className="bg-gradient-emerald text-white"
             onClick={() => {
@@ -2013,7 +2017,7 @@ function LeavePolicyCard() {
             }}
           >
             <Save className="h-4 w-4" /> Save policy
-          </Button>
+          </Button>}
         </div>
       </CardContent>
     </Card>
@@ -2039,7 +2043,10 @@ function calendarError(c) {
   return null;
 }
 
-export function LeaveMasterTab({ section = "both" }) {
+export function LeaveMasterTab({ section = "both", screen } = {}) {
+  // Master Data scopes section "holidays" to "holiday-calendars" and "leave" to "leave-master-policy";
+  // elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
   const storeRows = useLeaveMaster();
   const orgId = useActiveOrgId();
   const calApi = useMemo(() => createHolidayCalendarApi(orgId), [orgId]);
@@ -2417,7 +2424,7 @@ export function LeaveMasterTab({ section = "both" }) {
         confirmLabel="Deactivate"
         onConfirm={confirmDeactivateLeaveType}
       />
-      {showLeave && <LeavePolicyCard />}
+      {showLeave && <LeavePolicyCard gate={gate} />}
       {showLeave && (
         <Card className="shadow-card">
           <CardContent className="p-5">
@@ -2431,7 +2438,7 @@ export function LeaveMasterTab({ section = "both" }) {
                   and encashment rules live here.
                 </div>
               </div>
-              {leaveStatus === "ready" && missingDefaults.length > 0 && (
+              {gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -2444,17 +2451,20 @@ export function LeaveMasterTab({ section = "both" }) {
                   {addingDefaults ? "Adding…" : `Add default leaves (${missingDefaults.length})`}
                 </Button>
               )}
-              <Button
+              {gate.can("Bulk Upload") && <Button
                 size="sm"
                 variant="outline"
-                className={leaveStatus === "ready" && missingDefaults.length > 0 ? "" : "ml-auto"}
+                className={gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 ? "" : "ml-auto"}
                 onClick={() => setLeaveBulkOpen(true)}
               >
                 <FileSpreadsheet className="h-4 w-4" /> Bulk upload
-              </Button>
-              <Button
+              </Button>}
+              {gate.can("Create") && <Button
                 size="sm"
-                className="bg-gradient-emerald text-white"
+                className={cn(
+                  "bg-gradient-emerald text-white",
+                  !gate.can("Bulk Upload") && !(leaveStatus === "ready" && missingDefaults.length > 0) && "ml-auto",
+                )}
                 onClick={() =>
                   setEdit({
                     id: `LM-${String(rows.reduce((m, r) => Math.max(m, Number(r.id.replace(/\D/g, "")) || 0), 0) + 1).padStart(2, "0")}`,
@@ -2480,7 +2490,7 @@ export function LeaveMasterTab({ section = "both" }) {
                 }
               >
                 <Plus className="h-4 w-4" /> Leave type
-              </Button>
+              </Button>}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -2537,7 +2547,7 @@ export function LeaveMasterTab({ section = "both" }) {
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
-                          <Button
+                          {gate.can("Edit") && <Button
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7"
@@ -2547,8 +2557,8 @@ export function LeaveMasterTab({ section = "both" }) {
                             onClick={() => openLeaveType(r, "edit")}
                           >
                             <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
+                          </Button>}
+                          {gate.can("Delete") && <Button
                             size="icon"
                             variant="ghost"
                             className="text-destructive hover:text-destructive h-7 w-7"
@@ -2558,7 +2568,7 @@ export function LeaveMasterTab({ section = "both" }) {
                             onClick={() => deleteLeaveType(r)}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </Button>}
                         </div>
                       </td>
                     </tr>
@@ -2605,10 +2615,10 @@ export function LeaveMasterTab({ section = "both" }) {
                 </div>
               </div>
               <div className="ml-auto flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
+                {gate.can("Bulk Upload") && <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
                   <FileSpreadsheet className="h-4 w-4" /> Bulk upload
-                </Button>
-                <Button
+                </Button>}
+                {gate.can("Create") && <Button
                   size="sm"
                   variant="outline"
                   onClick={() =>
@@ -2625,7 +2635,7 @@ export function LeaveMasterTab({ section = "both" }) {
                   }
                 >
                   <Plus className="h-4 w-4" /> Calendar
-                </Button>
+                </Button>}
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -2669,7 +2679,7 @@ export function LeaveMasterTab({ section = "both" }) {
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button
+                        {gate.can("Edit") && <Button
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7"
@@ -2679,8 +2689,8 @@ export function LeaveMasterTab({ section = "both" }) {
                           onClick={() => openCalendar(c, "edit")}
                         >
                           <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Delete") && <Button
                           size="icon"
                           variant="ghost"
                           className="text-destructive hover:text-destructive h-7 w-7"
@@ -2689,7 +2699,7 @@ export function LeaveMasterTab({ section = "both" }) {
                           onClick={() => handleDeleteCalendar(c)}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </Button>}
                       </div>
                     </div>
                   </div>
@@ -2919,7 +2929,7 @@ export function LeaveMasterTab({ section = "both" }) {
             <Button variant="outline" onClick={() => setViewLeave(null)}>
               Close
             </Button>
-            <Button
+            {gate.can("Edit") && <Button
               className="bg-gradient-emerald text-white"
               onClick={() => {
                 const r = viewLeave;
@@ -2928,7 +2938,7 @@ export function LeaveMasterTab({ section = "both" }) {
               }}
             >
               <Pencil className="h-4 w-4" /> Edit
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -3157,7 +3167,7 @@ export function LeaveMasterTab({ section = "both" }) {
             <Button variant="outline" onClick={() => setViewCal(null)}>
               Close
             </Button>
-            <Button
+            {gate.can("Edit") && <Button
               className="bg-gradient-emerald text-white"
               onClick={() => {
                 const c = viewCal;
@@ -3166,7 +3176,7 @@ export function LeaveMasterTab({ section = "both" }) {
               }}
             >
               <Pencil className="h-4 w-4" /> Edit
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>

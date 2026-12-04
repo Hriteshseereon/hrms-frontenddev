@@ -140,8 +140,8 @@ export const attendanceApi = {
   },
 
   // Payroll attendance review — reads the persisted monthly register and lock state.
-  getPayrollSummary: async (month) => {
-    const { data } = await axios.get(`${BASE}/report`, { params: { month } });
+  getPayrollSummary: async (month, requestOptions = {}) => {
+    const { data } = await axios.get(`${BASE}/report`, { ...requestOptions, params: { month } });
     return data;
   },
   /** GET /attendance/report with the screen filters (dept, office, shift, empId, band, sort, companyId). */
@@ -155,15 +155,22 @@ export const attendanceApi = {
     });
     return data;
   },
-  getPayrollWorkHours: async (month) => {
+  getPayrollWorkHours: async (month, requestOptions = {}) => {
     // A string is the month alone (lock panel); an object carries the screen filters too.
     const params = typeof month === "string" ? { month } : clean(month);
-    const { data } = await axios.get(`${BASE}/work-hours`, { params });
+    const { data } = await axios.get(`${BASE}/work-hours`, { ...requestOptions, params });
+    return data;
+  },
+  // Monthly summary for the payroll lock, counted from attendance_sheet_updated (the table with HR's corrections):
+  // -> { month, locked, lock_on, lock_day, auto_lock_enabled, totals, employees: [{ present, absent, leave,
+  //      half_days, overtime_hours, short_hours, working_days, edited_days, days: [...] }] }. No late marks.
+  getLockSummary: async (month, requestOptions = {}) => {
+    const { data } = await axios.get(`${BASE}/lock-summary`, { ...requestOptions, params: { month } });
     return data;
   },
   // The company comes from the login (or X-Company-Id for a Super Admin); no scope is sent here.
-  getLocks: async () => {
-    const { data } = await axios.get(`${BASE}/locks`);
+  getLocks: async (requestOptions = {}) => {
+    const { data } = await axios.get(`${BASE}/locks`, requestOptions);
     return data;
   },
   lockPayrollMonth: async (period) => {
@@ -174,10 +181,77 @@ export const attendanceApi = {
     const { data } = await axios.delete(`${BASE}/locks/${encodeURIComponent(period)}`);
     return data;
   },
+  // Automatic lock: the previous month is locked at 00:00 on `day` of every month. -> { enabled, day, next_lock_at, next_period }
+  getAutoLock: async () => {
+    const { data } = await axios.get(`${BASE}/auto-lock`);
+    return data;
+  },
+  putAutoLock: async (body) => {
+    const { data } = await axios.put(`${BASE}/auto-lock`, body);
+    return data;
+  },
 
   // 8. Delete Today's Punch (Mistake correction)
   deleteTodayPunch: async (punchId) => {
     const { data } = await axios.delete(`${BASE}/punches/${punchId}`);
+    return data;
+  },
+};
+
+/**
+ * Attendance sheet upload — original vs updated attendance (backend: app/api/v1/attendance_sheet.py).
+ * An upload stores every row in BOTH tables (attendance_sheet_original and attendance_sheet_updated). An edit only
+ * changes the updated table; the original table is written by uploads alone. Each edit / revert is appended to the
+ * updated row's `history`. Company scope comes from the login, like the rest of /attendance.
+ *
+ *   POST /attendance/sheet-uploads                  <- multipart/form-data, field `file` (.xlsx / .txt / .csv)
+ *                                                   -> { format, punches, rows, created, replaced, dates, rejected: [{ line, raw, reason }] }
+ *   GET  /attendance/sheet-uploads/dates            -> { dates: ["2026-11-28", ...] }
+ *   GET  /attendance/sheet-uploads/original?date=   -> { items: [Row] }
+ *   GET  /attendance/sheet-uploads/updated?date=    -> { items: [Row + { is_edited, edit_reason, edited_by, edited_at, history }] }
+ *   PUT  /attendance/sheet-uploads/updated/{id}     <- { in_time, out_time, reason }   -> updated Row
+ *   POST /attendance/sheet-uploads/updated/{id}/revert                                 -> updated Row
+ *   GET  /attendance/sheet-uploads/employee/{id}?from=&to=  -> { employee, original: [Row], updated: [Row] }
+ * The file is read and paired into day rows on the server (app/services/attendance_sheet_parser.py).
+ */
+export const attendanceSheetApi = {
+  // `period` is what the file holds: "day" | "week" | "month"; `date` is a date inside it (yyyy-mm-dd).
+  // For a week, `date` is the from date and `to` the to date (at most 7 days).
+  // The server refuses a file that has attendance outside that period.
+  upload: async (file, period, date, to) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (period) form.append("period", period);
+    if (date) form.append("date", date);
+    if (period === "week" && to) form.append("to", to);
+    const { data } = await axios.post(`${BASE}/sheet-uploads`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  },
+  listDates: async () => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/dates`);
+    return data;
+  },
+  getOriginal: async (date) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/original`, { params: { date } });
+    return data;
+  },
+  getUpdated: async (date) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/updated`, { params: { date } });
+    return data;
+  },
+  editRow: async (id, body) => {
+    const { data } = await axios.put(`${BASE}/sheet-uploads/updated/${id}`, body);
+    return data;
+  },
+  revertRow: async (id) => {
+    const { data } = await axios.post(`${BASE}/sheet-uploads/updated/${id}/revert`, {});
+    return data;
+  },
+  // One employee, both tables, for a period (a day, a week or a month).
+  getEmployee: async (employeeId, from, to) => {
+    const { data } = await axios.get(`${BASE}/sheet-uploads/employee/${employeeId}`, { params: { from, to } });
     return data;
   },
 };

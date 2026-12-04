@@ -1,12 +1,15 @@
 import {
   createEmployee as createEmployeeApi,
+  blobErrorMessage,
   downloadEmployeeFormXiii,
+  downloadEmployeeIdCard,
   getEmployees,
   getEmployeeById,
   getEmployeeDocuments,
   getPayComponents,
   patchEmployeeForm,
   resolveApiUrl,
+  saveBlobResponse,
 } from "@/api/employeeApi";
 import { organizationApi } from "@/api/organizationApi";
 import {
@@ -17,6 +20,8 @@ import {
 import Company_api from "@/api/company";
 import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDialog";
 import { useSearch } from "@/lib/navigation";
+import { useRouter } from "@/lib/router";
+import { OnboardCandidate } from "@/features/recruitment/components/OnboardCandidate";
 import { captureFiles } from "@/lib/attachments";
 import {
   Children,
@@ -25,13 +30,14 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { toast } from "sonner";
-import { useSessionStore, canCreateEmployee } from "@/features/auth/data/session-store";
-import { useCan } from "@/features/auth/data/module-access";
+import { useSessionStore } from "@/features/auth/data/session-store";
+import { useCanScreen } from "@/features/auth/data/module-access";
 import SuperAdmin_auth from "@/api/SuperAdmin_auth";
 import Branch_api from "@/api/branch";
 import {
@@ -128,7 +134,11 @@ import {
 } from "@/features/employees/data/employee-directory";
 import { can, hireableRoles, useCurrentUser } from "@/features/auth/data/auth-session";
 import { setHrPartner } from "@/features/organization/data/hr-partner";
-import { hireEmployee, validateHireInput } from "@/features/recruitment/data/hiring-data";
+import {
+  forgetHireByWorkEmail,
+  hireEmployee,
+  validateHireInput,
+} from "@/features/recruitment/data/hiring-data";
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
 import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
@@ -144,7 +154,8 @@ import { useScope, useScopeMatch } from "@/features/organization/data/tenancy";
 import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkEmployeeImportDialog";
 
 function Employees() {
-  const { id: presetId } = useSearch(validateSearch);
+  const { id: presetId, onboard } = useSearch(validateSearch);
+  const router = useRouter();
   const [openAdd, setOpenAdd] = useState(false);
   const [openBulk, setOpenBulk] = useState(false);
   const [picked, setPicked] = useState(null);
@@ -173,18 +184,32 @@ function Employees() {
   const me = useCurrentUser();
   const session = useSessionStore();
   const roleUpper = String(session.role || me?.role || "").toUpperCase();
-  const isEmployeeRole = roleUpper === "EMPLOYEE";
-  // `permissions` from the backend: add / edit need "employee.edit" (module level), admins hold it by scope.
-  const canDo = useCan();
-  const canManagePeople =
-    (can(me.role, "employee.manage") || canCreateEmployee(session.role)) &&
-    !isEmployeeRole &&
-    canDo("employee.edit");
-  // Delete is for admin accounts only — never an employee, whatever their roles grant. The server enforces the
-  // same rule and also refuses your own record and other admin accounts.
-  const canDeletePeople = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPERADMIN", "COMPANY_ADMIN", "COMPANYADMIN", "BRANCH_ADMIN", "BRANCHADMIN"].includes(
-    String(session.role || "").toUpperCase(),
-  );
+  const canOnEmployeeScreen = useCanScreen();
+  const employeeScreenCode = (screenKey) => `employee.employee-management.${screenKey}`;
+  const canViewEmployeeScreen = (screenKey) =>
+    canOnEmployeeScreen(employeeScreenCode(screenKey), "View");
+  const employeeTabs = [
+    { value: "all", screen: "all-employees" },
+    { value: "promotions", screen: "employee-promotions" },
+    { value: "transfers", screen: "employee-transfers" },
+    { value: "resignations", screen: "employee-resignations" },
+    { value: "terminations", screen: "employee-terminations" },
+    { value: "warnings", screen: "employee-warnings" },
+    { value: "complaints", screen: "employee-complaints" },
+    { value: "referrals", screen: "employee-referrals" },
+    { value: "insurance", screen: "employee-insurance" },
+    { value: "retirement", screen: "employee-retirement" },
+  ];
+  const visibleEmployeeTabs = employeeTabs.filter((tab) => canViewEmployeeScreen(tab.screen));
+  // Employee actions are granted per screen by the role's permission matrix.
+  const canCreateOnAllEmployees =
+    canOnEmployeeScreen(employeeScreenCode("all-employees"), "Create");
+  const canEditOnAllEmployees =
+    canOnEmployeeScreen(employeeScreenCode("all-employees"), "Edit");
+  const canExportAllEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Export");
+  const canBulkUploadEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Bulk Upload");
+  const canDownloadEmployeeForm = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Download");
+  // The row Delete button was removed from the list; the dialog below stays wired so it can be brought back.
   const [deletingEmployee, setDeletingEmployee] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
@@ -211,6 +236,7 @@ function Employees() {
   const [apiError, setApiError] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [downloadingFormXiiiId, setDownloadingFormXiiiId] = useState(null);
+  const [downloadingIdCardId, setDownloadingIdCardId] = useState(null);
   // "Make / Remove Company Admin": { employee, mode, companyId } while the confirm card is open.
   const [adminAction, setAdminAction] = useState(null);
   const canSetCompanyAdmin = canManageCompanyAdmins(roleUpper);
@@ -381,6 +407,24 @@ function Employees() {
     }
   };
 
+  /** ID card (PDF, front + back) in the employee's company logo and colour. */
+  const downloadIdCard = async (employee) => {
+    if (!employee?.id) {
+      toast.error("Employee ID is missing; the ID card cannot be downloaded.");
+      return;
+    }
+    setDownloadingIdCardId(employee.id);
+    try {
+      const response = await downloadEmployeeIdCard(employee.id);
+      saveBlobResponse(response, `ID_Card_${employee.employee_code || employee.id}.pdf`);
+      toast.success(`ID card downloaded for ${employee.name}`);
+    } catch (error) {
+      toast.error(await blobErrorMessage(error, "Could not download the ID card."));
+    } finally {
+      setDownloadingIdCardId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -395,38 +439,52 @@ function Employees() {
         </div>
       </div>
 
-      <Tabs defaultValue="all">
+      <Tabs defaultValue={visibleEmployeeTabs[0]?.value ?? "all"}>
         <ScrollTabsList>
-          <TabsTrigger value="all">All</TabsTrigger>
-          <TabsTrigger value="promotions">Promotions</TabsTrigger>
-          <TabsTrigger value="transfers">Transfers</TabsTrigger>
-          <TabsTrigger value="resignations">Resignations</TabsTrigger>
-          <TabsTrigger value="terminations">Terminations</TabsTrigger>
-          <TabsTrigger value="warnings">Warnings</TabsTrigger>
-          <TabsTrigger value="complaints">Complaints</TabsTrigger>
-          <TabsTrigger value="referrals">Referrals</TabsTrigger>
-          <TabsTrigger value="insurance">Insurance</TabsTrigger>
-          <TabsTrigger value="retirement">Retirement</TabsTrigger>
+          {canViewEmployeeScreen("all-employees") && <TabsTrigger value="all">All</TabsTrigger>}
+          {canViewEmployeeScreen("employee-promotions") && <TabsTrigger value="promotions">Promotions</TabsTrigger>}
+          {canViewEmployeeScreen("employee-transfers") && <TabsTrigger value="transfers">Transfers</TabsTrigger>}
+          {canViewEmployeeScreen("employee-resignations") && <TabsTrigger value="resignations">Resignations</TabsTrigger>}
+          {canViewEmployeeScreen("employee-terminations") && <TabsTrigger value="terminations">Terminations</TabsTrigger>}
+          {canViewEmployeeScreen("employee-warnings") && <TabsTrigger value="warnings">Warnings</TabsTrigger>}
+          {canViewEmployeeScreen("employee-complaints") && <TabsTrigger value="complaints">Complaints</TabsTrigger>}
+          {canViewEmployeeScreen("employee-referrals") && <TabsTrigger value="referrals">Referrals</TabsTrigger>}
+          {canViewEmployeeScreen("employee-insurance") && <TabsTrigger value="insurance">Insurance</TabsTrigger>}
+          {canViewEmployeeScreen("employee-retirement") && <TabsTrigger value="retirement">Retirement</TabsTrigger>}
         </ScrollTabsList>
 
-        <TabsContent value="all" className="space-y-6 pt-4">
+        {canViewEmployeeScreen("all-employees") && <TabsContent value="all" className="space-y-6 pt-4">
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={exportList}>
-              <Download className="h-4 w-4" /> Export
-              {chosen.length ? ` (${chosen.length} selected)` : ""}
-            </Button>
-            {canManagePeople && <HireEmployeeDialog />}
-            {canManagePeople && <BulkEmployeeImportDialog open={openBulk} onOpenChange={setOpenBulk} onCreated={fetchBackendEmployees} />}
+            {canExportAllEmployees && (
+              <Button variant="outline" size="sm" onClick={exportList}>
+                <Download className="h-4 w-4" /> Export
+                {chosen.length ? ` (${chosen.length} selected)` : ""}
+              </Button>
+            )}
+            {canCreateOnAllEmployees && <HireEmployeeDialog />}
+            {canBulkUploadEmployees && <BulkEmployeeImportDialog open={openBulk} onOpenChange={setOpenBulk} onCreated={fetchBackendEmployees} />}
             <Dialog open={openAdd} onOpenChange={setOpenAdd}>
-              {canManagePeople && (
+              {canCreateOnAllEmployees && (
                 <DialogTrigger asChild>
                   <Button size="sm" className="bg-gradient-emerald shadow-premium text-white">
                     <Plus className="h-4 w-4" /> Add Employee (Detailed Form)
                   </Button>
                 </DialogTrigger>
               )}
-              <AddEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
+              {canCreateOnAllEmployees && (
+                <AddEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
+              )}
             </Dialog>
+            {/* Recruitment › Onboard: the same form, filled with the verified candidate's details. */}
+            {onboard && canManagePeople && (
+              <OnboardCandidate
+                key={onboard}
+                applicationId={onboard}
+                Form={AddEmployeeDialog}
+                onCreated={() => fetchBackendEmployees()}
+                onClose={() => router.replace("/org/employees")}
+              />
+            )}
           </div>
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
@@ -661,7 +719,7 @@ function Employees() {
                         </td>
                         <td className="p-3 whitespace-nowrap" onClick={(ev) => ev.stopPropagation()}>
                           <div className="flex items-center gap-1">
-                            <Button
+                            {canDownloadEmployeeForm && <Button
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7"
@@ -675,6 +733,21 @@ function Employees() {
                               ) : (
                                 <Download className="h-4 w-4" />
                               )}
+                            </Button>}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              onClick={() => downloadIdCard(e)}
+                              disabled={downloadingIdCardId === e.id}
+                              aria-label={`Download ID card for ${e.name}`}
+                              title="Download ID card"
+                            >
+                              {downloadingIdCardId === e.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <IdCard className="h-4 w-4" />
+                              )}
                             </Button>
                             <Button
                               variant="ghost"
@@ -685,7 +758,7 @@ function Employees() {
                             >
                               <CalendarDays className="h-3.5 w-3.5 mr-1" /> Leave
                             </Button>
-                            {canManagePeople && (
+                            {canEditOnAllEmployees && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -694,17 +767,6 @@ function Employees() {
                                 aria-label={`Edit ${e.name}`}
                               >
                                 <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
-                              </Button>
-                            )}
-                            {canDeletePeople && !isOwnRow(e, session.userId) && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs font-medium text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
-                                onClick={() => setDeletingEmployee(e)}
-                                aria-label={`Delete ${e.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
                               </Button>
                             )}
                             {canSetCompanyAdmin ? (
@@ -811,35 +873,35 @@ function Employees() {
               </div>
             </div>
           </Card>
-        </TabsContent>
+        </TabsContent>}
 
-        <TabsContent value="promotions" className="pt-4">
+        {canViewEmployeeScreen("employee-promotions") && <TabsContent value="promotions" className="pt-4">
           <PromotionsTab />
-        </TabsContent>
-        <TabsContent value="transfers" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-transfers") && <TabsContent value="transfers" className="pt-4">
           <TransfersTab />
-        </TabsContent>
-        <TabsContent value="resignations" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-resignations") && <TabsContent value="resignations" className="pt-4">
           <ResignationsTab />
-        </TabsContent>
-        <TabsContent value="terminations" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-terminations") && <TabsContent value="terminations" className="pt-4">
           <TerminationsTab />
-        </TabsContent>
-        <TabsContent value="warnings" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-warnings") && <TabsContent value="warnings" className="pt-4">
           <WarningsTab />
-        </TabsContent>
-        <TabsContent value="complaints" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-complaints") && <TabsContent value="complaints" className="pt-4">
           <ComplaintsTab />
-        </TabsContent>
-        <TabsContent value="referrals" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-referrals") && <TabsContent value="referrals" className="pt-4">
           <ReferralsTab />
-        </TabsContent>
-        <TabsContent value="insurance" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-insurance") && <TabsContent value="insurance" className="pt-4">
           <InsuranceTab />
-        </TabsContent>
-        <TabsContent value="retirement" className="pt-4">
+        </TabsContent>}
+        {canViewEmployeeScreen("employee-retirement") && <TabsContent value="retirement" className="pt-4">
           <RetirementTab />
-        </TabsContent>
+        </TabsContent>}
       </Tabs>
 
       <EmployeeLeaveSheet empId={leaveFor} onClose={() => setLeaveFor(null)} />
@@ -854,6 +916,7 @@ function Employees() {
         employee={deletingEmployee}
         onClose={() => setDeletingEmployee(null)}
         onDone={(gone) => {
+          forgetHireByWorkEmail(gone.work_email || gone.email);
           setChecked((p) => {
             const n = new Set(p);
             n.delete(gone.id);
@@ -966,6 +1029,7 @@ const FORM_TO_API = {
   pensionScheme: "pension_scheme",
   familyDetails: "family_details",
   serviceBook: "service_book_number",
+  biometricCode: "biometric_code",
 };
 
 // Same four values the backend accepts for `skill_category` (and the bulk-import column).
@@ -1030,6 +1094,9 @@ function Field({ label, children, required, field }) {
 /** `name` is the multipart field name sent to the backend (see POST /employees/form). */
 function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onPreviewExisting }) {
   const inputRef = useRef(null);
+  // The box (<label>) points at its file input explicitly: without it the label "clicks" its first button, so a box
+  // that already had a file (preview button first) opened the preview instead of the file picker.
+  const inputId = useId();
   const uploadError = useContext(FormErrorsContext)[name];
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -1049,7 +1116,10 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
   return (
     <div className="space-y-1.5">
       <Label className="text-muted-foreground text-xs font-medium">{label}</Label>
-      <label className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition">
+      <label
+        htmlFor={inputId}
+        className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <div className="bg-gradient-emerald grid h-8 w-8 shrink-0 place-items-center rounded-md text-white">
             <Upload className="h-4 w-4" />
@@ -1112,6 +1182,7 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
         )}
         <input
           ref={inputRef}
+          id={inputId}
           type="file"
           name={name}
           className="hidden"
@@ -1253,7 +1324,9 @@ function makeTempPassword(firstName, dob) {
 // Radix Select cannot hold an empty value: this stands for "nothing chosen" in optional dropdowns.
 const NONE = "__none__";
 
-function AddEmployeeDialog({ onClose, onCreated, employee }) {
+// `prefill` (optional, new form only): { init, files, companyId, branchId } — the starting values of a candidate who
+// comes from Recruitment. Without it the form behaves as before.
+function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const isEdit = !!employee;
   const me = useCurrentUser();
   const session = useSessionStore();
@@ -1266,14 +1339,18 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   } = session;
 
   const roleUpper = String(sessionRole || me?.backendRole || me?.role || "").toUpperCase();
+  const canOnEmployeeScreen = useCanScreen();
+  const canSaveEmployee = canOnEmployeeScreen(
+    "employee.employee-management.all-employees",
+    isEdit ? "Edit" : "Create",
+  );
   const isSuperAdmin = roleUpper === "SUPER_ADMIN" || roleUpper === "SUPERADMIN";
   const isCompanyAdmin = roleUpper === "COMPANY_ADMIN";
   const isBranchAdmin = roleUpper === "BRANCH_ADMIN" || roleUpper === "BRANCHADMIN";
-  const isEmployee = roleUpper === "EMPLOYEE";
 
   // Values the uncontrolled inputs start with when editing — the full record from GET /employees/{id}.
   const [init] = useState(() => {
-    if (!employee) return {};
+    if (!employee) return prefill?.init ?? {};
     const e = employee;
     const edu = e.education?.[0] ?? {};
     return {
@@ -1335,6 +1412,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pensionScheme: e.pension_scheme || undefined,
       familyDetails: e.family_details ?? "",
       serviceBook: e.service_book_number ?? "",
+      biometricCode: e.biometric_code ?? "",
       probationMonths: e.probation_months != null ? String(e.probation_months) : undefined,
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
@@ -1366,15 +1444,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [backendCompanies, setBackendCompanies] = useState([]);
   const [backendBranches, setBackendBranches] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState(
-    isEdit ? employee.company_id || "" : sessionCompanyId || "",
+    isEdit ? employee.company_id || "" : sessionCompanyId || prefill?.companyId || "",
   );
   const [selectedBranchId, setSelectedBranchId] = useState(
-    isEdit ? employee.branch_id || "" : sessionBranchId || "",
+    isEdit ? employee.branch_id || "" : sessionBranchId || prefill?.branchId || "",
   );
   const [loadingScope, setLoadingScope] = useState(false);
 
   // Document files state
-  const [docFiles, setDocFiles] = useState({});
+  const [docFiles, setDocFiles] = useState(() => prefill?.files ?? {});
   const [existingDocs, setExistingDocs] = useState({});
   const [formErrors, setFormErrors] = useState({});
   // Work email is generated from the organisation + employee name (locked); a duplicate bumps `emailAttempt`.
@@ -1545,7 +1623,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
   // Job & Role options — all of them come from the backend masters.
   const [placementMode, setPlacementMode] = useState(
-    (isEdit ? employee.company_id : sessionCompanyId) ? "company" : "org",
+    (isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org",
   );
   const [deptId, setDeptId] = useState(employee?.department_id ?? "");
   const [designationId, setDesignationId] = useState(employee?.designation_id ?? "");
@@ -1705,8 +1783,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     const root = formRef.current;
     if (!root || submittingRef.current) return;
 
-    if (isEmployee) {
-      toast.error("Employees are not authorized to create or onboard employees.");
+    if (!canSaveEmployee) {
+      toast.error(`You do not have permission to ${isEdit ? "edit" : "create"} employees.`);
       return;
     }
 
@@ -1795,9 +1873,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       dob: v.dob,
       doj: v.doj,
       ctc: localCtc,
-      // Edit never sends the work email (it is locked on PATCH), so it is not checked either: the duplicate check
-      // found the employee's own address and blocked every edit with "… is already issued to another employee".
-      workEmail: isEdit ? "" : v.workEmail,
+      // The work email is not checked against this browser's own list of hires: the server decides whether an
+      // address is taken (a duplicate is answered there and retried below). The local list outlives a deleted
+      // employee, so it kept reporting "… is already issued to another employee" for an address the server had freed.
+      // Its format is already checked above.
+      workEmail: "",
     });
     if (validationError) {
       return fail(
@@ -1874,6 +1954,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pension_scheme: v.pensionScheme && v.pensionScheme !== PENSION_NONE ? v.pensionScheme : undefined,
       family_details: v.familyDetails?.trim() || undefined,
       service_book_number: v.serviceBook?.trim() || undefined,
+      biometric_code: v.biometricCode?.trim() || undefined,
       attendance_pattern_id: v.patternId || undefined,
       notice_period_days: v.noticeDays || undefined,
       work_mode: v.workMode || undefined,
@@ -1969,7 +2050,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
         "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
-        "service_book_number", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
+        "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
         "year_of_passing", "education_score", "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
         "department", "department_id", "designation", "designation_id", // department / designation are optional
@@ -1991,7 +2072,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           const prev = String(prevValue(key) ?? "").trim();
           if (next === prev) return;
           // "5" and "5.0" are the same amount, but a service book number is text: "0100" is not "100".
-          if (key !== "service_book_number" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
+          if (key !== "service_book_number" && key !== "biometric_code" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
           if (next === "") {
             if (clearable.has(key) && prev !== "") formData.append(key, "null");
             return;
@@ -2697,6 +2778,14 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <Field label="Service Book No. (Optional)">
                   <Input name="serviceBook" defaultValue={init.serviceBook} maxLength={30} placeholder="Optional" />
                 </Field>
+                <Field label="Biometric Code (Optional)">
+                  <Input
+                    name="biometricCode"
+                    defaultValue={init.biometricCode}
+                    maxLength={50}
+                    placeholder="Emp code in the attendance sheet, e.g. 100088"
+                  />
+                </Field>
               </FieldRow>
               <Field label="Family Details (Optional)">
                 <Textarea
@@ -2815,8 +2904,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="e_signature"
                   label="E-Signature"
-                  existing={existingDocs["e_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("e_signature", "e_signature")}
+                  existing={
+                    existingDocs["e_signature"] ??
+                    (employee?.e_signature_url ? { file_name: "E-signature" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc("e_signature", "E-Signature", employee?.e_signature_url)
+                  }
                   file={docFiles["e_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
@@ -2824,8 +2918,17 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="employer_signature"
                   label="Signature of the Employer"
-                  existing={existingDocs["employer_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("employer_signature", "employer_signature")}
+                  existing={
+                    existingDocs["employer_signature"] ??
+                    (employee?.employer_signature_url ? { file_name: "Signature of the employer" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc(
+                      "employer_signature",
+                      "Signature of the Employer",
+                      employee?.employer_signature_url,
+                    )
+                  }
                   file={docFiles["employer_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
@@ -2972,12 +3075,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
               {/* Placement scope */}
               <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 dark:border-emerald-950 dark:bg-emerald-950/20">
-                {isEmployee && (
-                  <p className="text-destructive text-xs font-medium">
-                    Access Restricted: Employees cannot create or onboard other employees.
-                  </p>
-                )}
-
                 {isSuperAdmin && (
                   <FieldRow>
                     <Field label="Company Placement">
@@ -3539,7 +3636,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           </Button>
           <Button
             type="submit"
-            disabled={submitting || isEmployee}
+            disabled={submitting || !canSaveEmployee}
             className="bg-gradient-emerald shadow-premium text-white flex items-center gap-2"
           >
             {submitting ? (
@@ -3601,7 +3698,10 @@ function EditEmployeeForm({ employee, onClose, onUpdated }) {
 
 /** Query-string contract of this screen (was the route's validateSearch). */
 function validateSearch(s) {
-  return typeof s.id === "string" ? { id: s.id } : {};
+  return {
+    ...(typeof s.id === "string" ? { id: s.id } : {}),
+    ...(typeof s.onboard === "string" ? { onboard: s.onboard } : {}),
+  };
 }
 
 export default Employees;

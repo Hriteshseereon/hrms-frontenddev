@@ -15,18 +15,18 @@ export function RoundsWorkspace() {
       <div>
         <h1 className="text-2xl font-bold">Interview Rounds Master</h1>
         <p className="text-muted-foreground text-sm">
-          The rounds a candidate goes through for each job.
+          The company's interview rounds. Create Job chooses which of them a job uses, and in what
+          order.
         </p>
       </div>
       <CrudSection
         icon={FileText}
         title="Interview Rounds"
-        desc="Rounds mapped to a specific job opening."
+        desc="For example HR Screening, Technical Round 1, Final Round."
         addLabel="Add Round"
         idPrefix="IR"
         fields={[
           { key: "name", label: "Name", required: true },
-          { key: "job", label: "Job", required: true, placeholder: "Senior Frontend Engineer" },
           {
             key: "status",
             label: "Status",
@@ -37,29 +37,7 @@ export function RoundsWorkspace() {
           },
           { key: "description", label: "Description", type: "textarea", full: true },
         ]}
-        seed={[
-          {
-            id: "IR-001",
-            name: "HR Screening",
-            job: "Senior Frontend Engineer",
-            status: "Active",
-            description: "Role fit and compensation alignment.",
-          },
-          {
-            id: "IR-002",
-            name: "Technical Round 1",
-            job: "Senior Frontend Engineer",
-            status: "Active",
-            description: "Coding and system design.",
-          },
-          {
-            id: "IR-003",
-            name: "Sales Roleplay",
-            job: "Enterprise Account Executive",
-            status: "Active",
-            description: "Live pitch simulation.",
-          },
-        ]}
+        seed={[]}
         api={interviewRoundApi}
       />
     </div>
