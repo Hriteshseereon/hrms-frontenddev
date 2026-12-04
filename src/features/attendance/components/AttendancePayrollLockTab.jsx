@@ -7,6 +7,7 @@ import { useScreenActions } from "@/features/auth/data/module-access";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
 import { PayrollAttendanceLockPanel } from "@/features/payroll/components/PayrollAttendanceLockPanel";
+import { AttendanceAutoLockCard } from "@/features/attendance/components/AttendanceAutoLockCard";
 
 const allEmployeeRows = (response) => {
   const payload = response?.data ?? response;
@@ -72,6 +73,7 @@ export function AttendancePayrollLockTab() {
 
   return (
     <div className="space-y-4">
+      <AttendanceAutoLockCard canLock={canLock} />
       <Card className="shadow-card">
         <CardContent className="flex flex-wrap items-end gap-4 p-4">
           <div className="min-w-[220px] flex-1">
