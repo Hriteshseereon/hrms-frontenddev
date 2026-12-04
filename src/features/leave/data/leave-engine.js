@@ -38,12 +38,14 @@ const isCompOffType = (name) =>
   name === COMP_OFF_TYPE || leaveMasterStore.get().some((m) => m.name === name && m.code === "CO");
 /**
  * "Female employees" / "Male employees" master rows only apply to that gender. Maternity and female-only types need the
- * gender recorded as female; a male-only type is still shown while the gender is unknown (same rule as the server).
+ * gender recorded as female; paternity and male-only types are still shown while the gender is unknown (same rule as
+ * the server).
  */
 const appliesToGender = ({ name, applicableTo }, gender) => {
   const g = (gender ?? "").toLowerCase();
   if (/female/i.test(applicableTo ?? "") || /maternity/i.test(name ?? "")) return g === "female";
-  return !/male/i.test(applicableTo ?? "") || !g || g === "male";
+  const maleOnly = /male/i.test(applicableTo ?? "") || /paternity/i.test(name ?? "");
+  return !maleOnly || !g || g === "male";
 };
 /** Statuses that no longer hold dates or balance. */
 export const CLOSED_LEAVE_STATUSES = ["Rejected", "Cancelled"];
