@@ -75,9 +75,6 @@ import {
 } from "@/features/organization/data/doc-master";
 import {
   WAGE_TYPES,
-  computeSalaryBreakup,
-  saveStructure,
-  useSalaryStructures,
   usePayrollPolicy,
   savePayrollPolicy,
   processingDateFor,
@@ -99,9 +96,12 @@ import {
   saveLeavePolicy,
 } from "@/features/organization/data/hr-masters";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
+import { useScreenGate } from "@/components/common/useScreenGate";
 
 /* ------------------------------ Doc Master ------------------------------ */
-export function DocMasterTab() {
+export function DocMasterTab({ screen } = {}) {
+  // Master Data scopes this to "doc-master"; elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
   const me = useCurrentUser();
   const tenant = useCurrentTenant();
   const orgs = useOrgs();
@@ -170,7 +170,7 @@ export function DocMasterTab() {
                   ))}
                 </SelectContent>
               </Select>
-              <Button
+              {gate.can("Create") && <Button
                 size="sm"
                 className="bg-gradient-emerald text-white"
                 onClick={() =>
@@ -192,7 +192,7 @@ export function DocMasterTab() {
                 }
               >
                 <Plus className="h-4 w-4" /> New template
-              </Button>
+              </Button>}
             </div>
           </div>
           <div className="overflow-x-auto">
@@ -256,15 +256,15 @@ export function DocMasterTab() {
                         >
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
-                        <Button
+                        {gate.can("Edit") && <Button
                           size="sm"
                           variant="ghost"
                           className="h-7"
                           onClick={() => setEdit(t)}
                         >
                           Edit
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Create") && <Button
                           size="sm"
                           variant="ghost"
                           className="h-7"
@@ -274,8 +274,8 @@ export function DocMasterTab() {
                           }}
                         >
                           <Copy className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Delete") && <Button
                           size="sm"
                           variant="ghost"
                           className="text-destructive h-7"
@@ -292,7 +292,7 @@ export function DocMasterTab() {
                           }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>}
                       </div>
                     </td>
                   </tr>
@@ -307,7 +307,7 @@ export function DocMasterTab() {
         <CardContent className="p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="text-sm font-semibold">Design styles (header · footer · watermark)</div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               variant="outline"
               onClick={() =>
@@ -326,7 +326,7 @@ export function DocMasterTab() {
               }
             >
               <Plus className="h-4 w-4" /> Style
-            </Button>
+            </Button>}
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {styles.map((s) => (
@@ -574,7 +574,7 @@ export function DocMasterTab() {
             <Button variant="outline" onClick={() => edit && preview(edit)}>
               <Eye className="h-4 w-4" /> Preview
             </Button>
-            <Button
+            {gate.can(templates.some((t) => t.id === edit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!edit?.name.trim() || !edit?.subject.trim()}
               onClick={() => {
@@ -584,7 +584,7 @@ export function DocMasterTab() {
               }}
             >
               <Save className="h-4 w-4" /> Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -663,7 +663,7 @@ export function DocMasterTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(styles.some((s) => s.id === styleEdit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!styleEdit?.name.trim()}
               onClick={() => {
@@ -673,7 +673,7 @@ export function DocMasterTab() {
               }}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -682,25 +682,248 @@ export function DocMasterTab() {
 }
 
 /* --------------------------- Salary configuration --------------------------- */
-export function SalaryConfigTab() {
+export function SalaryConfigTab({ screen } = {}) {
+  // Master Data scopes this to "salary-configuration"; elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
   const me = useCurrentUser();
-  const structures = useSalaryStructures();
-  const [grade, setGrade] = useState(structures[0]?.grade ?? "G3");
+  const [structures, setStructures] = useState([]);
+  const [listState, setListState] = useState("loading"); // loading | ready | error
+  const [options, setOptions] = useState(SALARY_FALLBACK_OPTIONS);
+  const [selectedId, setSelectedId] = useState(null);
   const [ctc, setCtc] = useState("1800000");
-  const s = structures.find((x) => x.grade === grade) ?? structures[0];
+  const s = structures.find((x) => x.id === selectedId) ?? structures[0] ?? null;
   const [draft, setDraft] = useState(null);
-  // Grade the draft was opened from (null = new) — saving under another existing grade silently overwrote that structure.
-  const [draftFrom, setDraftFrom] = useState(null);
-  const gradeClash =
+  // True while a NEW draft still holds the untouched default rows: changing its wage type or employee category
+  // then swaps in that combination's defaults. Any edit to the rows turns it off.
+  const [draftPristine, setDraftPristine] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toDelete, setToDelete] = useState(null);
+
+  const loadStructures = useCallback(async (selectId) => {
+    try {
+      const res = await getSalaryConfigurations({ page: 1, page_size: 100 });
+      const rows = (res?.data?.items ?? []).map(salaryStructureFromApi);
+      setStructures(rows);
+      setListState("ready");
+      if (selectId) setSelectedId(selectId);
+    } catch (err) {
+      setListState("error");
+      toast.error(apiErrorMessage(err, "Could not load the salary structures."));
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStructures();
+    getSalaryConfigurationOptions()
+      .then((res) => {
+        const o = res?.data ?? {};
+        setOptions({
+          wageTypes: o.wage_types ?? SALARY_FALLBACK_OPTIONS.wageTypes,
+          employeeCategories: o.employee_categories ?? SALARY_FALLBACK_OPTIONS.employeeCategories,
+          bases: o.bases ?? SALARY_FALLBACK_OPTIONS.bases,
+          templates: o.templates ?? [],
+        });
+      })
+      .catch(() => {}); // the built-in dropdown values still work
+  }, [loadStructures]);
+
+  /** Default component rows of a wage type + employee category (Basic 50 % of CTC, HRA 40 % of Basic …). */
+  const templateFor = useCallback(
+    (wageType, employeeCategory) =>
+      (
+        options.templates.find(
+          (t) => t.wage_type === wageType && t.employee_category === employeeCategory,
+        )?.components ?? []
+      ).map(salaryComponentFromApi),
+    [options.templates],
+  );
+
+  // ---- Salary calculator of the selected structure (server-computed) ----
+  const [bk, setBk] = useState(null);
+  const [bkError, setBkError] = useState("");
+  const structureId = s?.id ?? null;
+  useEffect(() => {
+    if (!structureId) {
+      setBk(null);
+      setBkError("");
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const annual = Number(ctc) || 0;
+      calculateSalaryConfiguration(structureId, annual > 0 ? { annual_ctc: annual } : {}, {
+        signal: controller.signal,
+      })
+        .then((res) => {
+          setBk(salaryBreakupFromApi(res.data));
+          setBkError("");
+        })
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setBk(null);
+          setBkError(apiErrorMessage(err, "Could not calculate the salary."));
+        });
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // `s` is in the list so an edit of the selected structure recalculates
+  }, [structureId, ctc, s]);
+
+  // ---- Structure dialog ----
+  const draftClash =
     !!draft &&
-    draft.grade.trim() !== draftFrom &&
-    structures.some((x) => x.grade === draft.grade.trim());
-  const nextGrade = () => {
-    let n = structures.length + 1;
-    while (structures.some((x) => x.grade === `G${n}`)) n++;
-    return `G${n}`;
+    structures.some(
+      (x) =>
+        x.id !== draft.id &&
+        x.grade.toLowerCase() === draft.grade.trim().toLowerCase() &&
+        x.employeeCategory === draft.employeeCategory,
+    );
+  // Grade codes come from Master Data → Pay grades & bands. Re-fetched each time the dialog opens so a grade
+  // added a moment ago is already in the dropdown.
+  const [payGrades, setPayGrades] = useState([]);
+  const [payGradesState, setPayGradesState] = useState("idle"); // idle | loading | ready | error
+  const dialogOpen = !!draft;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    let alive = true;
+    setPayGradesState("loading");
+    getPayGrades({ status: "Active", sort_by: "grade_code", sort_order: "asc", page_size: 100 })
+      .then((res) => {
+        const d = res?.data?.data ?? res?.data ?? [];
+        const rows = Array.isArray(d) ? d : (d.items ?? d.pay_grades ?? []);
+        if (!alive) return;
+        setPayGrades(rows.filter((g) => g.grade_code && (g.status ?? "Active") === "Active"));
+        setPayGradesState("ready");
+      })
+      .catch(() => alive && setPayGradesState("error"));
+    return () => {
+      alive = false;
+    };
+  }, [dialogOpen]);
+  // A structure whose pay grade was deactivated or removed since keeps its own code selectable.
+  const draftOriginalGrade = draft?.id
+    ? (structures.find((x) => x.id === draft.id)?.grade ?? null)
+    : null;
+  const gradeOptions = useMemo(() => {
+    const codes = payGrades.map((g) => g.grade_code);
+    return draftOriginalGrade && !codes.includes(draftOriginalGrade)
+      ? [{ grade_code: draftOriginalGrade, band: "" }, ...payGrades]
+      : payGrades;
+  }, [payGrades, draftOriginalGrade]);
+
+  // Live check of the draft against the server's rules, at the calculator's CTC (nothing is saved).
+  const [preview, setPreview] = useState(null); // { gross, cost } | { error }
+  useEffect(() => {
+    if (!draft) {
+      setPreview(null);
+      return;
+    }
+    if (!draft.name.trim() || draft.components.some((c) => !c.label.trim())) {
+      setPreview(null);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const payload = salaryStructureToApi(draft);
+      previewSalaryConfiguration(
+        { ...payload, grade_code: payload.grade_code || "NEW" },
+        Number(ctc) || 0,
+        { signal: controller.signal },
+      )
+        .then((res) =>
+          setPreview({ gross: res.data.monthly_gross, cost: res.data.employer_cost_monthly }),
+        )
+        .catch((err) => {
+          if (controller.signal.aborted) return;
+          setPreview({ error: apiErrorMessage(err, "The structure could not be checked.") });
+        });
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draft, ctc]);
+
+  const editRows = (components) => {
+    setDraftPristine(false);
+    setDraft((d) => (d ? { ...d, components } : d));
   };
-  const bk = computeSalaryBreakup(Number(ctc) || 0, grade, structures);
+  const setComp = (i, patch) =>
+    draft && editRows(draft.components.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  /** Wage type / employee category of the draft; a still-untouched new draft takes that combination's defaults. */
+  const setDraftKind = (patch) => {
+    const next = { ...draft, ...patch };
+    if (draftPristine) {
+      const rows = templateFor(next.wageType, next.employeeCategory);
+      if (rows.length) next.components = rows;
+    }
+    setDraft(next);
+  };
+
+  const openNew = () => {
+    const wageType = options.wageTypes[0] ?? "Salaried";
+    const employeeCategory = options.employeeCategories[0] ?? "On-Roll";
+    const rows = templateFor(wageType, employeeCategory);
+    setDraftPristine(rows.length > 0);
+    setDraft({
+      grade: "",
+      name: "New structure",
+      wageType,
+      employeeCategory,
+      components: rows.length ? rows : (s?.components ?? []).map((c) => ({ ...c })),
+      workingDays: 26,
+      notes: "",
+      active: true,
+    });
+  };
+
+  const openEdit = async () => {
+    if (!s) return;
+    setDraftPristine(false);
+    try {
+      // the latest saved copy, in case someone else edited it since the list loaded
+      const res = await getSalaryConfigurationById(s.id);
+      setDraft(salaryStructureFromApi(res.data));
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not open the structure."));
+      loadStructures();
+    }
+  };
+
+  const saveDraft = async () => {
+    if (!draft || saving) return;
+    setSaving(true);
+    try {
+      const payload = salaryStructureToApi(draft);
+      const res = draft.id
+        ? await updateSalaryConfiguration(draft.id, payload)
+        : await createSalaryConfiguration(payload);
+      setDraft(null);
+      toast.success(draft.id ? "Structure updated" : "Structure created");
+      await loadStructures(res.data.id);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not save the structure."));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    const target = toDelete;
+    setToDelete(null);
+    if (!target) return;
+    try {
+      await deleteSalaryConfiguration(target.id);
+      toast.success("Structure deleted");
+      setSelectedId(null);
+      await loadStructures();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Could not delete the structure."));
+    }
+  };
+
   const policy = usePayrollPolicy();
   const [pol, setPol] = useState(policy);
   // The persisted policy arrives after hydration (the server renders the defaults); refresh the draft from it so
@@ -710,13 +933,11 @@ export function SalaryConfigTab() {
     setSeenPolicy(policy);
     setPol(policy);
   }
-  const [compDetail, setCompDetail] = useState(null);
-  const setComp = (i, patch) =>
-    draft &&
-    setDraft({
-      ...draft,
-      components: draft.components.map((c, j) => (j === i ? { ...c, ...patch } : c)),
-    });
+  const [compDetail, setCompDetail] = useState(null); // index into s.components
+  const detail = s && compDetail !== null ? s.components[compDetail] : null;
+  const basisOptions = options.bases.filter(
+    (b) => b !== "Fixed daily" || draft?.wageType === "Daily wage",
+  );
   return (
     <div className="space-y-4">
       <Card className="shadow-card">
@@ -745,7 +966,7 @@ export function SalaryConfigTab() {
                   ))}
                 </SelectContent>
               </Select>
-              <Button
+              {gate.can("Edit") && <Button
                 size="sm"
                 variant="outline"
                 onClick={() => {
@@ -754,61 +975,70 @@ export function SalaryConfigTab() {
                 }}
               >
                 Edit structure
-              </Button>
-              <Button
+              </Button>}
+              {gate.can("Create") && <Button
                 size="sm"
                 className="bg-gradient-emerald text-white"
-                onClick={() => {
-                  setDraftFrom(null);
-                  setDraft({
-                    grade: nextGrade(),
-                    name: "New structure",
-                    wageType: "Salaried",
-                    components: [...s.components],
-                    workingDays: 26,
-                    notes: "",
-                    active: true,
-                  });
-                }}
+                disabled={listState !== "ready"}
+                onClick={openNew}
               >
                 <Plus className="h-4 w-4" /> New
-              </Button>
+              </Button>}
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
-                  <tr>
-                    {[
-                      "Section",
-                      "Component",
-                      "Basis",
-                      "Value",
-                      "Cap",
-                      "Taxable",
-                      "Payslip",
-                      "Monthly @ CTC",
-                    ].map((h) => (
-                      <th key={h} className="p-2 text-left">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-border divide-y">
-                  {s.components.map((c) => {
-                    const v =
-                      [...bk.earnings, ...bk.exclusions].find((x) => x.code === c.code)?.monthly ??
-                      0;
-                    return (
+          {!s ? (
+            <div className="text-muted-foreground rounded-lg border border-dashed p-8 text-center text-sm">
+              {listState === "loading" ? (
+                "Loading salary structures…"
+              ) : listState === "error" ? (
+                <>
+                  The salary structures could not be loaded.{" "}
+                  <button
+                    type="button"
+                    className="text-primary underline"
+                    onClick={() => {
+                      setListState("loading");
+                      loadStructures();
+                    }}
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                "No salary structure yet. Click New to create the first one."
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
+                    <tr>
+                      {[
+                        "Section",
+                        "Component",
+                        "Basis",
+                        "Value",
+                        "Cap",
+                        "Taxable",
+                        "Payslip",
+                        "Monthly @ CTC",
+                      ].map((h) => (
+                        <th key={h} className="p-2 text-left">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-border divide-y">
+                    {s.components.map((c, i) => (
                       <tr
-                        key={c.code}
+                        key={c.code ?? i}
                         className={cn(
                           clickableRow,
                           c.section === "Exclusion" && "text-muted-foreground",
                         )}
-                        onClick={() => setCompDetail(c)}
+                        onClick={() => setCompDetail(i)}
                       >
                         <td className="p-2">
                           <Badge
@@ -826,79 +1056,79 @@ export function SalaryConfigTab() {
                           {c.label}
                           <div className="text-muted-foreground font-mono text-[10px]">
                             {c.code}
-                            {c.statutory ? ` · ${c.statutory}` : ""}
                           </div>
                         </td>
                         <td className="p-2">{c.basis}</td>
-                        <td className="p-2">
-                          {c.basis === "Fixed monthly"
-                            ? inr(c.value)
-                            : c.basis === "Balancing"
-                              ? "residual"
-                              : `${c.value} %`}
-                        </td>
+                        <td className="p-2">{salaryValueText(c)}</td>
                         <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
                         <td className="p-2">{c.taxable ? "Yes" : "No"}</td>
                         <td className="p-2">{c.showOnPayslip ? "Yes" : "No"}</td>
-                        <td className="text-foreground p-2 text-right tabular-nums">{inr(v)}</td>
+                        <td className="text-foreground p-2 text-right tabular-nums">
+                          {bk ? inr(bk.monthly[i] ?? 0) : "—"}
+                        </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot className="text-xs font-semibold">
-                  <tr>
-                    <td className="p-2" colSpan={7}>
-                      Monthly gross (inclusions)
-                    </td>
-                    <td className="p-2 text-right">{inr(bk.monthlyGross)}</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2" colSpan={7}>
-                      Employer cost (gross + exclusions) = CTC ÷ 12
-                    </td>
-                    <td className="p-2 text-right">{inr(bk.employerCostMonthly)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="space-y-3">
-              <div className="border-primary/20 bg-primary/5 rounded-xl border p-4">
-                <div className="flex items-center gap-1 text-xs font-semibold">
-                  <Calculator className="h-3.5 w-3.5" /> Salary calculator
-                </div>
-                <Label className="text-muted-foreground mt-2 block text-xs">Annual CTC (₹)</Label>
-                <Input
-                  type="number"
-                  value={ctc}
-                  onChange={(e) => setCtc(e.target.value)}
-                  className="mt-1 h-8"
-                />
-                <div className="mt-3 space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span>Wage type</span>
-                    <b>{bk.wageType}</b>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Basic</span>
-                    <b>{inr(bk.basic)}</b>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Monthly gross</span>
-                    <b>{inr(bk.monthlyGross)}</b>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Daily rate ({bk.workingDays} d)</span>
-                    <b>{inr(bk.dailyRate)}</b>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Employer PF / month</span>
-                    <b>{inr(bk.exclusions.find((e) => e.code === "EPF_ER")?.monthly ?? 0)}</b>
-                  </div>
-                </div>
+                    ))}
+                  </tbody>
+                  <tfoot className="text-xs font-semibold">
+                    <tr>
+                      <td className="p-2" colSpan={7}>
+                        Monthly gross (inclusions)
+                      </td>
+                      <td className="p-2 text-right">{bk ? inr(bk.monthlyGross) : "—"}</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2" colSpan={7}>
+                        Employer cost (gross + exclusions) = CTC ÷ 12
+                      </td>
+                      <td className="p-2 text-right">{bk ? inr(bk.employerCostMonthly) : "—"}</td>
+                    </tr>
+                  </tfoot>
+                </table>
               </div>
-              <div className="text-muted-foreground text-xs">{s.notes}</div>
+              <div className="space-y-3">
+                <div className="border-primary/20 bg-primary/5 rounded-xl border p-4">
+                  <div className="flex items-center gap-1 text-xs font-semibold">
+                    <Calculator className="h-3.5 w-3.5" /> Salary calculator
+                  </div>
+                  <Label className="text-muted-foreground mt-2 block text-xs">Annual CTC (₹)</Label>
+                  <Input
+                    type="number"
+                    value={ctc}
+                    onChange={(e) => setCtc(e.target.value)}
+                    className="mt-1 h-8"
+                  />
+                  {bkError && <div className="text-destructive mt-2 text-xs">{bkError}</div>}
+                  <div className="mt-3 space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span>Wage type</span>
+                      <b>{s.wageType}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Employee category</span>
+                      <b>{s.employeeCategory}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Basic</span>
+                      <b>{bk ? inr(bk.basic) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Monthly gross</span>
+                      <b>{bk ? inr(bk.monthlyGross) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Daily rate ({s.workingDays} d)</span>
+                      <b>{bk ? inr(bk.dailyRate) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Employer PF / month</span>
+                      <b>{bk ? inr(bk.employerPf) : "—"}</b>
+                    </div>
+                  </div>
+                </div>
+                <div className="text-muted-foreground text-xs">{s.notes}</div>
+              </div>
             </div>
-          </div>
+          )}
         </CardContent>
       </Card>
 
@@ -982,7 +1212,7 @@ export function SalaryConfigTab() {
               ; evaluation window opens {pol.evaluationLeadDays} day(s) earlier; attendance inputs
               close on the {pol.cutoffDay}th.
             </span>
-            <Button
+            {gate.can("Edit") && <Button
               size="sm"
               className="bg-gradient-emerald ml-auto text-white"
               onClick={() => {
@@ -991,15 +1221,15 @@ export function SalaryConfigTab() {
               }}
             >
               <Save className="h-4 w-4" /> Save
-            </Button>
+            </Button>}
           </div>
         </CardContent>
       </Card>
 
-      <Dialog open={!!draft} onOpenChange={(o) => !o && setDraft(null)}>
+      <Dialog open={!!draft} onOpenChange={(o) => !o && !saving && setDraft(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Salary structure — {draft?.grade}</DialogTitle>
+            <DialogTitle>Salary structure — {draft?.grade || "New"}</DialogTitle>
             <DialogDescription>
               Inclusions must leave room for the balancing component; exclusions are employer-side.
             </DialogDescription>
@@ -1009,11 +1239,40 @@ export function SalaryConfigTab() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                 <div className="space-y-1">
                   <Label className="text-xs">Grade code</Label>
-                  <Input
-                    className="h-8"
+                  <Select
                     value={draft.grade}
-                    onChange={(e) => setDraft({ ...draft, grade: e.target.value.toUpperCase() })}
-                  />
+                    onValueChange={(v) => setDraft({ ...draft, grade: v })}
+                    disabled={gradeOptions.length === 0}
+                  >
+                    <SelectTrigger className="h-8">
+                      <SelectValue
+                        placeholder={
+                          payGradesState === "loading"
+                            ? "Loading grades…"
+                            : payGradesState === "error"
+                              ? "Could not load grades"
+                              : gradeOptions.length === 0
+                                ? "No pay grades yet"
+                                : "Select grade"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {gradeOptions.map((g) => (
+                        <SelectItem key={g.grade_code} value={g.grade_code}>
+                          {g.grade_code}
+                          {g.band ? ` — ${g.band}` : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {payGradesState !== "loading" && gradeOptions.length === 0 && (
+                    <div className="text-muted-foreground text-[11px]">
+                      {payGradesState === "error"
+                        ? "Pay grades could not be loaded. Close and reopen to retry."
+                        : "Add grades under Pay grades & bands first."}
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <Label className="text-xs">Name</Label>
@@ -1025,21 +1284,47 @@ export function SalaryConfigTab() {
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Wage type</Label>
-                  <Select
-                    value={draft.wageType}
-                    onValueChange={(v) => setDraft({ ...draft, wageType: v })}
-                  >
+                  <Select value={draft.wageType} onValueChange={(v) => setDraftKind({ wageType: v })}>
                     <SelectTrigger className="h-8">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {WAGE_TYPES.map((w) => (
+                      {options.wageTypes.map((w) => (
                         <SelectItem key={w} value={w}>
                           {w}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Employee category</Label>
+                  <Select
+                    value={draft.employeeCategory}
+                    onValueChange={(v) => setDraftKind({ employeeCategory: v })}
+                  >
+                    <SelectTrigger className="h-8">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.employeeCategories.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs">Working days / month</Label>
+                  <Input
+                    className="h-8"
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={draft.workingDays}
+                    onChange={(e) => setDraft({ ...draft, workingDays: e.target.value })}
+                  />
                 </div>
               </div>
               <div className="space-y-2">
@@ -1067,11 +1352,14 @@ export function SalaryConfigTab() {
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {["% of CTC", "% of Basic", "Fixed monthly", "Balancing"].map((b) => (
-                          <SelectItem key={b} value={b}>
-                            {b}
-                          </SelectItem>
-                        ))}
+                        {/* keep a saved basis selectable even if this wage type no longer offers it */}
+                        {(basisOptions.includes(c.basis) ? basisOptions : [...basisOptions, c.basis]).map(
+                          (b) => (
+                            <SelectItem key={b} value={b}>
+                              {b}
+                            </SelectItem>
+                          ),
+                        )}
                       </SelectContent>
                     </Select>
                     <Input
@@ -1086,6 +1374,7 @@ export function SalaryConfigTab() {
                       type="number"
                       placeholder="cap"
                       value={c.cap ?? ""}
+                      disabled={c.basis === "Balancing"}
                       onChange={(e) =>
                         setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
                       }
@@ -1107,12 +1396,7 @@ export function SalaryConfigTab() {
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-destructive"
-                      onClick={() =>
-                        setDraft({
-                          ...draft,
-                          components: draft.components.filter((_, j) => j !== i),
-                        })
-                      }
+                      onClick={() => editRows(draft.components.filter((_, j) => j !== i))}
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -1122,21 +1406,17 @@ export function SalaryConfigTab() {
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    setDraft({
-                      ...draft,
-                      components: [
-                        ...draft.components,
-                        {
-                          code: `C${draft.components.length + 1}`,
-                          label: "New component",
-                          section: "Inclusion",
-                          basis: "Fixed monthly",
-                          value: 0,
-                          taxable: true,
-                          showOnPayslip: true,
-                        },
-                      ],
-                    })
+                    editRows([
+                      ...draft.components,
+                      {
+                        label: "New component",
+                        section: "Inclusion",
+                        basis: "Fixed monthly",
+                        value: 0,
+                        taxable: true,
+                        showOnPayslip: true,
+                      },
+                    ])
                   }
                 >
                   <Plus className="h-3.5 w-3.5" /> Component
@@ -1150,161 +1430,116 @@ export function SalaryConfigTab() {
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
                 />
               </div>
+              {preview &&
+                (preview.error ? (
+                  <div className="text-destructive text-xs">{preview.error}</div>
+                ) : (
+                  <div className="text-muted-foreground text-xs">
+                    At an annual CTC of {inr(Number(ctc) || 0)}: monthly gross{" "}
+                    <b className="text-foreground">{inr(preview.gross)}</b>, employer cost{" "}
+                    <b className="text-foreground">{inr(preview.cost)}</b>.
+                  </div>
+                ))}
             </div>
           )}
           <DialogFooter>
-            {gradeClash && (
+            {draftClash && (
               <span className="text-destructive mr-auto text-xs">
-                Grade {draft?.grade} already has a structure — choose another code.
+                Grade {draft?.grade} already has a {draft?.employeeCategory} structure — choose
+                another grade or category.
               </span>
             )}
-            <Button variant="outline" onClick={() => setDraft(null)}>
+            <Button variant="outline" disabled={saving} onClick={() => setDraft(null)}>
               Cancel
             </Button>
             <Button
               className="bg-gradient-emerald text-white"
               disabled={
+                saving ||
                 !draft?.grade.trim() ||
                 !draft?.name.trim() ||
-                gradeClash ||
+                draftClash ||
+                !draft?.components.length ||
                 !!draft?.components.some((c) => c.value < 0 || !c.label.trim())
               }
-              onClick={() => {
-                const d = { ...draft, grade: draft.grade.trim() };
-                saveStructure(d);
-                setGrade(d.grade);
-                setDraft(null);
-                toast.success("Structure saved — used by offers, appointments and payroll");
-              }}
+              onClick={saveDraft}
             >
-              <Save className="h-4 w-4" /> Save
+              <Save className="h-4 w-4" /> {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {compDetail &&
-        (() => {
-          const monthly =
-            [...bk.earnings, ...bk.exclusions].find((x) => x.code === compDetail.code)?.monthly ??
-            0;
-          return (
-            <RecordDetailDialog
-              onClose={() => setCompDetail(null)}
-              title={compDetail.label}
-              subtitle={`${compDetail.code} · ${s.grade} — ${s.name} (${s.wageType})`}
-              badges={
-                <Badge
-                  variant="outline"
-                  className={
-                    compDetail.section === "Inclusion"
-                      ? "border-primary/30 bg-primary/10 text-primary"
-                      : ""
-                  }
-                >
-                  {compDetail.section}
-                </Badge>
+      <ConfirmDeleteDialog
+        open={toDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setToDelete(null);
+        }}
+        title="Delete salary structure?"
+        description={`Are you sure you want to delete "${toDelete ? salaryStructureLabel(toDelete) : ""}"? This action cannot be undone.`}
+        onConfirm={confirmDelete}
+      />
+
+      {detail && (
+        <RecordDetailDialog
+          onClose={() => setCompDetail(null)}
+          title={detail.label}
+          subtitle={`${detail.code} · ${salaryStructureLabel(s)}`}
+          badges={
+            <Badge
+              variant="outline"
+              className={
+                detail.section === "Inclusion" ? "border-primary/30 bg-primary/10 text-primary" : ""
               }
-              record={{
-                code: compDetail.code,
-                label: compDetail.label,
-                section: compDetail.section,
-                statutory: compDetail.statutory ?? "—",
-                basis: compDetail.basis,
-                value:
-                  compDetail.basis === "Fixed monthly"
-                    ? inr(compDetail.value)
-                    : compDetail.basis === "Balancing"
-                      ? "Residual"
-                      : `${compDetail.value} %`,
-                cap: compDetail.cap ? inr(compDetail.cap) : "—",
-                taxable: compDetail.taxable,
-                showOnPayslip: compDetail.showOnPayslip,
-                structure: `${s.grade} — ${s.name}`,
-                wageType: s.wageType,
-                annualCtc: inr(Number(ctc) || 0),
-                monthlyAtCtc: inr(monthly),
-              }}
-              labels={{
-                code: "Component code",
-                label: "Component",
-                statutory: "Statutory mapping",
-                showOnPayslip: "Show on payslip",
-                monthlyAtCtc: "Monthly @ CTC",
-                annualCtc: "Annual CTC (calculator)",
-                wageType: "Wage type",
-              }}
-              sections={[
-                { title: "Component", keys: ["code", "label", "section", "statutory"] },
-                {
-                  title: "Computation",
-                  keys: ["basis", "value", "cap", "taxable", "showOnPayslip"],
-                },
-                {
-                  title: "At current CTC",
-                  keys: ["structure", "wageType", "annualCtc", "monthlyAtCtc"],
-                },
-              ]}
-            />
-          );
-        })()}
-    </div>
-  );
-}
-
-/* --------------------- Assessment & evaluation parameters --------------------- */
-/** The company's master interview rounds (Master Data › Interview rounds). */
-function useMasterRounds(orgId) {
-  const [rounds, setRounds] = useState([]);
-  useEffect(() => {
-    let live = true;
-    createInterviewRoundApi(orgId)
-      .list()
-      .then((res) => {
-        const items = res?.data?.items ?? res?.data?.data ?? [];
-        if (live) setRounds(items.filter((r) => !r.job_id));
-      })
-      .catch((error) => toast.error(apiErrorMessage(error, "Unable to load interview rounds.")));
-    return () => {
-      live = false;
-    };
-  }, [orgId]);
-  return rounds;
-}
-
-/** Which interview rounds score a parameter: every round, or the ticked ones. */
-function RoundChoices({ value, rounds, onChange }) {
-  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
-  const options = [
-    ...rounds.filter((r) => r.status === "Active" || value.includes(r.id)),
-    ...value.filter((v) => !rounds.some((r) => r.id === v)).map((v) => ({ id: v, name: v })),
-  ];
-  return (
-    <div className="border-border max-h-40 space-y-1.5 overflow-y-auto rounded-md border p-2 text-sm">
-      <label className="flex items-center gap-2 font-medium">
-        <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
-        All rounds
-      </label>
-      {options.map((r) => (
-        <label key={r.id} className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={value.includes(r.id)}
-            onChange={(e) => toggle(r.id, e.target.checked)}
-          />
-          {r.name}
-        </label>
-      ))}
-      {options.length === 0 && (
-        <p className="text-muted-foreground text-xs">
-          Add rounds in Master Data › Interview rounds to choose them here.
-        </p>
+            >
+              {detail.section}
+            </Badge>
+          }
+          record={{
+            code: detail.code,
+            label: detail.label,
+            section: detail.section,
+            basis: detail.basis,
+            value: salaryValueText(detail),
+            cap: detail.cap ? inr(detail.cap) : "—",
+            taxable: detail.taxable,
+            showOnPayslip: detail.showOnPayslip,
+            structure: `${s.grade} — ${s.name}`,
+            wageType: s.wageType,
+            employeeCategory: s.employeeCategory,
+            annualCtc: inr(Number(ctc) || 0),
+            monthlyAtCtc: bk ? inr(bk.monthly[compDetail] ?? 0) : "—",
+          }}
+          labels={{
+            code: "Component code",
+            label: "Component",
+            showOnPayslip: "Show on payslip",
+            monthlyAtCtc: "Monthly @ CTC",
+            annualCtc: "Annual CTC (calculator)",
+            wageType: "Wage type",
+            employeeCategory: "Employee category",
+          }}
+          sections={[
+            { title: "Component", keys: ["code", "label", "section"] },
+            {
+              title: "Computation",
+              keys: ["basis", "value", "cap", "taxable", "showOnPayslip"],
+            },
+            {
+              title: "At current CTC",
+              keys: ["structure", "wageType", "employeeCategory", "annualCtc", "monthlyAtCtc"],
+            },
+          ]}
+        />
       )}
     </div>
   );
 }
 
-export function AssessmentParamsTab() {
+/* --------------------- Assessment & evaluation parameters --------------------- */
+export function AssessmentParamsTab({ screen } = {}) {
+  // Master Data scopes this to "assessment-evaluation-parameters"; elsewhere every button is shown.
+  const gate = useScreenGate(screen);
   const orgId = useActiveOrgId();
   const api = useMemo(() => createAssessmentParamApi(orgId), [orgId]);
   const evalApi = useMemo(() => createEvaluationParamApi(orgId), [orgId]);
@@ -1411,7 +1646,7 @@ export function AssessmentParamsTab() {
                 Scored after each interview round; weights compare the parameters of the same round.
               </div>
             </div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               className="bg-gradient-emerald ml-auto text-white"
               onClick={() =>
@@ -1429,7 +1664,7 @@ export function AssessmentParamsTab() {
               }
             >
               <Plus className="h-4 w-4" /> Parameter
-            </Button>
+            </Button>}
           </div>
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
@@ -1467,20 +1702,20 @@ export function AssessmentParamsTab() {
                   </td>
                   <td className="p-2">{p.mandatory ? "Yes" : "—"}</td>
                   <td className="p-2">
-                    <Switch checked={p.active} onCheckedChange={(v) => handleToggle(p, v)} />
+                    <Switch checked={p.active} disabled={!gate.can("Edit")} onCheckedChange={(v) => handleToggle(p, v)} />
                   </td>
                   <td className="p-2">
-                    <Button size="sm" variant="ghost" className="h-7" onClick={() => setEdit(p)}>
+                    {gate.can("Edit") && <Button size="sm" variant="ghost" className="h-7" onClick={() => setEdit(p)}>
                       Edit
-                    </Button>
-                    <Button
+                    </Button>}
+                    {gate.can("Delete") && <Button
                       size="sm"
                       variant="ghost"
                       className="text-destructive h-7"
                       onClick={() => handleRemove(p)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    </Button>}
                   </td>
                 </tr>
               ))}
@@ -1500,7 +1735,7 @@ export function AssessmentParamsTab() {
                 annual appraisal.
               </div>
             </div>
-            <Button
+            {gate.can("Create") && <Button
               size="sm"
               variant="outline"
               className="ml-auto"
@@ -1516,7 +1751,7 @@ export function AssessmentParamsTab() {
               }
             >
               <Plus className="h-4 w-4" /> Parameter
-            </Button>
+            </Button>}
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {evals.map((e) => (
@@ -1631,14 +1866,14 @@ export function AssessmentParamsTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(params.some((p) => p.id === edit?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!edit?.name.trim() || !(edit.weight > 0 && edit.weight <= 100)}
               title="Weight must be between 1 and 100"
               onClick={handleSave}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1694,13 +1929,13 @@ export function AssessmentParamsTab() {
             </div>
           )}
           <DialogFooter>
-            <Button
+            {gate.can(evals.some((e) => e.id === ev?.id) ? "Edit" : "Create") && <Button
               className="bg-gradient-emerald text-white"
               disabled={!ev?.name.trim() || !(ev.weight >= 0 && ev.weight <= 100)}
               onClick={handleSaveEval}
             >
               Save
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -1709,7 +1944,7 @@ export function AssessmentParamsTab() {
 }
 
 /* --------------------------- Leave master & calendars --------------------------- */
-function LeavePolicyCard() {
+function LeavePolicyCard({ gate }) {
   const me = useCurrentUser();
   const cur = useLeavePolicy();
   const [p, setP] = useState(cur);
@@ -1815,7 +2050,7 @@ function LeavePolicyCard() {
           <div className="text-muted-foreground text-xs">
             Updated <span className="whitespace-nowrap">{cur.updatedOn}</span> by {cur.updatedBy}
           </div>
-          <Button
+          {gate.can("Edit") && <Button
             size="sm"
             className="bg-gradient-emerald text-white"
             onClick={() => {
@@ -1826,7 +2061,7 @@ function LeavePolicyCard() {
             }}
           >
             <Save className="h-4 w-4" /> Save policy
-          </Button>
+          </Button>}
         </div>
       </CardContent>
     </Card>
@@ -1852,7 +2087,10 @@ function calendarError(c) {
   return null;
 }
 
-export function LeaveMasterTab({ section = "both" }) {
+export function LeaveMasterTab({ section = "both", screen } = {}) {
+  // Master Data scopes section "holidays" to "holiday-calendars" and "leave" to "leave-master-policy";
+  // elsewhere (no scope) every button is shown.
+  const gate = useScreenGate(screen);
   const storeRows = useLeaveMaster();
   const orgId = useActiveOrgId();
   const calApi = useMemo(() => createHolidayCalendarApi(orgId), [orgId]);
@@ -2230,7 +2468,7 @@ export function LeaveMasterTab({ section = "both" }) {
         confirmLabel="Deactivate"
         onConfirm={confirmDeactivateLeaveType}
       />
-      {showLeave && <LeavePolicyCard />}
+      {showLeave && <LeavePolicyCard gate={gate} />}
       {showLeave && (
         <Card className="shadow-card">
           <CardContent className="p-5">
@@ -2244,7 +2482,7 @@ export function LeaveMasterTab({ section = "both" }) {
                   and encashment rules live here.
                 </div>
               </div>
-              {leaveStatus === "ready" && missingDefaults.length > 0 && (
+              {gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -2257,17 +2495,20 @@ export function LeaveMasterTab({ section = "both" }) {
                   {addingDefaults ? "Adding…" : `Add default leaves (${missingDefaults.length})`}
                 </Button>
               )}
-              <Button
+              {gate.can("Bulk Upload") && <Button
                 size="sm"
                 variant="outline"
-                className={leaveStatus === "ready" && missingDefaults.length > 0 ? "" : "ml-auto"}
+                className={gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 ? "" : "ml-auto"}
                 onClick={() => setLeaveBulkOpen(true)}
               >
                 <FileSpreadsheet className="h-4 w-4" /> Bulk upload
-              </Button>
-              <Button
+              </Button>}
+              {gate.can("Create") && <Button
                 size="sm"
-                className="bg-gradient-emerald text-white"
+                className={cn(
+                  "bg-gradient-emerald text-white",
+                  !gate.can("Bulk Upload") && !(leaveStatus === "ready" && missingDefaults.length > 0) && "ml-auto",
+                )}
                 onClick={() =>
                   setEdit({
                     id: `LM-${String(rows.reduce((m, r) => Math.max(m, Number(r.id.replace(/\D/g, "")) || 0), 0) + 1).padStart(2, "0")}`,
@@ -2293,7 +2534,7 @@ export function LeaveMasterTab({ section = "both" }) {
                 }
               >
                 <Plus className="h-4 w-4" /> Leave type
-              </Button>
+              </Button>}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -2350,7 +2591,7 @@ export function LeaveMasterTab({ section = "both" }) {
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
-                          <Button
+                          {gate.can("Edit") && <Button
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7"
@@ -2360,8 +2601,8 @@ export function LeaveMasterTab({ section = "both" }) {
                             onClick={() => openLeaveType(r, "edit")}
                           >
                             <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
+                          </Button>}
+                          {gate.can("Delete") && <Button
                             size="icon"
                             variant="ghost"
                             className="text-destructive hover:text-destructive h-7 w-7"
@@ -2371,7 +2612,7 @@ export function LeaveMasterTab({ section = "both" }) {
                             onClick={() => deleteLeaveType(r)}
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </Button>}
                         </div>
                       </td>
                     </tr>
@@ -2418,10 +2659,10 @@ export function LeaveMasterTab({ section = "both" }) {
                 </div>
               </div>
               <div className="ml-auto flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
+                {gate.can("Bulk Upload") && <Button size="sm" variant="outline" onClick={() => setBulkOpen(true)}>
                   <FileSpreadsheet className="h-4 w-4" /> Bulk upload
-                </Button>
-                <Button
+                </Button>}
+                {gate.can("Create") && <Button
                   size="sm"
                   variant="outline"
                   onClick={() =>
@@ -2438,7 +2679,7 @@ export function LeaveMasterTab({ section = "both" }) {
                   }
                 >
                   <Plus className="h-4 w-4" /> Calendar
-                </Button>
+                </Button>}
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -2482,7 +2723,7 @@ export function LeaveMasterTab({ section = "both" }) {
                         >
                           <Eye className="h-4 w-4" />
                         </Button>
-                        <Button
+                        {gate.can("Edit") && <Button
                           size="icon"
                           variant="ghost"
                           className="h-7 w-7"
@@ -2492,8 +2733,8 @@ export function LeaveMasterTab({ section = "both" }) {
                           onClick={() => openCalendar(c, "edit")}
                         >
                           <Pencil className="h-4 w-4" />
-                        </Button>
-                        <Button
+                        </Button>}
+                        {gate.can("Delete") && <Button
                           size="icon"
                           variant="ghost"
                           className="text-destructive hover:text-destructive h-7 w-7"
@@ -2502,7 +2743,7 @@ export function LeaveMasterTab({ section = "both" }) {
                           onClick={() => handleDeleteCalendar(c)}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </Button>}
                       </div>
                     </div>
                   </div>
@@ -2732,7 +2973,7 @@ export function LeaveMasterTab({ section = "both" }) {
             <Button variant="outline" onClick={() => setViewLeave(null)}>
               Close
             </Button>
-            <Button
+            {gate.can("Edit") && <Button
               className="bg-gradient-emerald text-white"
               onClick={() => {
                 const r = viewLeave;
@@ -2741,7 +2982,7 @@ export function LeaveMasterTab({ section = "both" }) {
               }}
             >
               <Pencil className="h-4 w-4" /> Edit
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2970,7 +3211,7 @@ export function LeaveMasterTab({ section = "both" }) {
             <Button variant="outline" onClick={() => setViewCal(null)}>
               Close
             </Button>
-            <Button
+            {gate.can("Edit") && <Button
               className="bg-gradient-emerald text-white"
               onClick={() => {
                 const c = viewCal;
@@ -2979,7 +3220,7 @@ export function LeaveMasterTab({ section = "both" }) {
               }}
             >
               <Pencil className="h-4 w-4" /> Edit
-            </Button>
+            </Button>}
           </DialogFooter>
         </DialogContent>
       </Dialog>
