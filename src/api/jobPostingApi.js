@@ -130,6 +130,10 @@ export const candidateApplicationApi = {
     SuperAdmin_axios.get(`${application(id)}/offer/letter`, { ...OPTS, responseType: "blob" }),
 
   // GET .../{application_id}/offer/documents/{doc_key}
+  // POST .../{application_id}/offer/onboarded (after the employee is created: status Onboarded, link closed)
+  markOnboarded: (id, employeeId) =>
+    SuperAdmin_axios.post(`${application(id)}/offer/onboarded`, { employee_id: employeeId }, OPTS),
+
   getOfferDocument: (id, key) =>
     SuperAdmin_axios.get(`${application(id)}/offer/documents/${encodeURIComponent(key)}`, {
       ...OPTS,

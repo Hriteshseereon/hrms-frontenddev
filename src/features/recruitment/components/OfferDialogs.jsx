@@ -1,7 +1,8 @@
 // HR's side of an online candidate's offer: send the offer letter, follow the answer, check the personal details and
 // documents. Also the list of those candidates on the Offers step.
 import { useState } from "react";
-import { Download, FileSignature, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { useRouter } from "@/lib/router";
+import { Download, FileSignature, RefreshCw, Send, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -59,9 +60,34 @@ export function OfferButton({ applicant, className }) {
       >
         <FileSignature className="h-4 w-4" /> {create ? "Create offer letter" : "Offer & details"}
       </Button>
+      {/* Mounted again after the dialog closes, so a check made there shows at once. */}
+      {applicant.stage === "Onboarding" && !open && (
+        <OnboardWhenVerified applicant={applicant} className={className} />
+      )}
       {open && <OfferDialog applicant={applicant} onClose={() => setOpen(false)} />}
     </>
   );
+}
+
+/** Opens the employee onboarding form filled with this candidate's details. */
+function OnboardButton({ applicant, className }) {
+  const router = useRouter();
+  return (
+    <Button
+      size="sm"
+      className={cn("bg-gradient-emerald text-white", className)}
+      onClick={() => router.push(`/org/employees?onboard=${encodeURIComponent(applicant.id)}`)}
+    >
+      <UserPlus className="h-4 w-4" /> Onboard
+    </Button>
+  );
+}
+
+function OnboardWhenVerified({ applicant, className }) {
+  const { offer } = useOffer(applicant.id);
+  return offer?.status === "verified" ? (
+    <OnboardButton applicant={applicant} className={className} />
+  ) : null;
 }
 
 /** Runs one server action at a time and reports how it went. */
@@ -267,6 +293,11 @@ function OfferSummary({ a, offer: o, onChange, onRevise }) {
       </div>
 
       {!revisable && <Details a={a} offer={o} open={open} busy={busy} onChange={onChange} />}
+      {o.status === "verified" && (
+        <DialogFooter>
+          <OnboardButton applicant={a} />
+        </DialogFooter>
+      )}
     </div>
   );
 }
@@ -373,7 +404,7 @@ function Details({ a, offer: o, open, busy, onChange }) {
         ))}
       </section>
 
-      {o.status !== "verified" && o.missing.length > 0 && (
+      {!["verified", "onboarded"].includes(o.status) && o.missing.length > 0 && (
         <p className="text-muted-foreground text-xs">Still missing: {o.missing.join(", ")}</p>
       )}
 

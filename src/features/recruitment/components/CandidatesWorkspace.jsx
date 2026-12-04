@@ -252,6 +252,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           "Finalised",
           "Offered",
           "Onboarding",
+          "Onboarded",
           "Rejected",
           "all",
         ].map((s) => (

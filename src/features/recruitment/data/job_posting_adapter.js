@@ -740,6 +740,7 @@ export const OFFER_STATUS = {
   submitted: "Details submitted — please check them",
   changes_requested: "Changes requested from the candidate",
   verified: "Details verified",
+  onboarded: "Onboarded as an employee",
 };
 
 /** The remark the server stores when a candidate declines; HR may then make a new offer. */
@@ -748,7 +749,7 @@ export const declinedOffer = (a) =>
 
 /** The applicant has an offer, or is ready for one. */
 export const hasOffer = (a) =>
-  Boolean(a.api && (a.stage === "Offered" || a.stage === "Onboarding" || declinedOffer(a)));
+  Boolean(a.api && (["Offered", "Onboarding", "Onboarded"].includes(a.stage) || declinedOffer(a)));
 
 export const isoDay = (daysAhead = 0) => {
   const d = new Date();
@@ -846,3 +847,90 @@ export const toReviewBody = (action, note, rejected = {}, sendEmail = true) => (
   documents: Object.entries(rejected).map(([doc_key, text]) => ({ doc_key, note: text.trim() })),
   send_email: sendEmail,
 });
+
+/* ------------------------------------ Verified candidate -> employee onboarding form ------------------------------------ */
+/** Box of the employee onboarding form -> field the candidate sent. */
+const EMPLOYEE_BOX = {
+  firstName: "first_name",
+  lastName: "last_name",
+  dob: "date_of_birth",
+  religion: "religion",
+  fatherSpouse: "father_spouse_name",
+  placeOfBirth: "place_of_birth",
+  identificationMark: "identification_mark",
+  personalEmail: "personal_email",
+  phone: "phone",
+  whatsapp: "whatsapp_number",
+  emergencyName: "emergency_contact_name",
+  emergencyPhone: "emergency_contact_phone",
+  emergencyRelation: "emergency_contact_relationship",
+  currentAddress: "current_address",
+  permanentAddress: "permanent_address",
+  linkedin: "linkedin_url",
+  github: "github_url",
+  twitter: "twitter_url",
+  website: "website_url",
+  qualification: "qualification",
+  institution: "institution",
+  yearOfPassing: "year_of_passing",
+  eduScore: "education_score",
+  aadhaar: "aadhaar_number",
+  pan: "pan_number",
+  drivingLicence: "driving_license_number",
+  passport: "passport_number",
+  uan: "uan_number",
+  esiNo: "esic_number",
+  pfMemberId: "pf_member_id",
+  nominee: "nominee_name",
+  serviceBook: "service_book_number",
+  familyDetails: "family_details",
+  bankHolder: "bank_account_holder_name",
+  bankName: "bank_name",
+  accountNo: "bank_account_number",
+  accountNo2: "bank_account_number",
+  ifsc: "ifsc_code",
+  bankBranch: "bank_branch",
+};
+/** Dropdowns of the form: left unset when the candidate chose nothing. */
+const EMPLOYEE_CHOICE = {
+  gender: "gender",
+  maritalStatus: "marital_status",
+  bloodGroup: "blood_group",
+  nationality: "nationality",
+  pensionScheme: "pension_scheme",
+  accountType: "bank_account_type",
+  payMode: "payment_mode",
+};
+
+/**
+ * What the employee onboarding form starts with: the candidate's details, the joining date and CTC of the offer and
+ * the job's company / branch. `documents` is [{ key, file }]; previous employments are numbered 1, 2, … as the form does.
+ */
+export function toOnboardingPrefill(offer, job, documents) {
+  const sent = offer.fields ?? {};
+  const previous = offer.previous_employments ?? [];
+  const position = new Map(previous.map((p, i) => [`prev${p.index}`, `prev${i + 1}`]));
+  const init = {
+    ...Object.fromEntries(Object.entries(EMPLOYEE_BOX).map(([box, k]) => [box, text(sent[k])])),
+    ...Object.fromEntries(
+      Object.entries(EMPLOYEE_CHOICE).map(([box, k]) => [box, sent[k] ? text(sent[k]) : undefined]),
+    ),
+    doj: offer.joining_date ?? "",
+    ctc: offer.annual_ctc ? String(Math.round(offer.annual_ctc)) : "",
+    experience: previous.map((p) => ({
+      company: text(p.company),
+      role: text(p.role),
+      from: text(p.from),
+      to: text(p.to),
+      ctc: text(p.ctc),
+      reason: text(p.reason),
+    })),
+  };
+  const files = Object.fromEntries(
+    documents.map(({ key, file }) => {
+      const [block, ...rest] = key.split("_");
+      return [position.has(block) ? `${position.get(block)}_${rest.join("_")}` : key, file];
+    }),
+  );
+  return { init, files, companyId: job?.company_id ?? "", branchId: job?.branch_id ?? "" };
+}

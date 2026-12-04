@@ -513,7 +513,7 @@ const STAGE_LABELS = { Shortlisted: "Screening passed", Finalised: "Shortlisted"
 export const stageLabel = (s) => STAGE_LABELS[s] ?? s;
 
 export const stageTone = (s) =>
-  s === "Finalised" || s === "Offered" || s === "Onboarding"
+  s === "Finalised" || s === "Offered" || s === "Onboarding" || s === "Onboarded"
     ? "border-primary/30 bg-primary/10 text-primary"
     : s === "Rejected"
       ? "border-destructive/30 text-destructive"

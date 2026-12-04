@@ -43,6 +43,7 @@ import {
   toOffer,
   toOfferBody,
   toReviewBody,
+  toOnboardingPrefill,
 } from "@/features/recruitment/data/job_posting_adapter";
 import {
   applicantStore,
@@ -656,6 +657,7 @@ const OFFER_ACTION = {
   resend: "New offer link sent",
   verify: "Onboarding details verified",
   request_changes: "Changes requested in the onboarding details",
+  onboarded: "Onboarded as an employee",
 };
 
 /** The offer of one candidate; null while there is none. */
@@ -755,3 +757,56 @@ export async function openOfferFile(id, key, name) {
   // Saved, not opened: what a candidate uploaded must never run as a page of this site.
   saveBlob(data, name);
 }
+
+/* ========================================================================== */
+/* Onboarding: a verified candidate fills the employee onboarding form         */
+/* ========================================================================== */
+/**
+ * Reads the verified candidate and downloads their documents. Returns { name, documents, prefill } for the form.
+ * Throws an Error with a readable message; nothing is half filled.
+ */
+export async function fetchOnboarding(id) {
+  try {
+    const offer = bodyOf(await candidateApplicationApi.getOffer(id));
+    if (offer.status === "onboarded") throw new Error("This candidate is already onboarded.");
+    if (offer.status !== "verified")
+      throw new Error("Verify the candidate's details in Recruitment before onboarding.");
+    // Created earlier, but "Onboarded" was never saved: only that is left to do.
+    const made = offer.existing_employee;
+    if (made)
+      return {
+        name: offer.candidate_name,
+        existing: { id: made.id, code: made.employee_code, name: made.name },
+      };
+    const application = bodyOf(await candidateApplicationApi.getById(id));
+    // A job that was removed since only means the company is not pre-chosen.
+    const job = await jobPostingApi.getById(application.job_posting_id).then(bodyOf, () => null);
+    const documents = await Promise.all(
+      offer.documents.map(async (d) => {
+        const { data } = await candidateApplicationApi.getOfferDocument(id, d.doc_key);
+        return {
+          key: d.doc_key,
+          file: new File([data], d.file_name, { type: d.content_type || data.type }),
+        };
+      }),
+    );
+    return {
+      name: offer.candidate_name,
+      documents: documents.length,
+      prefill: toOnboardingPrefill(offer, job, documents),
+    };
+  } catch (err) {
+    if (!err.isAxiosError && err.message) throw err;
+    throw new Error(apiErrorText(err, "The candidate's details could not be loaded."));
+  }
+}
+
+/** Tells recruitment that the candidate is now this employee. */
+export const markCandidateOnboarded = (id, employeeId, by) =>
+  offerCall(
+    id,
+    "onboarded",
+    by,
+    () => candidateApplicationApi.markOnboarded(id, employeeId),
+    "The recruitment status could not be updated.",
+  );

@@ -149,7 +149,7 @@ Tables `recruitment_offers` (one per application: terms, status, candidate detai
 (storage references). Alembic `0066_recruitment_offers`, also applied by the start-up bootstrap.
 
 Status: `sent` -> `accepted` / `declined` -> `submitted` <-> `changes_requested` -> `verified`.
-Stage: `Finalised` -> `Offered` -> `Onboarding` (accepted) or `Rejected` (declined). `Onboarded` is not built yet.
+Stage: `Finalised` -> `Offered` -> `Onboarding` (accepted) or `Rejected` (declined) -> `Onboarded`.
 
 HR (signed in), under `/recruitment/candidate-applications/{id}/offer`:
 
@@ -172,11 +172,18 @@ two separate pages: `<frontend>/offer#<secret>` (acknowledge: accept or decline)
 `CORS_ORIGINS`; else the origin of `APP_LOGIN_URL`. A localhost address is mailed only if configured. Only a SHA-256
 of the secret is stored. Identity and bank numbers are masked on the candidate's pages.
 
-### For the onboarding step (later)
+### Onboarding (candidate -> employee)
 
-`recruitment_offers.details` is `{"fields": {...}, "previous_employments": [...]}` and `doc_key` of a document is the
-file field name, both as used by `/employees/form`. So a verified offer can fill the employee form; HR then adds the
-job, placement and pay part.
+`Onboard` (verified candidates) opens `/org/employees?onboard=<application id>`: the employee module's own onboarding
+form, filled from the offer (details, previous employment, documents, joining date, CTC, the job's company/branch).
+The employee is created through the usual `POST /employees/form`. Then
+`POST /recruitment/candidate-applications/{id}/offer/onboarded {employee_id}` stores the employee on the offer, moves
+the stage to `Onboarded` and closes the candidate's link. If that call is lost, `GET .../offer` returns
+`existing_employee` (same personal e-mail, created after verification) and the screen offers to finish.
+Columns: alembic `0067_recruitment_offer_employee`.
+
+Backend code of recruitment: `app/modules/recruitment/` (job_postings, application_forms, candidate_applications,
+interviews, offers, recruitment_email.py).
 
 ## Security requirements
 

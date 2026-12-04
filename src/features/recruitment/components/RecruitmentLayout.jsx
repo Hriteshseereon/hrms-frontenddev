@@ -71,7 +71,8 @@ function RecruitmentLayout({ children }) {
       icon: FileSignature,
       count:
         offers.filter((o) => !["Joined", "Declined", "Expired"].includes(o.status)).length +
-        applicants.filter((c) => hasOffer(c) && !declinedOffer(c)).length,
+        applicants.filter((c) => hasOffer(c) && !declinedOffer(c) && c.stage !== "Onboarded")
+          .length,
       hint: "in progress",
     },
   ];
