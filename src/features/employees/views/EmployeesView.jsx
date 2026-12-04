@@ -143,7 +143,6 @@ import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewP
 import { getPayGrades } from "@/api/payGradeApi";
 import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
 import { SalaryStructureComponents } from "@/features/employees/components/SalaryStructureComponents";
-import { Switch } from "@/components/ui/switch";
 import { setManager } from "@/features/organization/data/manager-data";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
 import { exportCsv } from "@/lib/export-utils";
@@ -1700,8 +1699,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [wageType, setWageType] = useState(isEdit ? (init.wageType ?? "") : "Monthly");
   const [ctcDraft, setCtcDraft] = useState(Number(init.ctc) || 0);
   const [dailyRateDraft, setDailyRateDraft] = useState(Number(init.dailyRate) || 0);
-  const [pfApplicable, setPfApplicable] = useState(init.pfApplicable !== false);
-  const [esiApplicable, setEsiApplicable] = useState(init.esiApplicable !== false);
+  // No switches on the form any more: a new employee is PF / ESI applicable, an edit keeps what is saved.
+  const pfApplicable = init.pfApplicable !== false;
+  const esiApplicable = init.esiApplicable !== false;
   const [ptStateDraft, setPtStateDraft] = useState(init.ptState ?? "");
   // Grades come from the Pay Grades list (active only); the server rejects any other code.
   const [gradeOptions, setGradeOptions] = useState([]);
@@ -3561,20 +3561,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   onChange={setExcludedCodes}
                 />
               )}
-              <FieldRow>
-                <Field label="Provident Fund (PF) applicable">
-                  <div className="flex h-9 items-center gap-2">
-                    <Switch checked={pfApplicable} onCheckedChange={setPfApplicable} aria-label="PF applicable" />
-                    <span className="text-muted-foreground text-xs">{pfApplicable ? "Yes" : "No"}</span>
-                  </div>
-                </Field>
-                <Field label="ESI applicable">
-                  <div className="flex h-9 items-center gap-2">
-                    <Switch checked={esiApplicable} onCheckedChange={setEsiApplicable} aria-label="ESI applicable" />
-                    <span className="text-muted-foreground text-xs">{esiApplicable ? "Yes" : "No"}</span>
-                  </div>
-                </Field>
-              </FieldRow>
               <FieldRow>
                 <Field label="Professional tax state">
                   <Input

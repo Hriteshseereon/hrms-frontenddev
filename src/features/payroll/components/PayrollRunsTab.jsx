@@ -239,7 +239,9 @@ function LineDrawer({ runId, employeeId, onClose }) {
               {[line.department, line.branch_name].filter(Boolean).join(" · ")}
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
-              {Object.entries(line.attendance ?? {}).map(([k, v]) => (
+              {Object.entries(line.attendance ?? {})
+                .filter(([k]) => k !== "overtime_hours")
+                .map(([k, v]) => (
                 <Badge key={k} variant="outline">
                   {k.replaceAll("_", " ")} · {v}
                 </Badge>
@@ -251,12 +253,6 @@ function LineDrawer({ runId, employeeId, onClose }) {
             <div>
               <div className="text-xs font-semibold uppercase">Earnings</div>
               <Rows items={line.earnings} />
-              {Number(line.overtime_amount) > 0 && (
-                <div className="flex justify-between py-1 text-sm">
-                  <span>Overtime</span>
-                  <span className="tabular-nums">{money(line.overtime_amount)}</span>
-                </div>
-              )}
               <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
                 <span>Gross</span>
                 <span className="tabular-nums">{money(line.earned_gross)}</span>
@@ -916,8 +912,6 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-left">Type</th>
                   <th className="p-3 text-right">Paid days</th>
                   <th className="p-3 text-right">LOP</th>
-                  <th className="p-3 text-right">OT hours</th>
-                  <th className="p-3 text-right">OT amount</th>
                   <th className="p-3 text-right">Gross</th>
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
@@ -927,7 +921,7 @@ function RunDetail({ runId, onBack, onChanged }) {
               <tbody className="divide-border divide-y">
                 {registerLines.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="text-muted-foreground p-8 text-center">
+                    <td colSpan={9} className="text-muted-foreground p-8 text-center">
                       No rows to show.
                     </td>
                   </tr>
@@ -942,8 +936,6 @@ function RunDetail({ runId, onBack, onChanged }) {
                     <td className="text-muted-foreground p-3">{l.wage_type ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.paid_days ?? l.lop?.payable_days ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.lop?.days ?? 0}</td>
-                    <td className="p-3 text-right tabular-nums">{l.ot_hours ?? 0}</td>
-                    <td className="p-3 text-right tabular-nums">{money(l.ot_amount ?? 0)}</td>
                     <td className="p-3 text-right tabular-nums">{money(l.earned_gross)}</td>
                     <td className="p-3 text-right tabular-nums">{money(l.total_deductions)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(l.net)}</td>
