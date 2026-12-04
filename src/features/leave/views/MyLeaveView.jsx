@@ -2,10 +2,11 @@ import {
   listMyLeaveRequests,
   getMyLeaveRequest,
   loadEmployeeLeaveTypes,
+  loadMyClubbing,
   withdrawLeaveRequest,
 } from "@/features/leave/data/leaveRequestAdapter";
 import { useState, useEffect, useCallback } from "react";
-import { Plane, Plus, Paperclip, RefreshCw } from "lucide-react";
+import { Plane, Plus, Paperclip, RefreshCw, Layers, ArrowRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +52,9 @@ function EmpLeave() {
   // New: leave types configured in Super Admin.
   const [leaveTypes, setLeaveTypes] = useState([]);
   const [leaveTypesError, setLeaveTypesError] = useState(false);
+
+  // CL / EL clubbing: Casual Leave first, then Earned Leave, then Loss of Pay (GET /leave-requests/clubbing).
+  const [clubbing, setClubbing] = useState(null);
 
   const [loading, setLoading] = useState(false);
 
@@ -189,11 +193,15 @@ function EmpLeave() {
       //   leaveApi.getMyApplications(),
       //   getEmployeeLeaveTypes(),
       // ]);
-      const [balRes, appsRes, typesRes] = await Promise.allSettled([
+      const [balRes, appsRes, typesRes, clubRes] = await Promise.allSettled([
   leaveApi.getMyBalances(),
   listMyLeaveRequests(),
   loadEmployeeLeaveTypes(),
+  loadMyClubbing(),
 ]);
+
+      // Clubbing is optional: if the call fails the card is simply not shown.
+      setClubbing(clubRes.status === "fulfilled" ? clubRes.value : null);
 
       // Existing balances API.
       if (balRes.status === "fulfilled" && balRes.value) {
@@ -450,6 +458,74 @@ function EmpLeave() {
         </div>
       </div>
 
+      {/* CL / EL clubbing — how leave is deducted once Casual Leave is used up. */}
+      {clubbing?.enabled && (
+        <Card className="shadow-card">
+          <CardContent className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers className="text-primary h-4 w-4" />
+                <span className="text-sm font-semibold">CL / EL clubbing</span>
+                {clubbing.rule && (
+                  <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
+                    {clubbing.rule}
+                  </Badge>
+                )}
+              </div>
+              <span className="text-muted-foreground text-xs">Applied automatically when you apply</span>
+            </div>
+
+            <div className="flex flex-wrap items-stretch gap-2">
+              {clubbing.order.map((b, i) => (
+                <div key={b.code + b.leaveType} className="flex items-stretch gap-2">
+                  {i > 0 && <ArrowRight className="text-muted-foreground h-4 w-4 self-center" />}
+                  <div className="border-border min-w-[150px] rounded-lg border px-3 py-2">
+                    <div className="text-muted-foreground text-[11px]">
+                      {i + 1}. {b.leaveType}
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span
+                        className={`text-lg leading-none font-bold ${b.remaining <= 0 ? "text-destructive" : "text-foreground"}`}
+                      >
+                        {b.remaining}
+                      </span>
+                      <span className="text-muted-foreground text-[11px]">
+                        of {b.total} {b.code} left
+                      </span>
+                    </div>
+                    <div className="text-muted-foreground text-[10px]">
+                      {b.used} used · {b.pending} on hold
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {clubbing.lopAvailable && (
+                <div className="flex items-stretch gap-2">
+                  {clubbing.order.length > 0 && (
+                    <ArrowRight className="text-muted-foreground h-4 w-4 self-center" />
+                  )}
+                  <div className="border-destructive/30 bg-destructive/5 min-w-[150px] rounded-lg border px-3 py-2">
+                    <div className="text-muted-foreground text-[11px]">
+                      {clubbing.order.length + 1}. Loss of Pay (LOP)
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-lg leading-none font-bold">{clubbing.lopUsed}</span>
+                      <span className="text-muted-foreground text-[11px]">LOP day(s) taken</span>
+                    </div>
+                    <div className="text-muted-foreground text-[10px]">
+                      {clubbing.lopPending} on hold · unpaid
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <p className="text-muted-foreground text-xs">{clubbing.note}</p>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Existing employee leave request table — unchanged. */}
       <Card className="shadow-card overflow-hidden">
         <div className="border-border flex items-center justify-between border-b p-4">
@@ -481,7 +557,17 @@ function EmpLeave() {
                   onClick={() => handleOpenDetail(r)}
                 >
                   <td className="p-3 font-medium">{r.id}</td>
-                  <td className="p-3">{r.leaveType}</td>
+                  <td className="p-3">
+                    {r.leaveType}
+                    {r.clubbing && (
+                      <div
+                        className="text-muted-foreground mt-0.5 text-[11px] whitespace-nowrap"
+                        title={r.deductedAs}
+                      >
+                        Clubbed · {r.clubbing.summary}
+                      </div>
+                    )}
+                  </td>
 
                   <td className="p-3 whitespace-nowrap">
                     {r.from} → {r.to}
@@ -608,8 +694,9 @@ function EmpLeave() {
             </Badge>
           }
           record={detail}
-          hide={["employee", "empId"]}
+          hide={["employee", "empId", "clubbing"]}
           labels={{
+            deductedAs: "Deducted as (clubbing)",
             from: "From date",
             to: "To date",
             dayPart: "Day part",
@@ -638,6 +725,7 @@ function EmpLeave() {
                 "appliedOn",
                 "appliedBy",
                 "status",
+                "deductedAs",
               ],
             },
             {
