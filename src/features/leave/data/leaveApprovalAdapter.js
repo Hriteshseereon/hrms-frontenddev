@@ -41,7 +41,7 @@ export const fromApproval = (r = {}, level = "manager") => {
     _attachments: attachments,
     status: r.status ?? "",
     statusLabel: r.status_label ?? "",
-    stage: r.stage ?? "", // manager | hr | CLOSED: who has to decide next
+    stage: r.stage ?? "", // manager | hr | CLOSED
     _level: level, // which API this row came from: "manager" | "hr"
     statusNote: r.status_note ?? "",
     decisionReason: r.decision_reason ?? "",
@@ -62,9 +62,9 @@ const itemsOf = (res) => {
 };
 
 /**
- * Requests the logged-in user reviews, from both steps of the flow:
- *   GET /leave-approvals      first step (manager)
- *   GET /hr-leave-approvals   second step (HR Manager)
+ * Requests the logged-in user reviews. Manager and HR approve side by side, in either order:
+ *   GET /leave-approvals      the Manager's approval
+ *   GET /hr-leave-approvals   the HR Manager's approval
  * A person may be only a manager, only an HR Manager or both. The HR list answers 403 to everyone who is not an
  * HR Manager, which is normal and just means there is nothing to show from that step.
  */
@@ -88,9 +88,6 @@ export async function listLeaveApprovals(params = {}) {
     items
       .filter((r) => r && typeof r === "object")
       .map((r) => fromApproval(r, level))
-      // The HR step only handles what the manager has already approved: a request still waiting for the
-      // manager ("Pending at Manager") is not shown in the HR list.
-      .filter((row) => !(level === "hr" && row.status === "Pending" && row.stage === "manager"))
       .forEach((row) => {
         const key = row._apiId ?? row.id;
         const seen = rows.get(key);

@@ -22,11 +22,12 @@ import { useScreenActions } from "@/features/auth/data/module-access";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 /**
- * Leave Applications (approver view), two steps:
- *  1. Manager  — GET /leave-approvals,    POST /leave-approvals/{id}/approve | reject
- *  2. HR       — GET /hr-leave-approvals, POST /hr-leave-approvals/{id}/approve | reject
- * A manager's approval passes the request to the HR Manager ("Approved by Manager, Pending at HR Manager");
- * a manager's rejection ends it and HR never sees it. Which buttons show comes from the server
+ * Leave Applications (approver view), two approvals side by side:
+ *  Manager  — GET /leave-approvals,    POST /leave-approvals/{id}/approve | reject
+ *  HR       — GET /hr-leave-approvals, POST /hr-leave-approvals/{id}/approve | reject
+ * Both get the buttons as soon as a request is applied and may act in either order. It is Approved once both have
+ * approved and Rejected as soon as either rejects. The status text reports the other side: the Manager sees
+ * "Awaiting HR Approval" / "Rejected by HR", HR sees "Awaiting Manager Approval" / "Rejected by Manager". Which buttons show comes from the server
  * (`actions.can_approve` / `can_reject`), so a person only acts on the step that belongs to them.
  */
 
@@ -85,8 +86,8 @@ export function LeaveApplicationsTab() {
       setRows((list) => list.map((r) => (r._apiId === saved._apiId ? saved : r)));
       toast.success(
         decision.action === "Approved"
-          ? saved.stage === "hr"
-            ? `Leave request ${decision.row.id} approved and sent to the HR Manager`
+          ? saved.status === "Pending"
+            ? `Leave request ${decision.row.id}: ${saved.statusLabel}`
             : `Leave request ${decision.row.id} approved`
           : `Leave request ${decision.row.id} rejected`,
       );
@@ -291,7 +292,7 @@ export function LeaveApplicationsTab() {
                       </div>
                     )}
                     {a.status !== "Pending" && a.status !== "Cancelled" && a.statusLabel && a.statusLabel !== a.status && (
-                      // e.g. "Rejected by Manager", "Approved by HR Manager"
+                      // e.g. "Approved by HR", "Rejected by Manager"
                       <div className="text-muted-foreground mt-1 text-[11px] font-medium">
                         {a.statusLabel}
                       </div>
@@ -299,7 +300,9 @@ export function LeaveApplicationsTab() {
                     {a.status === "Pending" && (a.statusLabel || a.statusNote) && (
                       <div
                         className={`mt-1 text-[11px] ${
-                          a.stage === "hr" ? "text-primary font-medium" : "text-muted-foreground"
+                          a.statusLabel.startsWith("Approved by")
+                            ? "text-primary font-medium"
+                            : "text-muted-foreground"
                         }`}
                       >
                         {a.statusLabel || a.statusNote}
