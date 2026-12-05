@@ -554,6 +554,9 @@ function RunDetail({ runId, onBack, onChanged }) {
   const canApproveP = payrollAccess.can("Approve");
   const canRejectPayroll = payrollAccess.can("Reject");
   const canProcess = payrollAccess.can("Process");
+  // Finance tells HR the salary is processed; HR then marks the run paid (two actions of the Payroll screen)
+  const canSalaryProcessed = payrollAccess.can("Salary Processed");
+  const canMarkPaid = payrollAccess.can("Mark as Paid");
   const canPublishPayslips = payrollAccess.can("Publish");
   const next = run.next_action ?? {};
   const t = run.totals ?? {};
@@ -650,21 +653,46 @@ function RunDetail({ runId, onBack, onChanged }) {
           </>
         )}
         {canProcess && s === "Approved" && (
-          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.process(run.id), "Payroll processed — payslips created")}>
+          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.process(run.id), "Payroll processed")}>
             <Check className="h-4 w-4" /> Process payroll
           </Button>
         )}
-        {canProcess && s === "Processed" && (
+        {/* Finance: tell HR the salary is processed (the note shows in History) */}
+        {canSalaryProcessed && s === "Processed" && !run.salary_processed && (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              setPrompt({
+                title: "Salary processed",
+                label: "Note for HR",
+                required: true,
+                confirmLabel: "Inform HR",
+                run: (text) => act(() => payrollRunApi.salaryProcessed(run.id, text), "HR informed — salary processed"),
+              })
+            }
+          >
+            <Send className="h-4 w-4" /> Salary processed
+          </Button>
+        )}
+        {s === "Processed" && !run.salary_processed && canMarkPaid && !canSalaryProcessed && (
+          <span className="text-muted-foreground text-xs">Waiting for Finance to confirm the salary is processed</span>
+        )}
+        {s === "Processed" && run.salary_processed && canSalaryProcessed && !canMarkPaid && (
+          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to mark the run paid</span>
+        )}
+        {/* HR: mark paid — this generates every employee's salary slip */}
+        {canMarkPaid && s === "Processed" && run.salary_processed && (
           <Button
             size="sm"
             disabled={busy}
             onClick={() =>
               setPrompt({
                 title: "Mark as paid",
-                label: "Payment reference",
-                required: true,
+                label: "Payment reference (optional)",
+                required: false,
                 confirmLabel: "Mark paid",
-                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Marked as paid"),
+                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Marked as paid — salary slips generated"),
               })
             }
           >
@@ -725,7 +753,8 @@ function RunDetail({ runId, onBack, onChanged }) {
               {slipsPublished ? "Salary slips generated" : "Generate salary slips"}
             </Button>
           )}
-          <Stepper run={run} showDecisionMessages />
+          {/* the approval box is for HR; the Finance portal does not show it */}
+          {!(canSalaryProcessed && !canMarkPaid) && <Stepper run={run} showDecisionMessages />}
           {["Processed", "Paid"].includes(s) && payrollAccess.can("Export") && (
             <Button
               size="sm"
@@ -847,11 +876,6 @@ function RunDetail({ runId, onBack, onChanged }) {
               <Search className="text-muted-foreground h-4 w-4" />
               <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} placeholder="Search name or code…" className="h-6 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0" />
             </div>
-            <select value={state} onChange={(e) => { setState(e.target.value); setPage(1); }} className="border-input bg-background h-9 rounded-md border px-2 text-sm">
-              <option value="">All rows</option>
-              <option value="error">With errors</option>
-              <option value="ok">Clean</option>
-            </select>
           </CardContent>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
