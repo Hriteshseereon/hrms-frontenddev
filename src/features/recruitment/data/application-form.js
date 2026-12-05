@@ -1,17 +1,128 @@
 // Each job post has its own application form: which standard fields it asks for, its own questions and its theme.
 
 /** Always asked: name, email, phone and CV. These can be required, optional or hidden per job. */
+// Limits stay within the API's: text 150 characters, cover note and answers 5000, experience 60 years, notice 365 days.
 export const FORM_FIELDS = [
-  { key: "location", label: "Current location" },
-  { key: "currentCompany", label: "Current company" },
-  { key: "education", label: "Highest education" },
-  { key: "experienceYears", label: "Total experience (years)", number: true, step: "0.5" },
-  { key: "noticeDays", label: "Notice period (days)", number: true, whole: true },
-  { key: "currentCtc", label: "Current CTC (₹ per year)", number: true },
-  { key: "expectedCtc", label: "Expected CTC (₹ per year)", number: true },
-  { key: "skills", label: "Skills", help: "Separate with commas, e.g. React, Node.js, SQL" },
-  { key: "coverNote", label: "Cover note", long: true },
+  { key: "location", label: "Current location", maxLength: 150, place: true },
+  { key: "currentCompany", label: "Current company", maxLength: 150, text: true },
+  { key: "education", label: "Highest education", maxLength: 150, text: true },
+  {
+    key: "experienceYears",
+    label: "Total experience (years)",
+    number: true,
+    step: "0.5",
+    max: 60,
+    decimals: 1,
+  },
+  { key: "noticeDays", label: "Notice period (days)", number: true, whole: true, max: 365 },
+  {
+    key: "currentCtc",
+    label: "Current CTC (₹ per year)",
+    number: true,
+    max: 100000000,
+    decimals: 2,
+  },
+  {
+    key: "expectedCtc",
+    label: "Expected CTC (₹ per year)",
+    number: true,
+    max: 100000000,
+    decimals: 2,
+  },
+  {
+    key: "skills",
+    label: "Skills",
+    help: "Separate with commas, e.g. React, Node.js, SQL",
+    maxLength: 1000,
+  },
+  { key: "coverNote", label: "Cover note", long: true, maxLength: 5000 },
 ];
+
+/* ------------------------------ Rules of the apply form ------------------------------ */
+export const NAME_MAX = 150;
+export const EMAIL_MAX = 150;
+export const ANSWER_MAX = 5000;
+const SKILL_MAX = 50;
+const SKILLS_MAX = 30;
+
+/** Full name: letters (any language), spaces, dot, apostrophe and hyphen; at least two letters. */
+export function nameError(v) {
+  const name = v.trim().replace(/\s+/g, " ");
+  if (!name) return "This is a required question";
+  if (name.length > NAME_MAX) return `Must be ${NAME_MAX} characters or fewer`;
+  if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(name))
+    return "Use letters only; spaces, dots, apostrophes and hyphens are allowed";
+  if ((name.match(/\p{L}/gu) ?? []).length < 2) return "Enter your full name";
+  return null;
+}
+
+/** Email: one @, a domain with a dot, no spaces or doubled dots. */
+export function emailError(v) {
+  const email = v.trim();
+  if (!email) return "This is a required question";
+  if (email.length > EMAIL_MAX) return `Must be ${EMAIL_MAX} characters or fewer`;
+  if (
+    !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(
+      email,
+    ) ||
+    /\.\./.test(email) ||
+    /^\.|\.@/.test(email)
+  )
+    return "Must be a valid email address, e.g. name@example.com";
+  return null;
+}
+
+/** Characters a phone number may be typed with. */
+export const phoneChars = (v) => v.replace(/[^\d+\s-]/g, "").replace(/(?!^)\+/g, "");
+
+/**
+ * Mobile number: 10 to 15 digits with an optional leading + and country code (the API's rule).
+ * An Indian number (10 digits, or +91 / 91 and 10 digits) must start with 6, 7, 8 or 9.
+ */
+export function phoneError(v) {
+  const raw = v.trim();
+  if (!raw) return "This is a required question";
+  const phone = raw.replace(/[\s-]/g, "");
+  if (!/^\+?\d+$/.test(phone)) return "Use digits only, with an optional + at the start";
+  const digits = phone.replace("+", "");
+  if (digits.length < 10 || digits.length > 15) return "Must be 10 to 15 digits";
+  const indian =
+    (!phone.startsWith("+") && digits.length === 10) ||
+    (digits.length === 12 && digits.startsWith("91"));
+  if (indian && !/^[6-9]/.test(digits.slice(-10)))
+    return "Must be a valid mobile number starting with 6, 7, 8 or 9";
+  if (/^(\d)\1+$/.test(digits.slice(-10))) return "Must be a valid mobile number";
+  return null;
+}
+
+/** Errors of one standard field's value, required or not. */
+function fieldError(f, v) {
+  const s = String(v ?? "").trim();
+  if (!s) return null;
+  if (f.maxLength && s.length > f.maxLength) return `Must be ${f.maxLength} characters or fewer`;
+  if (f.place && !/^[\p{L}\p{M}][\p{L}\p{M}\d .,'’()/-]*$/u.test(s))
+    return "Enter a city or place name";
+  if (f.text && !/[\p{L}\d]/u.test(s)) return "Enter a valid answer";
+  if (f.number) {
+    const n = Number(s);
+    if (!Number.isFinite(n) || n < 0) return "Must be 0 or more";
+    if (f.whole && !Number.isInteger(n)) return "Must be a whole number";
+    if (f.max != null && n > f.max) return `Must be ${f.max.toLocaleString("en-IN")} or less`;
+    const places = (s.split(".")[1] ?? "").length;
+    if (f.decimals != null && places > f.decimals)
+      return f.decimals === 1 ? "Use at most one decimal place" : "Use at most two decimal places";
+  }
+  if (f.key === "skills") {
+    const skills = s
+      .split(/[,;\n]/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (skills.some((x) => x.length > SKILL_MAX))
+      return `Each skill must be ${SKILL_MAX} characters or fewer`;
+    if (skills.length > SKILLS_MAX) return `Enter at most ${SKILLS_MAX} skills`;
+  }
+  return null;
+}
 
 export const QUESTION_TYPES = [
   { value: "short", label: "Short answer" },
@@ -65,7 +176,8 @@ export const newQuestion = () => ({
   description: "",
   type: "choice",
   required: false,
-  options: ["Option 1", "Option 2"],
+  // Blank: "Option 1", "Option 2" are only the placeholders HR types over.
+  options: ["", ""],
 });
 export const copyQuestion = (q) => ({
   ...q,
@@ -102,11 +214,12 @@ export function answerErrors(form, values, answers) {
     const mode = form.fields[f.key];
     if (mode === "hidden") continue;
     const v = values[f.key];
-    if (mode === "required" && (blank(v) || (f.key === "skills" && !v.replace(/[,\s]/g, ""))))
+    if (mode === "required" && (blank(v) || (f.key === "skills" && !v.replace(/[,;\s]/g, ""))))
       e[f.key] = "This is a required question";
-    else if (f.number && !blank(v) && !(Number(v) >= 0)) e[f.key] = "Must be 0 or more";
-    else if (f.whole && !blank(v) && !Number.isInteger(Number(v)))
-      e[f.key] = "Must be a whole number";
+    else {
+      const problem = fieldError(f, v);
+      if (problem) e[f.key] = problem;
+    }
   }
   for (const q of form.questions) {
     const v = answers[q.id];
@@ -115,6 +228,8 @@ export function answerErrors(form, values, answers) {
       if (q.required) e[q.id] = "This is a required question";
     } else if (allowed && ![].concat(v).every((x) => allowed.includes(x)))
       e[q.id] = "Choose from the listed options";
+    else if (!allowed && String(v).trim().length > ANSWER_MAX)
+      e[q.id] = `Must be ${ANSWER_MAX} characters or fewer`;
   }
   return e;
 }

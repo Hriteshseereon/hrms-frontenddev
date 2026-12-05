@@ -1,4 +1,4 @@
-// Integration of the Create / Edit job form's dropdowns and of the job's location.
+// Integration of the Create / Edit job form's dropdowns. The location is picked from Master Data › Job locations.
 import { useEffect, useState } from "react";
 import jobFormOptionsApi from "@/api/jobFormOptionsApi";
 import jobPostingApi from "@/api/jobPostingApi";
@@ -7,9 +7,7 @@ import {
   apiErrorText,
   bodyOf,
   branchesOf,
-  findLocation,
   pageOf,
-  toLocationPayload,
   toOptions,
 } from "@/features/recruitment/data/job_posting_adapter";
 
@@ -30,7 +28,7 @@ const EMPTY = {
   priorities: [],
   rounds: [],
   branches: [],
-  company: null,
+  locations: [],
   errors: {},
 };
 
@@ -46,16 +44,13 @@ export function useJobFormOptions(open) {
     const calls = {
       jobTypes: allPages(jobFormOptionsApi.getJobTypes, 200),
       departments: allPages(jobFormOptionsApi.getDepartments, 100),
-      grades: allPages(jobFormOptionsApi.getPayGrades, 100),
       priorities: jobPostingApi.getPriorities().then(bodyOf),
       rounds: allPages(
         (p) => jobFormOptionsApi.getInterviewRounds({ ...p, status: "Active", sort_order: "asc" }),
         100,
       ),
       branches: jobFormOptionsApi.getBranches().then(branchesOf),
-      company: companyId
-        ? jobFormOptionsApi.getCompany(companyId).then(bodyOf)
-        : Promise.resolve(null),
+      locations: allPages(jobFormOptionsApi.getJobLocations, 200),
     };
     Promise.allSettled(Object.values(calls)).then((results) => {
       if (!live) return;
@@ -73,12 +68,4 @@ export function useJobFormOptions(open) {
   }, [open, companyId]);
 
   return state;
-}
-
-/** The backend stores a Job Location id: the one named like the address, created the first time it is needed. */
-export async function ensureJobLocation(location) {
-  const rows = await allPages(jobFormOptionsApi.getJobLocations, 200);
-  const found = findLocation(rows, location.name);
-  if (found) return found.id;
-  return bodyOf(await jobFormOptionsApi.createJobLocation(toLocationPayload(location))).id;
 }

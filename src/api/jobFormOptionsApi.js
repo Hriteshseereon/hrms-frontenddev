@@ -20,15 +20,8 @@ const jobFormOptionsApi = {
   // GET /branches
   getBranches: () => get("/branches"),
 
-  // GET /super-admin/companies/{id}
-  getCompany: (id) => get(`/super-admin/companies/${encodeURIComponent(id)}`),
-
-  // GET /recruitment/job-locations (page_size up to 200)
+  // GET /recruitment/job-locations (page_size up to 200): Master Data › Job locations
   getJobLocations: (params) => get("/recruitment/job-locations", params),
-
-  // POST /recruitment/job-locations
-  createJobLocation: (payload) =>
-    SuperAdmin_axios.post("/recruitment/job-locations", payload, { skipAccessNotice: true }),
 };
 
 export default jobFormOptionsApi;

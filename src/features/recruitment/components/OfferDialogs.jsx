@@ -1,6 +1,6 @@
 // HR's side of an online candidate's offer: send the offer letter, follow the answer, check the personal details and
 // documents. Also the list of those candidates on the Offers step.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Download, FileSignature, RefreshCw, Send, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
@@ -38,6 +38,7 @@ import {
 } from "@/features/recruitment/data/job_posting_adapter";
 import { PREVIOUS_FIELDS } from "@/features/recruitment/data/careers_adapter";
 import {
+  fetchJob,
   openOfferFile,
   resendOfferLink,
   reviewOfferDetails,
@@ -164,10 +165,27 @@ function OfferForm({ a, offer, onCancel, onSent }) {
   const orgId = useActiveOrgId();
   const entity = useOrgs().find((o) => o.id === orgId);
   const job = useScopedJobPosts().find((j) => j.id === a.jobId);
-  const [f, setF] = useState(() => offerForm(a, job, entity?.legalName, offer));
+  // The company the job post was created for (from the job post API); the workspace name only as a fallback.
+  const [f, setF] = useState(() => offerForm(a, job, job?.companyName || entity?.legalName, offer));
   const [tried, setTried] = useState(false);
   const [busy, run] = useAction();
   const errors = offerErrors(f);
+  // Only the job post's details carry its company: read them for a new offer whose company is not known yet.
+  const jobId = a.jobId;
+  useEffect(() => {
+    if (offer || job?.companyName) return undefined;
+    let live = true;
+    fetchJob(jobId).then(
+      (row) =>
+        live &&
+        row.companyName &&
+        setF((p) => (p.company ? p : { ...p, company: row.companyName })),
+      () => {}, // the field stays editable: HR can type it
+    );
+    return () => {
+      live = false;
+    };
+  }, [offer, job?.companyName, jobId]);
   const send = async (event) => {
     event.preventDefault();
     setTried(true);
@@ -199,8 +217,8 @@ function OfferForm({ a, offer, onCancel, onSent }) {
         ))}
       </div>
       <p className="text-muted-foreground text-xs">
-        The candidate gets an e-mail with the offer letter (PDF) and two personal links: one to
-        acknowledge the letter, one for their details and documents.
+        The candidate gets an e-mail with the offer letter (PDF) and one personal link for their
+        details and documents. Submitting them accepts the offer.
         {offer && " Sending again replaces the earlier offer and its link."}
       </p>
       <DialogFooter>

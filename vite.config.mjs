@@ -19,6 +19,8 @@ export default defineConfig({
 
   server: {
     port: 3002,
+    // The backend's `python run.py --share` opens a Cloudflare tunnel to this server for candidate links.
+    allowedHosts: [".trycloudflare.com"],
     proxy: {
       "/api": {
         target: "http://127.0.0.1:8000",
@@ -29,6 +31,7 @@ export default defineConfig({
 
   preview: {
     port: 3002,
+    allowedHosts: [".trycloudflare.com"],
   },
 
   build: {

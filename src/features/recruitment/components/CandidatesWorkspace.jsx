@@ -6,6 +6,7 @@ import { attachmentOf, attachmentStore, isImageName, isPdfName } from "@/lib/att
 import { captureFiles } from "@/lib/attachments";
 import Link from "@/lib/router";
 import {
+  SHOW_ATS,
   interviewProgress,
   openInterview,
   toDecisionMail,
@@ -185,7 +186,8 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
             <h2 className="text-lg font-semibold">Step 2 · Candidates applied</h2>
             <p className="text-muted-foreground text-sm">
               Applicants from the careers portal, LinkedIn, Naukri, referrals and agencies. Pass
-              screening yourself or run the ATS screening; those who pass move to Step 3.
+              screening yourself{SHOW_ATS && " or run the ATS screening"}; those who pass move to
+              Step 3.
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
@@ -222,26 +224,30 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">ATS cut-off</Label>
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              className="h-9 w-20"
-              value={cutoff}
-              onChange={(e) =>
-                setCutoff(Math.min(100, Math.max(0, Math.round(+e.target.value || 0))))
-              }
-            />
-          </div>
-          <Button
-            className="bg-gradient-emerald shadow-premium h-9 text-white"
-            disabled={running}
-            onClick={runAts}
-          >
-            <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run ATS screening"}
-          </Button>
+          {SHOW_ATS && (
+            <>
+              <div className="space-y-1">
+                <Label className="text-xs">ATS cut-off</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="h-9 w-20"
+                  value={cutoff}
+                  onChange={(e) =>
+                    setCutoff(Math.min(100, Math.max(0, Math.round(+e.target.value || 0))))
+                  }
+                />
+              </div>
+              <Button
+                className="bg-gradient-emerald shadow-premium h-9 text-white"
+                disabled={running}
+                onClick={runAts}
+              >
+                <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run ATS screening"}
+              </Button>
+            </>
+          )}
         </CardContent>
       </Card>
       <div className="flex flex-wrap gap-1">
@@ -267,7 +273,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           </Button>
         ))}
       </div>
-      {job && (
+      {SHOW_ATS && job && (
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
           <Info className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0">
@@ -311,7 +317,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                   "Exp / notice",
                   "Current → expected CTC",
                   "Skills",
-                  "ATS",
+                  SHOW_ATS && "ATS",
                   "Stage",
                   "",
                 ]
@@ -327,7 +333,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               {rows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={lockedJobId ? 9 : 10}
+                    colSpan={(lockedJobId ? 9 : 10) - (SHOW_ATS ? 0 : 1)}
                     className="text-muted-foreground p-8 text-center"
                   >
                     {candidates.loading
@@ -380,29 +386,31 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                       </div>
                     </td>
                     <td className="max-w-[200px] p-3 text-xs">{a.skills.join(", ")}</td>
-                    <td className="p-3">
-                      {a.ats ? (
-                        <div title={a.ats.reasons.join("\n")}>
-                          <div
-                            className={cn(
-                              "text-lg font-bold",
-                              a.ats.score >= 80
-                                ? "text-primary"
-                                : a.ats.score >= 65
-                                  ? ""
-                                  : "text-destructive",
-                            )}
-                          >
-                            {a.ats.score}
+                    {SHOW_ATS && (
+                      <td className="p-3">
+                        {a.ats ? (
+                          <div title={a.ats.reasons.join("\n")}>
+                            <div
+                              className={cn(
+                                "text-lg font-bold",
+                                a.ats.score >= 80
+                                  ? "text-primary"
+                                  : a.ats.score >= 65
+                                    ? ""
+                                    : "text-destructive",
+                              )}
+                            >
+                              {a.ats.score}
+                            </div>
+                            <div className="text-muted-foreground max-w-[160px] text-[10px]">
+                              {a.ats.remarks}
+                            </div>
                           </div>
-                          <div className="text-muted-foreground max-w-[160px] text-[10px]">
-                            {a.ats.remarks}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">—</span>
-                      )}
-                    </td>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </td>
+                    )}
                     <td className="p-3">
                       <Badge variant="outline" className={stageTone(a.stage)}>
                         {progress?.label ?? stageLabel(a.stage)}
@@ -797,7 +805,7 @@ function CvDialog({ a, onClose }) {
                   {shown(a, "noticeDays", days)}
                 </div>
               </div>
-              {a.ats && (
+              {SHOW_ATS && a.ats && (
                 <div className="border-primary/30 bg-primary/5 rounded-lg border p-3">
                   <div className="font-semibold">
                     ATS score {a.ats.score} — {a.ats.remarks}
@@ -825,7 +833,7 @@ function CvDialog({ a, onClose }) {
                     title: `CV — ${a.name}`,
                     reference: a.code || a.id,
                     // Written by the candidate: escaped, or it would run as code in HR's session.
-                    bodyHtml: `<p><b>${esc(a.jobTitle)}</b> · ${esc(a.source)} · ${esc(a.email)} · ${esc(a.phone)}</p><p>${esc(a.coverNote || "")}</p><p><b>Skills:</b> ${esc(a.skills.join(", "))}</p><p><b>Experience:</b> ${shown(a, "experienceYears", years)} · ${esc(a.currentCompany)}<br/><b>Education:</b> ${esc(a.education)}<br/><b>CTC:</b> ${shown(a, "currentCtc", rupees)} → ${shown(a, "expectedCtc", rupees)} · notice ${shown(a, "noticeDays", days)}</p>${a.ats ? `<p><b>ATS ${a.ats.score}</b> — ${esc(a.ats.remarks)}<br/>${a.ats.reasons.map(esc).join("<br/>")}</p>` : ""}`,
+                    bodyHtml: `<p><b>${esc(a.jobTitle)}</b> · ${esc(a.source)} · ${esc(a.email)} · ${esc(a.phone)}</p><p>${esc(a.coverNote || "")}</p><p><b>Skills:</b> ${esc(a.skills.join(", "))}</p><p><b>Experience:</b> ${shown(a, "experienceYears", years)} · ${esc(a.currentCompany)}<br/><b>Education:</b> ${esc(a.education)}<br/><b>CTC:</b> ${shown(a, "currentCtc", rupees)} → ${shown(a, "expectedCtc", rupees)} · notice ${shown(a, "noticeDays", days)}</p>${SHOW_ATS && a.ats ? `<p><b>ATS ${a.ats.score}</b> — ${esc(a.ats.remarks)}<br/>${a.ats.reasons.map(esc).join("<br/>")}</p>` : ""}`,
                   })
                 }
               >

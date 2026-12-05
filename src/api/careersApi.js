@@ -1,8 +1,25 @@
 // careersApi.js — public apply page. Endpoints only, no login and no token.
 import axios from "axios";
 
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+/**
+ * A candidate who opens the page through the public tunnel (`python run.py --share`) cannot reach this computer's
+ * 127.0.0.1: the API is then asked on the same site, and the dev server's /api proxy passes it to the backend.
+ */
+function apiBase() {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  try {
+    const api = new URL(configured);
+    if (LOOPBACK.test(api.hostname) && !LOOPBACK.test(window.location.hostname))
+      return api.pathname;
+  } catch {
+    /* a relative base already goes through this site */
+  }
+  return configured;
+}
+
 // A plain client: the shared one attaches the HR token and redirects to sign-in on 401.
-const http = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL, timeout: 60000 });
+const http = axios.create({ baseURL: apiBase(), timeout: 60000 });
 
 /* ========================================================================== */
 /* Candidate application form (public)                                        */

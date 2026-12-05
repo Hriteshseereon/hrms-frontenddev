@@ -1785,11 +1785,11 @@ const GROUPS = [
   {
     group: "Company configuration",
     items: [
-      { key: "departments", label: "Department", icon: Building },
-      { key: "designations", label: "Designation", icon: FileBadge },
       { key: "deptgrades", label: "Department Grade", icon: Layers },
       { key: "categories", label: "Category", icon: Tags },
       { key: "sections", label: "Department Section", icon: Network },
+      { key: "departments", label: "Department", icon: Building },
+      { key: "designations", label: "Designation", icon: FileBadge },
     ],
   },
   {

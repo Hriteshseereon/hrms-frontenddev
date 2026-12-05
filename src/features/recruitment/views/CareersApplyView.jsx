@@ -5,7 +5,14 @@ import { AlertCircle, FileText, Upload, X } from "lucide-react";
 import { useParams } from "@/lib/router";
 import {
   answerErrors,
+  ANSWER_MAX,
+  EMAIL_MAX,
+  emailError,
   FORM_FIELDS,
+  NAME_MAX,
+  nameError,
+  phoneChars,
+  phoneError,
   scalePoints,
 } from "@/features/recruitment/data/application-form";
 import {
@@ -31,18 +38,19 @@ const EMPTY = {
   consent: false,
 };
 
-/** The API's rule; spaces and hyphens are removed before sending. */
-const isPhone = (v) => /^\+?\d{10,15}$/.test(v.replace(/[\s-]/g, ""));
 const REQUIRED = "This is a required question";
 const cvFormats = (job) => job.cvTypes.map((t) => t.slice(1).toUpperCase()).join(" or ");
 
 function validate(f, cv, job, answers) {
   const e = {};
-  if (!f.name.trim()) e.name = REQUIRED;
-  if (!f.email.trim()) e.email = REQUIRED;
-  else if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) e.email = "Must be a valid email address";
-  if (!f.phone.trim()) e.phone = REQUIRED;
-  else if (!isPhone(f.phone)) e.phone = "Must be a valid mobile number of 10 to 15 digits";
+  for (const [key, check] of [
+    ["name", nameError],
+    ["email", emailError],
+    ["phone", phoneError],
+  ]) {
+    const problem = check(f[key]);
+    if (problem) e[key] = problem;
+  }
   Object.assign(e, answerErrors(job.form, f, answers));
   if (!cv) e.cv = REQUIRED;
   else if (!job.cvTypes.some((x) => cv.name.toLowerCase().endsWith(x)))
@@ -83,8 +91,15 @@ function CareersApply({ jobId }) {
 
   const clearError = (k) => setErrors((p) => ({ ...p, [k]: undefined }));
   const set = (k, v) => {
-    setForm((p) => ({ ...p, [k]: v }));
+    setForm((p) => ({ ...p, [k]: k === "phone" ? phoneChars(v) : v }));
     clearError(k);
+  };
+  // A field is checked when the candidate leaves it, so a mistake shows before Submit.
+  const check = (k) => {
+    if (!job) return;
+    const problem = validate(form, cv, job, answers)[k];
+    if (problem && String(form[k] ?? answers[k] ?? "").trim())
+      setErrors((p) => ({ ...p, [k]: problem }));
   };
   const answer = (id, v) => {
     setAnswers((p) => ({ ...p, [id]: v }));
@@ -198,6 +213,8 @@ function CareersApply({ jobId }) {
           error={errors.name}
           value={form.name}
           onChange={set}
+          onBlur={() => check("name")}
+          maxLength={NAME_MAX}
           autoComplete="name"
         />
         <TextCard
@@ -207,6 +224,8 @@ function CareersApply({ jobId }) {
           error={errors.email}
           value={form.email}
           onChange={set}
+          onBlur={() => check("email")}
+          maxLength={EMAIL_MAX}
           type="email"
           autoComplete="email"
         />
@@ -217,6 +236,9 @@ function CareersApply({ jobId }) {
           error={errors.phone}
           value={form.phone}
           onChange={set}
+          onBlur={() => check("phone")}
+          maxLength={20}
+          inputMode="tel"
           type="tel"
           autoComplete="tel"
         />
@@ -231,7 +253,17 @@ function CareersApply({ jobId }) {
             error={errors[f.key]}
             value={form[f.key]}
             onChange={set}
-            {...(f.number ? { type: "number", min: 0, step: f.step ?? "1" } : {})}
+            onBlur={() => check(f.key)}
+            maxLength={f.maxLength}
+            {...(f.number
+              ? {
+                  type: "number",
+                  min: 0,
+                  max: f.max,
+                  step: f.step ?? "1",
+                  inputMode: f.whole ? "numeric" : "decimal",
+                }
+              : {})}
           />
         ))}
         {job.form.questions.map((q) => (
@@ -470,7 +502,13 @@ function Line({ name, long, value, onChange, error, ...input }) {
     "aria-invalid": Boolean(error),
   };
   return long ? (
-    <textarea rows={2} className={cn(LINE, "block w-full resize-y")} {...common} />
+    <textarea
+      rows={2}
+      className={cn(LINE, "block w-full resize-y")}
+      {...common}
+      maxLength={input.maxLength}
+      onBlur={input.onBlur}
+    />
   ) : (
     <input className={cn(LINE, "w-full sm:w-1/2")} {...common} {...input} />
   );
@@ -557,6 +595,7 @@ function QuestionCard({ q, value, onChange, error }) {
           onChange={onChange}
           error={error}
           long={q.type === "paragraph"}
+          maxLength={ANSWER_MAX}
           {...(q.type === "number" ? { type: "number", step: "any" } : {})}
           {...(q.type === "date" || q.type === "time" ? { type: q.type } : {})}
         />
