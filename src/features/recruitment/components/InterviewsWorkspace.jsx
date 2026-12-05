@@ -58,6 +58,7 @@ import {
   hasOffer,
   interviewProgress,
   openInterview,
+  SHOW_ATS,
 } from "@/features/recruitment/data/job_posting_adapter";
 import {
   EvaluationsButton,
@@ -155,17 +156,19 @@ function ShortlistedTab({ rows }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
             <tr>
-              {["Candidate", "Job post", "Screening passed", "ATS", "Skills", ""].map((h) => (
-                <th key={h} className="p-3 text-left">
-                  {h}
-                </th>
-              ))}
+              {["Candidate", "Job post", "Screening passed", SHOW_ATS && "ATS", "Skills", ""]
+                .filter((h) => h !== false)
+                .map((h) => (
+                  <th key={h} className="p-3 text-left">
+                    {h}
+                  </th>
+                ))}
             </tr>
           </thead>
           <tbody className="divide-border divide-y">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="text-muted-foreground p-8 text-center">
+                <td colSpan={SHOW_ATS ? 6 : 5} className="text-muted-foreground p-8 text-center">
                   No candidates waiting — pass screening in{" "}
                   <Link href="/org/recruitment/candidates" className="text-primary underline">
                     Step 2
@@ -187,7 +190,7 @@ function ShortlistedTab({ rows }) {
                   {a.shortlist ? `${a.shortlist.how} · ${a.shortlist.on}` : "—"}
                   <div className="text-muted-foreground">{a.shortlist?.by}</div>
                 </td>
-                <td className="p-3 font-bold">{a.ats?.score ?? "—"}</td>
+                {SHOW_ATS && <td className="p-3 font-bold">{a.ats?.score ?? "—"}</td>}
                 <td className="max-w-[220px] p-3 text-xs">{a.skills.join(", ")}</td>
                 <td className="p-3 text-right">
                   <Button
@@ -580,7 +583,7 @@ function FinalisedTab({ rows }) {
         subtitle: `${a.jobTitle} · shortlisted ${a.finalisedOn ?? ""} by ${a.finalisedBy ?? ""}`,
         summary: [
           { label: "Average weighted", value: avg === null ? "—" : `${avg} %` },
-          { label: "ATS", value: String(a.ats?.score ?? "—") },
+          ...(SHOW_ATS ? [{ label: "ATS", value: String(a.ats?.score ?? "—") }] : []),
         ],
         columns: ["Round", "Evaluated by", "Date", "Scores", "Weighted %", "Result", "Feedback"],
         rows: a.interviews.map((i) => [
@@ -606,7 +609,7 @@ function FinalisedTab({ rows }) {
             ? `${Math.round(mine.reduce((t, c) => t + c.weightedPct, 0) / mine.length)} %`
             : "—",
         },
-        { label: "ATS", value: String(a.ats?.score ?? "—") },
+        ...(SHOW_ATS ? [{ label: "ATS", value: String(a.ats?.score ?? "—") }] : []),
         { label: "Expected CTC", value: inr(a.expectedCtc) },
       ],
       columns: [

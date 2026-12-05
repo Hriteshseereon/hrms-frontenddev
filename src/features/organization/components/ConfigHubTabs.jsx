@@ -1868,6 +1868,14 @@ export function AssessmentParamsTab({ screen } = {}) {
                 />{" "}
                 Mandatory in every scorecard
               </label>
+              {/* Same value as the table's Active switch; an inactive parameter is not scored in interviews. */}
+              <label className="flex items-center gap-2 text-sm">
+                <Switch
+                  checked={edit.active}
+                  onCheckedChange={(v) => setEdit({ ...edit, active: v })}
+                />{" "}
+                {edit.active ? "Active" : "Inactive"}
+              </label>
             </div>
           )}
           <DialogFooter>

@@ -1,5 +1,6 @@
-// Public page "Personal details and documents" (/offer/documents#<secret>) — no HRMS login. Open once the offer is
-// accepted on its own page (CandidateOfferView).
+// Public page "Personal details and documents" (/offer/documents#<secret>) — no HRMS login. The offer mail links
+// here only: submitting the details accepts the offer. The old acknowledge page (CandidateOfferView) still works for
+// links mailed before.
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -31,7 +32,19 @@ function Documents({ offer, token, onSaved }) {
         </CardContent>
       </Card>
 
-      {offer.status === "sent" && (
+      {offer.status === "sent" && offer.canEdit && (
+        <Card className="border-primary/30">
+          <CardContent className="space-y-1 p-4 text-sm">
+            <p className="font-semibold">Accept your offer by submitting your details</p>
+            <p className="text-muted-foreground text-xs">
+              Please read the offer letter attached to your e-mail. When you submit your details and
+              documents to HR, you accept the offer. Last day: {offer.validUntil}.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {offer.status === "sent" && !offer.canEdit && (
         <Message title="Please acknowledge your offer letter first">
           <p className="text-sm">This page opens after you accept the offer.</p>
           <Button className="bg-gradient-emerald text-white" asChild>

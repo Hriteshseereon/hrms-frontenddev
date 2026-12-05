@@ -25,7 +25,6 @@ import {
   apiErrorText,
   formOfJob,
   jdField,
-  jobLocation,
   locationField,
   removeJdField,
   toFields,
@@ -37,10 +36,7 @@ import {
   updateJob,
   useApplyLink,
 } from "@/features/recruitment/integration/useJobPostings";
-import {
-  ensureJobLocation,
-  useJobFormOptions,
-} from "@/features/recruitment/integration/useJobFormOptions";
+import { useJobFormOptions } from "@/features/recruitment/integration/useJobFormOptions";
 import { cn } from "@/lib/utils";
 
 const NONE = "none";
@@ -88,21 +84,17 @@ export function JobDialog({ job, onClose, onSaved }) {
   const [error, setError] = useState("");
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
 
-  // A new job is at its branch's (or company's) address. An existing job keeps its saved location unless changed.
-  const address = jobLocation(options, form.branchId);
   const moved = Boolean(job) && form.branchId !== job.branchId;
-  // Another branch means another address: the saved one no longer applies.
-  const saved = job?.locationId && !moved ? { id: job.locationId, name: job.location } : null;
-  const locations = [
-    ...(saved ? [saved] : []),
-    ...(address && !(saved && saved.name.toLowerCase() === address.name.toLowerCase())
-      ? [address]
-      : []),
-  ];
-  const location = locations.find((l) => l.id === locationId) ?? (saved || address);
   // A value switched off in Master Data is still shown on the job that has it.
   const withSaved = (list, id, name) =>
     id && name && !list.some((x) => x.id === id) ? [{ id, name }, ...list] : list;
+  // Locations come from Master Data › Job locations: those of the chosen branch and those of no branch.
+  const locations = withSaved(
+    options.locations.filter((l) => !l.branchId || !form.branchId || l.branchId === form.branchId),
+    job?.locationId,
+    job?.location,
+  );
+  const location = locations.find((l) => l.id === locationId) ?? null;
   const optional = (list) => (list.length ? [{ id: NONE, name: "None" }, ...list] : []);
   const pick = (k) => (v) => set(k, v === NONE ? "" : v);
 
@@ -116,7 +108,7 @@ export function JobDialog({ job, onClose, onSaved }) {
     try {
       const fields = toFields(form, job);
       if (moved) await moveJob(job, form.branchId);
-      if (location.source) Object.assign(fields, locationField(await ensureJobLocation(location)));
+      if (location.id !== job?.locationId) Object.assign(fields, locationField(location.id));
       if (jd) Object.assign(fields, jdField(jd));
       else if (removeJd) Object.assign(fields, removeJdField());
       if (job && !moved && !Object.keys(fields).length) {
@@ -208,13 +200,9 @@ export function JobDialog({ job, onClose, onSaved }) {
               onChange={setLocationId}
               options={locations}
               loading={options.loading}
-              error={form.branchId || saved ? null : options.errors.company}
-              placeholder="No address found"
-              empty={
-                form.branchId
-                  ? "This branch has no address. Add it in Edit Branch."
-                  : "The company has no address. Add it in Edit Company › Address & Contact."
-              }
+              error={options.errors.locations}
+              placeholder="Select location"
+              empty="No job locations. Add them in Master Data › Job locations."
             />
           </F>
           <F label="Number of positions" required>
@@ -283,17 +271,6 @@ export function JobDialog({ job, onClose, onSaved }) {
               type="number"
               value={form.maxSalary}
               onChange={(e) => set("maxSalary", e.target.value)}
-            />
-          </F>
-          <F label="Pay grade" full>
-            <MasterPick
-              value={form.gradeId}
-              onChange={pick("gradeId")}
-              options={optional(withSaved(options.grades, job?.gradeId, job?.grade))}
-              loading={options.loading}
-              error={options.errors.grades}
-              placeholder="Select pay grade"
-              empty="No pay grades."
             />
           </F>
         </Section>
@@ -380,7 +357,6 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
     ["Application deadline", job.deadline],
     ["Experience (yrs)", range(job.minExp, job.maxExp)],
     ["Salary (per year)", range(job.minSalary, job.maxSalary, inr)],
-    ["Pay grade", job.grade],
     [
       "Interview rounds",
       (job.rounds ?? []).map((r, i) => `${i + 1}. ${r.name}`).join("  →  "),
@@ -501,7 +477,7 @@ function RoundPicker({ value, onChange, options, saved, loading, error }) {
         options={left}
         loading={loading}
         error={error}
-        placeholder={value.length ? "Add the next round" : "Add the first round"}
+        placeholder="Add the job rounds"
         empty={options.length ? "All rounds are added." : "No interview rounds in Master Data yet."}
       />
     </>

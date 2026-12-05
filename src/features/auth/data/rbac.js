@@ -105,11 +105,11 @@ export const RBAC_MODULES = [
         { key: "workspace-settings", name: "Colours & Branding, Security & Notifications", actions: ["View", "Edit"] },
       ] },
       { key: "company-configuration", name: "Company Configuration", screens: [
-        { key: "department", name: "Department", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
-        { key: "designation", name: "Designation", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
         { key: "department-grade", name: "Department Grade", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
         { key: "category", name: "Category", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
         { key: "department-section", name: "Department Section", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
+        { key: "department", name: "Department", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
+        { key: "designation", name: "Designation", actions: ["Create", "View", "Edit","Delete", "Export","Bulk Upload"] },
       ] },
       { key: "documents", name: "Documents", screens: [
         { key: "doc-master", name: "Doc Master", actions: ["Create", "View", "Edit", "Delete"] },

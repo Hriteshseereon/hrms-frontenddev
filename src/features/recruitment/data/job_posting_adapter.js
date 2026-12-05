@@ -123,6 +123,9 @@ export function toFields(form, job) {
   return fields;
 }
 
+/** ATS score, the ATS screening run and the ATS columns are hidden for now: set to true to show them again. */
+export const SHOW_ATS = false;
+
 /** Single values -> API fields. */
 export const locationField = (id) => ({ location_id: id });
 export const jdField = (file) => ({ jd_file: file });
@@ -161,55 +164,19 @@ export function toOptions(value, companyId) {
       name: p.label,
     })),
     branches: (value.branches ?? []).filter(isActive).filter(ofCompany),
-    company: value.company ?? null,
+    locations: (value.locations ?? []).filter(isActive).filter(ofCompany).map(toLocationOption),
   };
 }
 export const branchesOf = (res) => listOf(res, ["items", "results", "branches", "data"]);
 
 /* ------------------------------------ Location ------------------------------------ */
-/** "Street, City, State, PIN". The street box often repeats the city or state, so each part is kept once. */
-function addressText(r) {
-  const seen = new Set();
-  return [r?.address, r?.city, r?.state, r?.pincode]
-    .flatMap((part) => String(part ?? "").split(","))
-    .map((part) => part.trim())
-    .filter((part) => {
-      const key = part.toLowerCase();
-      if (!part || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .join(", ");
+/** Job Location master row -> option: "Name · City", the city left out when the name already has it. */
+function toLocationOption(r) {
+  const name = String(r.name ?? "").trim();
+  const city = String(r.city ?? "").trim();
+  const withCity = city && !name.toLowerCase().includes(city.toLowerCase());
+  return { id: r.id, name: withCity ? `${name} · ${city}` : name, branchId: r.branch_id ?? "" };
 }
-
-/** Where the job is: the chosen branch's address, or the company's when no branch is chosen. Null when it has none. */
-export function jobLocation({ company, branches }, branchId) {
-  const source = branchId ? branches.find((b) => b.id === branchId) : company;
-  const name = addressText(source);
-  return name ? { id: `address:${source.id}`, name, source } : null;
-}
-
-const same = (a, b) =>
-  String(a ?? "")
-    .trim()
-    .toLowerCase() === b.trim().toLowerCase();
-const locationName = (name) => name.slice(0, 150);
-
-/** The Job Location named like the address, if there is one. */
-export const findLocation = (rows, name) =>
-  rows.find((l) => same(l.name, locationName(name)) && isActive(l)) ?? null;
-
-/** Address -> body of a new Job Location. */
-export const toLocationPayload = ({ name, source }) => ({
-  name: locationName(name),
-  address: String(source.address ?? "").slice(0, 500),
-  city: source.city || source.state || name.split(",")[0].slice(0, 100),
-  state: source.state ?? "",
-  country: source.country || "India",
-  postal_code: source.pincode ?? "",
-  remote_work: "No",
-  status: "Active",
-});
 
 /* ========================================================================== */
 /* Application form of a job post                                             */
@@ -354,7 +321,11 @@ export function toApplyLink(r) {
  * stranger's website. The job id is added because JOB-001 alone does not identify a job.
  */
 export function toShareLink(applyLink, jobId) {
-  const url = new URL(new URL(applyLink).pathname, window.location.origin);
+  const given = new URL(applyLink);
+  // `python run.py --share`: the backend's link is the public tunnel to this computer, which opens from anywhere.
+  const url = given.hostname.endsWith(".trycloudflare.com")
+    ? given
+    : new URL(given.pathname, window.location.origin);
   url.searchParams.set("job", jobId);
   return url.href;
 }

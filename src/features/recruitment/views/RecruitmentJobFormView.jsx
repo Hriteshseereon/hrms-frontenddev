@@ -577,7 +577,7 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
           onValueChange={(type) =>
             onChange({
               type,
-              options: hasOptions(type) && !q.options.length ? ["Option 1", "Option 2"] : q.options,
+              options: hasOptions(type) && !q.options.length ? ["", ""] : q.options,
             })
           }
         >
@@ -632,7 +632,7 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
           <button
             type="button"
             className="text-muted-foreground flex items-center gap-3 py-2 text-sm hover:underline"
-            onClick={() => onChange({ options: [...q.options, `Option ${q.options.length + 1}`] })}
+            onClick={() => onChange({ options: [...q.options, ""] })}
           >
             <Mark type={q.type} n={q.options.length + 1} /> Add option
           </button>

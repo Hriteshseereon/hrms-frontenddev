@@ -368,8 +368,8 @@ export function InterviewEvaluationDialog({ applicant, interview, onClose }) {
 
           {outcome === "pass" && !next && loaded.status === "ready" && (
             <p className="border-primary/30 bg-primary/5 rounded-lg border p-3 text-sm">
-              This is the final round: the candidate becomes <b>Shortlisted</b>. No e-mail is sent
-              now.
+              This is the final round: the candidate becomes <b>Shortlisted</b> and gets an e-mail
+              that they qualified this round and the team will get back to them soon.
             </p>
           )}
           {outcome === "pass" && next && (
