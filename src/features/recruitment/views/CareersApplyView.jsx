@@ -10,8 +10,9 @@ import {
   emailError,
   FORM_FIELDS,
   NAME_MAX,
+  PHONE_DIGITS,
   nameError,
-  phoneChars,
+  inputChars,
   phoneError,
   scalePoints,
 } from "@/features/recruitment/data/application-form";
@@ -91,7 +92,7 @@ function CareersApply({ jobId }) {
 
   const clearError = (k) => setErrors((p) => ({ ...p, [k]: undefined }));
   const set = (k, v) => {
-    setForm((p) => ({ ...p, [k]: k === "phone" ? phoneChars(v) : v }));
+    setForm((p) => ({ ...p, [k]: inputChars(k, v) }));
     clearError(k);
   };
   // A field is checked when the candidate leaves it, so a mistake shows before Submit.
@@ -237,8 +238,9 @@ function CareersApply({ jobId }) {
           value={form.phone}
           onChange={set}
           onBlur={() => check("phone")}
-          maxLength={20}
-          inputMode="tel"
+          maxLength={PHONE_DIGITS}
+          placeholder="10-digit mobile number"
+          inputMode="numeric"
           type="tel"
           autoComplete="tel"
         />
@@ -257,11 +259,8 @@ function CareersApply({ jobId }) {
             maxLength={f.maxLength}
             {...(f.number
               ? {
-                  type: "number",
-                  min: 0,
-                  max: f.max,
-                  step: f.step ?? "1",
                   inputMode: f.whole ? "numeric" : "decimal",
+                  maxLength: 15,
                 }
               : {})}
           />
@@ -498,19 +497,25 @@ function Line({ name, long, value, onChange, error, ...input }) {
     id: `apply-${name}`,
     value: value ?? "",
     onChange: (e) => onChange(e.target.value),
-    placeholder: "Your answer",
     "aria-invalid": Boolean(error),
   };
+  const placeholder = input.placeholder ?? "Your answer";
   return long ? (
     <textarea
       rows={2}
       className={cn(LINE, "block w-full resize-y")}
       {...common}
+      placeholder={placeholder}
       maxLength={input.maxLength}
       onBlur={input.onBlur}
     />
   ) : (
-    <input className={cn(LINE, "w-full sm:w-1/2")} {...common} {...input} />
+    <input
+      className={cn(LINE, "w-full sm:w-1/2")}
+      {...common}
+      {...input}
+      placeholder={placeholder}
+    />
   );
 }
 

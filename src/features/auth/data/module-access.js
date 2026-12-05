@@ -157,6 +157,16 @@ function warnIfNotInCatalog(screen, action) {
   console.warn(`[permissions] ${gap}; it cannot be granted from the role permission screen.`);
 }
 
+// Grants saved before a screen was renamed still count. Seeded roles ("Manager", "Reporting Manager") and roles saved
+// earlier hold "Leave Approvals" (leave.requests.leave-approvals); the matrix now calls it "Leave Applications".
+const LEGACY_GRANTS = {
+  "leave.leave.leave-requests": {
+    view: "leave.requests.leave-approvals.view",
+    approve: "leave.requests.leave-approvals.edit",
+    reject: "leave.requests.leave-approvals.edit",
+  },
+};
+
 /**
  * The single permission check every page uses. `screen` is a full screen_code or a bare screen key from RBAC_MODULES;
  * `action` is any action label that screen lists ("Create", "Bulk Upload", "Approve", or one added later).
@@ -182,10 +192,11 @@ function hasScreenAction(screenRef, action, s) {
     return true;
   }
 
-  // When the screen object is missing, accept only an exact screen/action permission string.
-  const exact = `${screenCode}.${slug}`.toLowerCase();
-  return (Array.isArray(s.permissions) ? s.permissions : []).some(
-    (permission) => String(permission).toLowerCase() === exact,
+  // When the screen object is missing, accept only an exact screen/action permission string
+  // (or the same grant under the screen's earlier code, see LEGACY_GRANTS).
+  const accepted = [`${screenCode}.${slug}`.toLowerCase(), LEGACY_GRANTS[screenCode]?.[slug]];
+  return (Array.isArray(s.permissions) ? s.permissions : []).some((permission) =>
+    accepted.includes(String(permission).toLowerCase()),
   );
 }
 
