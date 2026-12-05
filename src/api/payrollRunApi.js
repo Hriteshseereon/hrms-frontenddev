@@ -49,7 +49,8 @@ export const payrollRunApi = {
     axios.post(`${run(id)}/approvals`, { decision, remarks }).then(unwrap),
   sendBack: (id, remark) => axios.post(`${run(id)}/send-back`, { remark }).then(unwrap),
   process: (id) => axios.post(`${run(id)}/process`).then(unwrap),
-  pay: (id, reference) => axios.post(`${run(id)}/payment`, { reference }).then(unwrap),
+  salaryProcessed: (id, remark) => axios.post(`${run(id)}/salary-processed`, { remark }).then(unwrap),
+  pay: (id, reference) => axios.post(`${run(id)}/payment`, { reference: reference || null }).then(unwrap),
   /** Upload a bank payment advice workbook; the server validates rows and marks the run paid on success. */
   uploadPaymentAdvice: (id, month, file) => {
     const form = new FormData();
