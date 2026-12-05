@@ -3479,7 +3479,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                       name="ctc" defaultValue={formatAmount(init.ctc)}
                       inputMode="decimal"
                       placeholder="12,00,000"
-                      onChange={(e) => setCtcDraft(Number(plainAmount(e.target.value)) || 0)}
+                      // onInput, not onChange: when the form's input rule regroups the commas, React sees the
+                      // box as unchanged and skips onChange, which left this draft at an older, smaller number.
+                      onInput={(e) => setCtcDraft(Number(plainAmount(e.target.value)) || 0)}
                       aria-invalid={!!ctcBandMessage}
                       className={ctcBandMessage ? "border-destructive" : undefined}
                     />
@@ -3494,7 +3496,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                       name="dailyRate" defaultValue={formatAmount(init.dailyRate)}
                       inputMode="decimal"
                       placeholder="650"
-                      onChange={(e) => setDailyRateDraft(Number(plainAmount(e.target.value)) || 0)}
+                      onInput={(e) => setDailyRateDraft(Number(plainAmount(e.target.value)) || 0)}
                     />
                   </Field>
                 )}
