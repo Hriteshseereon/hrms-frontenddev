@@ -20,6 +20,7 @@ import { useDirectory } from "@/features/employees/data/employee-directory";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
 import {
   useOrgScopeFilter,
+  stageLabel,
   useScopedApplicants,
   useScopedJobPosts,
 } from "@/features/recruitment/data/recruitment-engine";
@@ -105,7 +106,9 @@ export function useReports(fy = "FY 2026-27") {
 function useBaseReports(fy = "FY 2026-27") {
   const jobPosts = useScopedJobPosts();
   const applicants = useScopedApplicants();
-  const interviews = applicants.flatMap((a) => a.interviews.map((i) => ({ ...i, candidate: a.name })));
+  const interviews = applicants.flatMap((a) =>
+    a.interviews.map((i) => ({ ...i, candidate: a.name })),
+  );
   const assessmentParams = useAssessmentParams();
   const scorecards = useScorecards().filter((s) => applicants.some((a) => a.id === s.candidateId));
   const inOrg = useOrgScopeFilter();
@@ -759,7 +762,7 @@ function useBaseReports(fy = "FY 2026-27") {
         `${a.experienceYears} yrs`,
         inr(a.currentCtc),
         inr(a.expectedCtc),
-        a.stage,
+        stageLabel(a.stage),
       ]),
       summary: [
         { label: "Candidates", value: String(applicants.length) },
@@ -804,15 +807,7 @@ function useBaseReports(fy = "FY 2026-27") {
       name: "Candidate Assessments",
       category: "Recruitment",
       description: "Scores and recommendations captured by interview panels",
-      columns: [
-        "Ref",
-        "Candidate",
-        "Round",
-        "Criteria",
-        "Score",
-        "Recommendation",
-        "Remarks",
-      ],
+      columns: ["Ref", "Candidate", "Round", "Criteria", "Score", "Recommendation", "Remarks"],
       rows: scorecards.map((s) => [
         s.id,
         s.candidate,

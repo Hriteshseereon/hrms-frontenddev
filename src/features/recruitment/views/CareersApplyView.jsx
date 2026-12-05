@@ -328,8 +328,8 @@ function CareersApply({ jobId }) {
           </button>
         </div>
         <p className="text-xs text-[#70757a]">
-          Never submit passwords through this form. Your details are sent to the company for this
-          job application.
+          Never submit passwords through this form. Your details are sent to
+          {job.company ? ` ${job.company}` : " the company"} for this job application.
         </p>
       </form>
     );
@@ -360,10 +360,40 @@ function TitleCard({ title, children }) {
   );
 }
 
+/** The job description document HR attached to the job. */
+function JobDocument({ jd }) {
+  const link = "rounded px-2 py-1 font-medium text-[var(--t)] hover:bg-black/5";
+  return (
+    <div className="mt-4 flex flex-wrap items-center gap-2 rounded border border-[#dadce0] p-3">
+      <FileText className="h-5 w-5 shrink-0 text-[var(--t)]" />
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">Job description</div>
+        <div className="truncate text-xs text-[#70757a]">{jd.name}</div>
+      </div>
+      {jd.viewUrl && (
+        <a className={link} href={jd.viewUrl} target="_blank" rel="noopener noreferrer">
+          View
+        </a>
+      )}
+      <a className={link} href={jd.downloadUrl}>
+        Download
+      </a>
+    </div>
+  );
+}
+
 function JobFacts({ job }) {
   const facts = [
+    ["Company", job.company],
+    ["Branch", job.branch],
+    ["Location", job.location],
     ["Position", job.title],
     ["Job ID", job.code],
+    ["Department", job.department],
+    ["Job type", job.jobType],
+    ["Openings", job.positions],
+    ["Experience", job.experience],
+    ["Required skills", job.skills?.join(", ")],
     ["Apply by", job.deadline],
   ].filter(([, v]) => v);
   return (
@@ -373,10 +403,11 @@ function JobFacts({ job }) {
         {facts.map(([k, v]) => (
           <div key={k}>
             <dt className="inline font-medium">{k}: </dt>
-            <dd className="inline">{v}</dd>
+            <dd className="inline break-words">{v}</dd>
           </div>
         ))}
       </dl>
+      {job.jd && <JobDocument jd={job.jd} />}
     </>
   );
 }

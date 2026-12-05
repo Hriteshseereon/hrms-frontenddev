@@ -15,6 +15,14 @@ const Employee_leaveRequest = {
       params: { active: true, page: 1, page_size: 100, ...params },
     }),
 
+  // CL / EL clubbing of the logged-in employee (e.g. "3 CL + 2 EL", then Loss of Pay).
+  getClubbing: (params) =>
+    SuperAdmin_axios.get(`${BASE}/clubbing`, { params }),
+
+  // Which leave types the selected dates would be deducted from. Nothing is saved.
+  previewClubbing: (params) =>
+    SuperAdmin_axios.get(`${BASE}/clubbing/preview`, { params }),
+
   create: (formData, params) =>
     SuperAdmin_axios.post(BASE, formData, { params }),
 

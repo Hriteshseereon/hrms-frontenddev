@@ -161,6 +161,45 @@ function extractApiRecord(response) {
   return data;
 }
 
+/**
+ * Always returns a string for the toast. FastAPI sends validation errors (422)
+ * as detail: [{ type, loc, msg, input, ctx }] — passing that array straight to
+ * toast.error() makes React throw "Objects are not valid as a React child".
+ */
+function apiErrorText(error, fallback) {
+  const data = error?.response?.data;
+  const detail = data?.detail ?? data?.message;
+
+  if (typeof detail === "string" && detail.trim()) return detail;
+
+  if (Array.isArray(detail)) {
+    const text = detail
+      .map((entry) => {
+        if (typeof entry === "string") return entry;
+
+        const msg = entry?.msg ?? entry?.message;
+        if (!msg) return null;
+
+        const field = Array.isArray(entry?.loc)
+          ? entry.loc.filter((part) => part !== "body" && part !== "query").join(".")
+          : "";
+
+        return field ? `${field}: ${msg}` : String(msg);
+      })
+      .filter(Boolean)
+      .join("; ");
+
+    if (text) return text;
+  }
+
+  if (detail && typeof detail === "object") {
+    const msg = detail.msg ?? detail.message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+
+  return fallback;
+}
+
 export function CrudSection({
   icon: Icon,
   title,
@@ -217,11 +256,7 @@ export function CrudSection({
       console.error(`Failed to load ${title}:`, error);
 
       if (showError) {
-        toast.error(
-          error?.response?.data?.detail ||
-            error?.response?.data?.message ||
-            `Unable to load ${title}.`,
-        );
+        toast.error(apiErrorText(error, `Unable to load ${title}.`));
       }
     } finally {
       setApiLoading(false);
@@ -300,11 +335,7 @@ export function CrudSection({
     } catch (error) {
       console.error(`Failed to load ${title} details:`, error);
 
-      toast.error(
-        error?.response?.data?.detail ||
-          error?.response?.data?.message ||
-          `Unable to load ${title} details.`,
-      );
+      toast.error(apiErrorText(error, `Unable to load ${title} details.`));
     }
   }
 
@@ -400,9 +431,7 @@ export function CrudSection({
       console.error(`Failed to save ${title}:`, error);
 
       toast.error(
-        error?.response?.data?.detail ||
-          error?.response?.data?.message ||
-          `Unable to save ${title}. Please try again.`,
+        apiErrorText(error, `Unable to save ${title}. Please try again.`),
       );
     }
   }
@@ -471,9 +500,7 @@ export function CrudSection({
       console.error(`Failed to delete ${title}:`, error);
 
       toast.error(
-        error?.response?.data?.detail ||
-          error?.response?.data?.message ||
-          `Unable to delete ${title}. Please try again.`,
+        apiErrorText(error, `Unable to delete ${title}. Please try again.`),
       );
     }
   }

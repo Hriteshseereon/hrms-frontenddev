@@ -73,17 +73,13 @@ import {
   aiDraftTemplate,
   parseUploadedTemplate,
 } from "@/features/organization/data/doc-master";
-import {
-  WAGE_TYPES,
-  usePayrollPolicy,
-  savePayrollPolicy,
-  processingDateFor,
-} from "@/features/payroll/data/salary-engine";
+import { WAGE_TYPES } from "@/features/payroll/data/salary-engine";
 import {
   createAssessmentParamApi,
   createEvaluationParamApi,
   createHolidayCalendarApi,
   apiErrorMessage,
+  createInterviewRoundApi,
 } from "@/features/recruitment/data/recruitmentMasterAdapters";
 import {
   useLeaveMaster,
@@ -96,6 +92,17 @@ import {
 } from "@/features/organization/data/hr-masters";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 import { useScreenGate } from "@/components/common/useScreenGate";
+import { getPayGrades } from "@/api/payGradeApi";
+import {
+  calculateSalaryConfiguration,
+  createSalaryConfiguration,
+  deleteSalaryConfiguration,
+  getSalaryConfigurationById,
+  getSalaryConfigurationOptions,
+  getSalaryConfigurations,
+  previewSalaryConfiguration,
+  updateSalaryConfiguration,
+} from "@/api/salaryConfigurationApi";
 
 /* ------------------------------ Doc Master ------------------------------ */
 export function DocMasterTab({ screen } = {}) {
@@ -681,10 +688,86 @@ export function DocMasterTab({ screen } = {}) {
 }
 
 /* --------------------------- Salary configuration --------------------------- */
+// Backed by the Salary Configuration API (/salary-configurations). The UI keeps its camelCase shape; these two
+// mappers are the only place that knows the API field names.
+const SALARY_FALLBACK_OPTIONS = {
+  wageTypes: WAGE_TYPES,
+  employeeCategories: ["On-Roll", "Contractual", "Trainee"],
+  bases: ["% of CTC", "% of Basic", "Fixed monthly", "Fixed daily", "Balancing"],
+  templates: [],
+};
+
+const salaryComponentFromApi = (c) => ({
+  code: c.code ?? undefined,
+  label: c.label,
+  section: c.section,
+  basis: c.basis,
+  value: Number(c.value ?? 0),
+  cap: c.cap == null ? undefined : Number(c.cap),
+  taxable: !!c.taxable,
+  showOnPayslip: !!c.show_on_payslip,
+});
+
+const salaryStructureFromApi = (r) => ({
+  id: r.id,
+  grade: r.grade_code,
+  name: r.name,
+  wageType: r.wage_type,
+  employeeCategory: r.employee_category,
+  workingDays: r.working_days,
+  notes: r.notes ?? "",
+  active: r.is_active,
+  components: (r.components ?? []).map(salaryComponentFromApi),
+});
+
+const salaryStructureToApi = (d) => ({
+  grade_code: d.grade.trim(),
+  name: d.name.trim(),
+  wage_type: d.wageType,
+  employee_category: d.employeeCategory,
+  working_days: Number(d.workingDays) || 26,
+  notes: d.notes?.trim() || null,
+  is_active: d.active ?? true,
+  components: d.components.map((c) => ({
+    // A new row has no code yet: the server derives one (BASIC, HRA, VDA … or C<n>).
+    ...(c.code ? { code: c.code } : {}),
+    label: c.label.trim(),
+    section: c.section,
+    basis: c.basis,
+    value: c.basis === "Balancing" ? 0 : Number(c.value) || 0,
+    cap: c.basis === "Balancing" || !c.cap ? null : Number(c.cap),
+    taxable: !!c.taxable,
+    show_on_payslip: !!c.showOnPayslip,
+  })),
+});
+
+const salaryBreakupFromApi = (b) => ({
+  wageType: b.wage_type,
+  workingDays: b.working_days,
+  basic: b.basic,
+  monthlyGross: b.monthly_gross,
+  employerCostMonthly: b.employer_cost_monthly,
+  dailyRate: b.daily_rate,
+  employerPf: b.employer_pf_monthly,
+  // one amount per component, in the structure's own order
+  monthly: (b.components ?? []).map((c) => c.monthly_amount),
+});
+
+const salaryValueText = (c) =>
+  c.basis === "Fixed monthly"
+    ? inr(c.value)
+    : c.basis === "Fixed daily"
+      ? `${inr(c.value)} / day`
+      : c.basis === "Balancing"
+        ? "residual"
+        : `${c.value} %`;
+
+const salaryStructureLabel = (x) =>
+  `${x.grade} — ${x.name} (${x.wageType} · ${x.employeeCategory})`;
+
 export function SalaryConfigTab({ screen } = {}) {
   // Master Data scopes this to "salary-configuration"; elsewhere (no scope) every button is shown.
   const gate = useScreenGate(screen);
-  const me = useCurrentUser();
   const [structures, setStructures] = useState([]);
   const [listState, setListState] = useState("loading"); // loading | ready | error
   const [options, setOptions] = useState(SALARY_FALLBACK_OPTIONS);
@@ -923,15 +1006,6 @@ export function SalaryConfigTab({ screen } = {}) {
     }
   };
 
-  const policy = usePayrollPolicy();
-  const [pol, setPol] = useState(policy);
-  // The persisted policy arrives after hydration (the server renders the defaults); refresh the draft from it so
-  // "Save" does not silently write the defaults back over the saved policy.
-  const [seenPolicy, setSeenPolicy] = useState(policy);
-  if (seenPolicy !== policy) {
-    setSeenPolicy(policy);
-    setPol(policy);
-  }
   const [compDetail, setCompDetail] = useState(null); // index into s.components
   const detail = s && compDetail !== null ? s.components[compDetail] : null;
   const basisOptions = options.bases.filter(
@@ -953,28 +1027,33 @@ export function SalaryConfigTab({ screen } = {}) {
               </div>
             </div>
             <div className="ml-auto flex w-full min-w-0 flex-wrap gap-2 sm:w-auto">
-              <Select value={grade} onValueChange={setGrade}>
-                <SelectTrigger className="h-8 w-full sm:w-[260px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {structures.map((x) => (
-                    <SelectItem key={x.grade} value={x.grade}>
-                      {x.grade} — {x.name} ({x.wageType})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {gate.can("Edit") && <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  setDraftFrom(s.grade);
-                  setDraft({ ...s });
-                }}
-              >
-                Edit structure
-              </Button>}
+              {s && (
+                <>
+                  <Select value={s.id} onValueChange={setSelectedId}>
+                    <SelectTrigger className="h-8 w-full sm:w-[300px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {structures.map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {salaryStructureLabel(x)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {gate.can("Edit") && <Button size="sm" variant="outline" onClick={openEdit}>
+                    Edit structure
+                  </Button>}
+                  {gate.can("Delete") && <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive"
+                    onClick={() => setToDelete(s)}
+                  >
+                    <Trash2 className="h-4 w-4" /> Delete
+                  </Button>}
+                </>
+              )}
               {gate.can("Create") && <Button
                 size="sm"
                 className="bg-gradient-emerald text-white"
@@ -1019,8 +1098,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         "Basis",
                         "Value",
                         "Cap",
-                        "Taxable",
-                        "Payslip",
                         "Monthly @ CTC",
                       ].map((h) => (
                         <th key={h} className="p-2 text-left">
@@ -1060,8 +1137,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         <td className="p-2">{c.basis}</td>
                         <td className="p-2">{salaryValueText(c)}</td>
                         <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
-                        <td className="p-2">{c.taxable ? "Yes" : "No"}</td>
-                        <td className="p-2">{c.showOnPayslip ? "Yes" : "No"}</td>
                         <td className="text-foreground p-2 text-right tabular-nums">
                           {bk ? inr(bk.monthly[i] ?? 0) : "—"}
                         </td>
@@ -1070,13 +1145,13 @@ export function SalaryConfigTab({ screen } = {}) {
                   </tbody>
                   <tfoot className="text-xs font-semibold">
                     <tr>
-                      <td className="p-2" colSpan={7}>
+                      <td className="p-2" colSpan={5}>
                         Monthly gross (inclusions)
                       </td>
                       <td className="p-2 text-right">{bk ? inr(bk.monthlyGross) : "—"}</td>
                     </tr>
                     <tr>
-                      <td className="p-2" colSpan={7}>
+                      <td className="p-2" colSpan={5}>
                         Employer cost (gross + exclusions) = CTC ÷ 12
                       </td>
                       <td className="p-2 text-right">{bk ? inr(bk.employerCostMonthly) : "—"}</td>
@@ -1124,104 +1199,9 @@ export function SalaryConfigTab({ screen } = {}) {
                     </div>
                   </div>
                 </div>
-                <div className="text-muted-foreground text-xs">{s.notes}</div>
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
-
-      <Card className="shadow-card">
-        <CardContent className="space-y-3 p-5">
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <Settings2 className="text-primary h-4 w-4" /> Payroll processing policy
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-            <div className="space-y-1">
-              <Label className="text-xs">Salary processed on</Label>
-              <Select
-                value={pol.processingDay}
-                onValueChange={(v) => setPol({ ...pol, processingDay: v })}
-              >
-                <SelectTrigger className="h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {["Last day of month", "Last working day", "Fixed day"].map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Fixed day</Label>
-              <Input
-                className="h-8"
-                type="number"
-                disabled={pol.processingDay !== "Fixed day"}
-                value={pol.fixedDay}
-                onChange={(e) => setPol({ ...pol, fixedDay: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Input cut-off day</Label>
-              <Input
-                className="h-8"
-                type="number"
-                value={pol.cutoffDay}
-                onChange={(e) => setPol({ ...pol, cutoffDay: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">HR-head evaluation (days before)</Label>
-              <Input
-                className="h-8"
-                type="number"
-                value={pol.evaluationLeadDays}
-                onChange={(e) => setPol({ ...pol, evaluationLeadDays: Number(e.target.value) })}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Evaluator</Label>
-              <Select
-                value={pol.evaluatorRole}
-                onValueChange={(v) => setPol({ ...pol, evaluatorRole: v })}
-              >
-                <SelectTrigger className="h-8">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {["HR", "CHRO", "CFO"].map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <div className="text-muted-foreground flex items-center gap-3 text-xs">
-            <span>
-              This month processes on{" "}
-              <b className="text-foreground">
-                {processingDateFor(new Date().toISOString().slice(0, 7), pol)}
-              </b>
-              ; evaluation window opens {pol.evaluationLeadDays} day(s) earlier; attendance inputs
-              close on the {pol.cutoffDay}th.
-            </span>
-            {gate.can("Edit") && <Button
-              size="sm"
-              className="bg-gradient-emerald ml-auto text-white"
-              onClick={() => {
-                savePayrollPolicy(pol, me.name);
-                toast.success("Payroll policy saved");
-              }}
-            >
-              <Save className="h-4 w-4" /> Save
-            </Button>}
-          </div>
         </CardContent>
       </Card>
 
@@ -1330,7 +1310,7 @@ export function SalaryConfigTab({ screen } = {}) {
                 {draft.components.map((c, i) => (
                   <div
                     key={i}
-                    className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.4fr_1.2fr_0.8fr_0.8fr_auto_auto_auto]"
+                    className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.4fr_1.2fr_0.8fr_0.8fr_auto]"
                   >
                     <Select value={c.section} onValueChange={(v) => setComp(i, { section: v })}>
                       <SelectTrigger className="h-8">
@@ -1378,20 +1358,6 @@ export function SalaryConfigTab({ screen } = {}) {
                         setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
                       }
                     />
-                    <label className="flex items-center gap-1">
-                      <Switch
-                        checked={c.taxable}
-                        onCheckedChange={(v) => setComp(i, { taxable: v })}
-                      />
-                      Tax
-                    </label>
-                    <label className="flex items-center gap-1">
-                      <Switch
-                        checked={c.showOnPayslip}
-                        onCheckedChange={(v) => setComp(i, { showOnPayslip: v })}
-                      />
-                      Slip
-                    </label>
                     <button
                       type="button"
                       className="text-muted-foreground hover:text-destructive"
@@ -1420,14 +1386,6 @@ export function SalaryConfigTab({ screen } = {}) {
                 >
                   <Plus className="h-3.5 w-3.5" /> Component
                 </Button>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Notes</Label>
-                <Input
-                  className="h-8"
-                  value={draft.notes}
-                  onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
-                />
               </div>
               {preview &&
                 (preview.error ? (
@@ -1501,8 +1459,6 @@ export function SalaryConfigTab({ screen } = {}) {
             basis: detail.basis,
             value: salaryValueText(detail),
             cap: detail.cap ? inr(detail.cap) : "—",
-            taxable: detail.taxable,
-            showOnPayslip: detail.showOnPayslip,
             structure: `${s.grade} — ${s.name}`,
             wageType: s.wageType,
             employeeCategory: s.employeeCategory,
@@ -1512,7 +1468,6 @@ export function SalaryConfigTab({ screen } = {}) {
           labels={{
             code: "Component code",
             label: "Component",
-            showOnPayslip: "Show on payslip",
             monthlyAtCtc: "Monthly @ CTC",
             annualCtc: "Annual CTC (calculator)",
             wageType: "Wage type",
@@ -1522,7 +1477,7 @@ export function SalaryConfigTab({ screen } = {}) {
             { title: "Component", keys: ["code", "label", "section"] },
             {
               title: "Computation",
-              keys: ["basis", "value", "cap", "taxable", "showOnPayslip"],
+              keys: ["basis", "value", "cap"],
             },
             {
               title: "At current CTC",
@@ -1536,6 +1491,57 @@ export function SalaryConfigTab({ screen } = {}) {
 }
 
 /* --------------------- Assessment & evaluation parameters --------------------- */
+/** The company's master interview rounds (Master Data › Interview rounds). */
+function useMasterRounds(orgId) {
+  const [rounds, setRounds] = useState([]);
+  useEffect(() => {
+    let live = true;
+    createInterviewRoundApi(orgId)
+      .list()
+      .then((res) => {
+        const items = res?.data?.items ?? res?.data?.data ?? [];
+        if (live) setRounds(items.filter((r) => !r.job_id));
+      })
+      .catch((error) => toast.error(apiErrorMessage(error, "Unable to load interview rounds.")));
+    return () => {
+      live = false;
+    };
+  }, [orgId]);
+  return rounds;
+}
+
+/** Which interview rounds score a parameter: every round, or the ticked ones. */
+function RoundChoices({ value, rounds, onChange }) {
+  const toggle = (id, on) => onChange(on ? [...value, id] : value.filter((x) => x !== id));
+  const options = [
+    ...rounds.filter((r) => r.status === "Active" || value.includes(r.id)),
+    ...value.filter((v) => !rounds.some((r) => r.id === v)).map((v) => ({ id: v, name: v })),
+  ];
+  return (
+    <div className="border-border max-h-40 space-y-1.5 overflow-y-auto rounded-md border p-2 text-sm">
+      <label className="flex items-center gap-2 font-medium">
+        <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
+        All rounds
+      </label>
+      {options.map((r) => (
+        <label key={r.id} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={value.includes(r.id)}
+            onChange={(e) => toggle(r.id, e.target.checked)}
+          />
+          {r.name}
+        </label>
+      ))}
+      {options.length === 0 && (
+        <p className="text-muted-foreground text-xs">
+          Add rounds in Master Data › Interview rounds to choose them here.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function AssessmentParamsTab({ screen } = {}) {
   // Master Data scopes this to "assessment-evaluation-parameters"; elsewhere every button is shown.
   const gate = useScreenGate(screen);
@@ -1546,7 +1552,9 @@ export function AssessmentParamsTab({ screen } = {}) {
   const [evals, setEvals] = useState([]);
   const [edit, setEdit] = useState(null);
   const [ev, setEv] = useState(null);
-  const totalW = params.filter((p) => p.active).reduce((s, p) => s + p.weight, 0);
+  const rounds = useMasterRounds(orgId);
+  // "Applies to" holds round ids; anything else (older job families) is shown as written.
+  const roundName = (value) => rounds.find((r) => r.id === value)?.name ?? value;
   // Next free ids — a count-based id reused an existing one after a parameter was removed, so "Save" overwrote it.
   const nextId = (prefix, rows) =>
     `${prefix}-${String(rows.reduce((m, r) => Math.max(m, Number(String(r.id).replace(`${prefix}-`, "")) || 0), 0) + 1).padStart(2, "0")}`;
@@ -1640,7 +1648,7 @@ export function AssessmentParamsTab({ screen } = {}) {
                 <ClipboardList className="text-primary h-4 w-4" /> Candidate assessment parameters
               </div>
               <div className="text-muted-foreground text-xs">
-                Used in the recruitment scorecard; weights must total 100 % (currently {totalW} %).
+                Scored after each interview round; weights compare the parameters of the same round.
               </div>
             </div>
             {gate.can("Create") && <Button
@@ -1695,7 +1703,7 @@ export function AssessmentParamsTab({ screen } = {}) {
                   <td className="p-2">{p.weight} %</td>
                   <td className="p-2">1–{p.scale}</td>
                   <td className="p-2 text-xs">
-                    {p.appliesTo.length ? p.appliesTo.join(", ") : "All roles"}
+                    {p.appliesTo.length ? p.appliesTo.map(roundName).join(", ") : "All rounds"}
                   </td>
                   <td className="p-2">{p.mandatory ? "Yes" : "—"}</td>
                   <td className="p-2">
@@ -1837,20 +1845,12 @@ export function AssessmentParamsTab({ screen } = {}) {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Applies to (comma-separated job families)</Label>
-                <Input
-                  className="h-8"
-                  value={edit.appliesTo.join(", ")}
-                  onChange={(e) =>
-                    setEdit({
-                      ...edit,
-                      appliesTo: e.target.value
-                        .split(",")
-                        .map((x) => x.trim())
-                        .filter(Boolean),
-                    })
-                  }
+              <div className="space-y-1 sm:col-span-2">
+                <Label className="text-xs">Applies to interview rounds</Label>
+                <RoundChoices
+                  value={edit.appliesTo}
+                  rounds={rounds}
+                  onChange={(appliesTo) => setEdit({ ...edit, appliesTo })}
                 />
               </div>
               <div className="space-y-1 sm:col-span-2">

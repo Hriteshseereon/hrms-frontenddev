@@ -454,6 +454,7 @@ export function EmployeeDetail({ employee, selfView = false, onEdit, onUpdated }
                 ["Nominee", merged.nominee_name || "—"],
                 ["Family Details", merged.family_details || "—"],
                 ["Service Book No.", merged.service_book_number || "—"],
+                ["Biometric Code", merged.biometric_code || "—"],
                 ["Driving License No.", merged.driving_license_number || "—"],
                 ["Passport No.", merged.passport_number || "—"],
                 ["Account Holder", merged.bank_account_holder_name || "—"],
