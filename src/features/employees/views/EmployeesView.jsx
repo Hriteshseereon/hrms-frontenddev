@@ -1,12 +1,15 @@
 import {
   createEmployee as createEmployeeApi,
+  blobErrorMessage,
   downloadEmployeeFormXiii,
+  downloadEmployeeIdCard,
   getEmployees,
   getEmployeeById,
   getEmployeeDocuments,
   getPayComponents,
   patchEmployeeForm,
   resolveApiUrl,
+  saveBlobResponse,
 } from "@/api/employeeApi";
 import { organizationApi } from "@/api/organizationApi";
 import {
@@ -17,6 +20,8 @@ import {
 import Company_api from "@/api/company";
 import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDialog";
 import { useSearch } from "@/lib/navigation";
+import { useRouter } from "@/lib/router";
+import { OnboardCandidate } from "@/features/recruitment/components/OnboardCandidate";
 import { captureFiles } from "@/lib/attachments";
 import {
   Children,
@@ -25,6 +30,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -135,7 +141,8 @@ import {
 } from "@/features/recruitment/data/hiring-data";
 import { SalaryPreviewPanel } from "@/features/payroll/components/SalaryPreviewPanel";
 import { getPayGrades } from "@/api/payGradeApi";
-import { Switch } from "@/components/ui/switch";
+import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
+import { SalaryStructureComponents } from "@/features/employees/components/SalaryStructureComponents";
 import { setManager } from "@/features/organization/data/manager-data";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
 import { exportCsv } from "@/lib/export-utils";
@@ -144,9 +151,11 @@ import { EmployeeLeaveSheet } from "@/features/leave/components/LeavePieces";
 import { HireEmployeeDialog } from "@/features/employees/components/HireEmployeeDialog";
 import { useScope, useScopeMatch } from "@/features/organization/data/tenancy";
 import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkEmployeeImportDialog";
+import { applyInputRule, findInputError, formatAmount, plainAmount } from "@/features/employees/data/onboardingInputRules";
 
 function Employees() {
-  const { id: presetId } = useSearch(validateSearch);
+  const { id: presetId, onboard } = useSearch(validateSearch);
+  const router = useRouter();
   const [openAdd, setOpenAdd] = useState(false);
   const [openBulk, setOpenBulk] = useState(false);
   const [picked, setPicked] = useState(null);
@@ -200,7 +209,11 @@ function Employees() {
   const canExportAllEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Export");
   const canBulkUploadEmployees = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Bulk Upload");
   const canDownloadEmployeeForm = canOnEmployeeScreen(employeeScreenCode("all-employees"), "Download");
-  // The row Delete button was removed from the list; the dialog below stays wired so it can be brought back.
+  // Delete is for admin accounts only — never an employee, whatever their roles grant. The server enforces the
+  // same rule and also refuses your own record and other admin accounts.
+  const canDeletePeople = ["MASTER_ADMIN", "SUPER_ADMIN", "SUPERADMIN", "COMPANY_ADMIN", "COMPANYADMIN", "BRANCH_ADMIN", "BRANCHADMIN"].includes(
+    String(session.role || "").toUpperCase(),
+  );
   const [deletingEmployee, setDeletingEmployee] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
@@ -227,6 +240,7 @@ function Employees() {
   const [apiError, setApiError] = useState(null);
   const [editingEmployee, setEditingEmployee] = useState(null);
   const [downloadingFormXiiiId, setDownloadingFormXiiiId] = useState(null);
+  const [downloadingIdCardId, setDownloadingIdCardId] = useState(null);
   // "Make / Remove Company Admin": { employee, mode, companyId } while the confirm card is open.
   const [adminAction, setAdminAction] = useState(null);
   const canSetCompanyAdmin = canManageCompanyAdmins(roleUpper);
@@ -397,6 +411,24 @@ function Employees() {
     }
   };
 
+  /** ID card (PDF, front + back) in the employee's company logo and colour. */
+  const downloadIdCard = async (employee) => {
+    if (!employee?.id) {
+      toast.error("Employee ID is missing; the ID card cannot be downloaded.");
+      return;
+    }
+    setDownloadingIdCardId(employee.id);
+    try {
+      const response = await downloadEmployeeIdCard(employee.id);
+      saveBlobResponse(response, `ID_Card_${employee.employee_code || employee.id}.pdf`);
+      toast.success(`ID card downloaded for ${employee.name}`);
+    } catch (error) {
+      toast.error(await blobErrorMessage(error, "Could not download the ID card."));
+    } finally {
+      setDownloadingIdCardId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -447,6 +479,16 @@ function Employees() {
                 <AddEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
               )}
             </Dialog>
+            {/* Recruitment › Onboard: the same form, filled with the verified candidate's details. */}
+            {onboard && canCreateOnAllEmployees && (
+              <OnboardCandidate
+                key={onboard}
+                applicationId={onboard}
+                Form={AddEmployeeDialog}
+                onCreated={() => fetchBackendEmployees()}
+                onClose={() => router.replace("/org/employees")}
+              />
+            )}
           </div>
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
@@ -698,6 +740,21 @@ function Employees() {
                             </Button>}
                             <Button
                               variant="ghost"
+                              size="icon"
+                              className="h-7 w-7"
+                              onClick={() => downloadIdCard(e)}
+                              disabled={downloadingIdCardId === e.id}
+                              aria-label={`Download ID card for ${e.name}`}
+                              title="Download ID card"
+                            >
+                              {downloadingIdCardId === e.id ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <IdCard className="h-4 w-4" />
+                              )}
+                            </Button>
+                            <Button
+                              variant="ghost"
                               size="sm"
                               className="h-7 text-xs"
                               onClick={() => setLeaveFor(e.id)}
@@ -714,6 +771,17 @@ function Employees() {
                                 aria-label={`Edit ${e.name}`}
                               >
                                 <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                              </Button>
+                            )}
+                            {canDeletePeople && !isOwnRow(e, session.userId) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 text-xs font-medium text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
+                                onClick={() => setDeletingEmployee(e)}
+                                aria-label={`Delete ${e.name}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
                               </Button>
                             )}
                             {canSetCompanyAdmin ? (
@@ -963,6 +1031,8 @@ const FORM_TO_API = {
   probationMonths: "probation_months",
   payFrequency: "pay_frequency",
   wageType: "wage_type",
+  salaryStructure: "salary_configuration_id",
+  salaryComponents: "salary_excluded_components",
   dailyRate: "daily_rate",
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
@@ -974,6 +1044,7 @@ const FORM_TO_API = {
   pensionScheme: "pension_scheme",
   familyDetails: "family_details",
   serviceBook: "service_book_number",
+  biometricCode: "biometric_code",
 };
 
 // Same four values the backend accepts for `skill_category` (and the bulk-import column).
@@ -1038,6 +1109,9 @@ function Field({ label, children, required, field }) {
 /** `name` is the multipart field name sent to the backend (see POST /employees/form). */
 function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onPreviewExisting }) {
   const inputRef = useRef(null);
+  // The box (<label>) points at its file input explicitly: without it the label "clicks" its first button, so a box
+  // that already had a file (preview button first) opened the preview instead of the file picker.
+  const inputId = useId();
   const uploadError = useContext(FormErrorsContext)[name];
   const [previewUrl, setPreviewUrl] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -1057,7 +1131,10 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
   return (
     <div className="space-y-1.5">
       <Label className="text-muted-foreground text-xs font-medium">{label}</Label>
-      <label className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition">
+      <label
+        htmlFor={inputId}
+        className="border-border bg-muted/30 hover:bg-muted/50 flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2.5 transition"
+      >
         <div className="flex min-w-0 items-center gap-2">
           <div className="bg-gradient-emerald grid h-8 w-8 shrink-0 place-items-center rounded-md text-white">
             <Upload className="h-4 w-4" />
@@ -1120,6 +1197,7 @@ function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onP
         )}
         <input
           ref={inputRef}
+          id={inputId}
           type="file"
           name={name}
           className="hidden"
@@ -1206,7 +1284,7 @@ function PrevEmploymentBlock({ index, onRemove, init, docFiles, onSelect, onRemo
         </FieldRow>
         <FieldRow>
           <Field label="CTC (Annual)">
-            <Input name={`prev${index}_ctc`} placeholder="₹\u00A012,00,000" defaultValue={init?.ctc} />
+            <Input name={`prev${index}_ctc`} inputMode="decimal" placeholder="12,00,000" defaultValue={formatAmount(init?.ctc)} />
           </Field>
           <Field label="Reason for Leaving">
             <Input name={`prev${index}_reason`} placeholder="Career growth" defaultValue={init?.reason} />
@@ -1261,7 +1339,9 @@ function makeTempPassword(firstName, dob) {
 // Radix Select cannot hold an empty value: this stands for "nothing chosen" in optional dropdowns.
 const NONE = "__none__";
 
-function AddEmployeeDialog({ onClose, onCreated, employee }) {
+// `prefill` (optional, new form only): { init, files, companyId, branchId } — the starting values of a candidate who
+// comes from Recruitment. Without it the form behaves as before.
+function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const isEdit = !!employee;
   const me = useCurrentUser();
   const session = useSessionStore();
@@ -1285,7 +1365,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
   // Values the uncontrolled inputs start with when editing — the full record from GET /employees/{id}.
   const [init] = useState(() => {
-    if (!employee) return {};
+    if (!employee) return prefill?.init ?? {};
     const e = employee;
     const edu = e.education?.[0] ?? {};
     return {
@@ -1347,9 +1427,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pensionScheme: e.pension_scheme || undefined,
       familyDetails: e.family_details ?? "",
       serviceBook: e.service_book_number ?? "",
+      biometricCode: e.biometric_code ?? "",
       probationMonths: e.probation_months != null ? String(e.probation_months) : undefined,
       payFrequency: e.pay_frequency || undefined,
       grade: e.grade || undefined,
+      salaryStructureId: e.salary_configuration_id || "",
+      salaryExcluded: e.salary_excluded_components ?? [],
       experience: (e.previous_employments ?? []).map((x) => ({
         company: x.company_name ?? "",
         role: x.designation ?? "",
@@ -1376,15 +1459,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [backendCompanies, setBackendCompanies] = useState([]);
   const [backendBranches, setBackendBranches] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState(
-    isEdit ? employee.company_id || "" : sessionCompanyId || "",
+    isEdit ? employee.company_id || "" : sessionCompanyId || prefill?.companyId || "",
   );
   const [selectedBranchId, setSelectedBranchId] = useState(
-    isEdit ? employee.branch_id || "" : sessionBranchId || "",
+    isEdit ? employee.branch_id || "" : sessionBranchId || prefill?.branchId || "",
   );
   const [loadingScope, setLoadingScope] = useState(false);
 
   // Document files state
-  const [docFiles, setDocFiles] = useState({});
+  const [docFiles, setDocFiles] = useState(() => prefill?.files ?? {});
   const [existingDocs, setExistingDocs] = useState({});
   const [formErrors, setFormErrors] = useState({});
   // Work email is generated from the organisation + employee name (locked); a duplicate bumps `emailAttempt`.
@@ -1555,7 +1638,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
   // Job & Role options — all of them come from the backend masters.
   const [placementMode, setPlacementMode] = useState(
-    (isEdit ? employee.company_id : sessionCompanyId) ? "company" : "org",
+    (isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org",
   );
   const [deptId, setDeptId] = useState(employee?.department_id ?? "");
   const [designationId, setDesignationId] = useState(employee?.designation_id ?? "");
@@ -1616,8 +1699,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
   const [wageType, setWageType] = useState(isEdit ? (init.wageType ?? "") : "Monthly");
   const [ctcDraft, setCtcDraft] = useState(Number(init.ctc) || 0);
   const [dailyRateDraft, setDailyRateDraft] = useState(Number(init.dailyRate) || 0);
-  const [pfApplicable, setPfApplicable] = useState(init.pfApplicable !== false);
-  const [esiApplicable, setEsiApplicable] = useState(init.esiApplicable !== false);
+  // No switches on the form any more: a new employee is PF / ESI applicable, an edit keeps what is saved.
+  const pfApplicable = init.pfApplicable !== false;
+  const esiApplicable = init.esiApplicable !== false;
   const [ptStateDraft, setPtStateDraft] = useState(init.ptState ?? "");
   // Grades come from the Pay Grades list (active only); the server rejects any other code.
   const [gradeOptions, setGradeOptions] = useState([]);
@@ -1635,6 +1719,81 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     };
   }, []);
 
+  // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
+  // pay grade, so choosing one sets the grade, and moving to another grade drops the structure.
+  const [gradeValue, setGradeValue] = useState(init.grade ?? "");
+  const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? "");
+  // Component codes of the chosen structure removed for this employee; another structure starts with none removed.
+  const [excludedCodes, setExcludedCodes] = useState(init.salaryExcluded ?? []);
+  const setStructureId = (id) => {
+    setStructureIdOnly(id);
+    setExcludedCodes([]);
+  };
+  const [structures, setStructures] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    getSalaryConfigurations({ page: 1, page_size: 100 })
+      .then((res) => alive && setStructures(res?.data?.items ?? []))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // Only active structures of the chosen wage type (Daily ↔ "Daily wage"); the one already assigned stays listed.
+  const structureOptions = structures.filter(
+    (x) =>
+      x.id === structureId ||
+      (x.is_active && (wageType === "Daily") === (x.wage_type === "Daily wage")),
+  );
+  const pickStructure = (id) => {
+    if (id === "none") return setStructureId("");
+    setStructureId(id);
+    const picked = structures.find((x) => x.id === id);
+    if (picked?.grade_code) setGradeValue(picked.grade_code);
+  };
+  const pickGrade = (code) => {
+    setGradeValue(code);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && current.grade_code.toLowerCase() !== code.toLowerCase()) setStructureId("");
+  };
+  const pickWageType = (next) => {
+    setWageType(next);
+    const current = structures.find((x) => x.id === structureId);
+    if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
+  };
+
+  // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). The grade is
+  // the one picked in Pay Grade, or the one a picked salary structure belongs to. Returns the message to show,
+  // or "" when it is in range or no grade is chosen yet.
+  const ctcBandError = (ctc) => {
+    if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
+    const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
+    const band = (g) => ({
+      min: has(g.minimum_ctc) ? Number(g.minimum_ctc) : null,
+      max: has(g.maximum_ctc) && Number(g.maximum_ctc) > 0 ? Number(g.maximum_ctc) : null,
+    });
+    const fmt = (n) => `₹${n.toLocaleString("en-IN")}`;
+    const rangeText = ({ min, max }) =>
+      min !== null && max !== null
+        ? `${fmt(min)} – ${fmt(max)}`
+        : min !== null
+          ? `at least ${fmt(min)}`
+          : max !== null
+            ? `at most ${fmt(max)}`
+            : "";
+    const g = gradeOptions.find(
+      (x) => String(x.grade_code).toLowerCase() === String(gradeValue).toLowerCase(),
+    );
+    if (!g) return "";
+    const b = band(g);
+    if (b.min !== null && ctc < b.min)
+      return `Annual CTC is below the minimum for pay grade ${g.grade_code} (${rangeText(b)})`;
+    if (b.max !== null && ctc > b.max)
+      return `Annual CTC is above the maximum for pay grade ${g.grade_code} (${rangeText(b)})`;
+    return "";
+  };
+  const ctcBandMessage = ctcBandError(ctcDraft);
+
   /** Reads the form, validates it, creates the employee through the backend API, then mirrors it in the local store. */
   async function create() {
     const root = formRef.current;
@@ -1648,7 +1807,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
     const v = {};
     root.querySelectorAll("[name]").forEach((el) => {
       if (el.type === "file") return;
-      v[el.name] = el.value;
+      // Amount boxes show grouping commas; everything below works with the plain number.
+      v[el.name] = /^(ctc|dailyRate|prev\d+_ctc)$/.test(el.name) ? plainAmount(el.value) : el.value;
     });
     const roleObj = apiRoles.find((r) => r.name === roleName);
     const shiftObj = shifts.find((x) => String(x.id) === String(shiftId));
@@ -1665,6 +1825,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       ["personalEmail", "Personal email"],
       ["phone", "Mobile number"],
       ["doj", "Date of joining"],
+      // Also on edit: an older record without a gender gets one the next time it is saved.
+      ["gender", "Gender"],
       ...(isEdit ? [] : [["employeeCode", "Employee ID"]]),
     ];
     const missing = required.filter(([k]) => !v[k]?.trim()).map(([, l]) => l);
@@ -1678,7 +1840,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       toast.error(`Complete the required fields: ${missing.join(", ")}`);
       setTab(
         missing.some((m) =>
-          ["First name", "Last name", "Date of birth", "Personal email", "Mobile number"].includes(m),
+          ["First name", "Last name", "Date of birth", "Gender", "Personal email", "Mobile number"].includes(m),
         )
           ? "personal"
           : "job",
@@ -1690,6 +1852,16 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       toast.error(msg);
       setTab(t);
     };
+
+    const inputError = findInputError(v, isEdit ? init : null);
+    if (inputError) return fail(inputError.message, inputError.tab);
+
+    // An existing employee whose CTC and grade are both untouched is not re-checked, so an old out-of-band
+    // record can still have its other details edited.
+    const bandUntouched =
+      isEdit && Number(v.ctc) === Number(init.ctc) && (init.grade ?? "") === gradeValue;
+    const bandError = bandUntouched ? "" : ctcBandError(Number(v.ctc));
+    if (bandError) return fail(bandError, "job");
 
     const pan = (v.pan ?? "").trim().toUpperCase();
     const aadhaar = (v.aadhaar ?? "").replace(/\s+/g, "");
@@ -1788,7 +1960,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       ...(isEdit ? {} : { status: "ACTIVE" }),
       ctc: wageType === "Monthly" && v.ctc ? String(Number(v.ctc)) : "",
       daily_rate: wageType === "Daily" && v.dailyRate ? String(Number(v.dailyRate)) : "",
-      grade: v.grade || "",
+      grade: gradeValue || "",
+      salary_configuration_id: structureId || "",
+      salary_excluded_components: structureId ? excludedCodes.join(",") : "",
       wage_type: wageType,
       pf_applicable: String(pfApplicable),
       esi_applicable: String(esiApplicable),
@@ -1802,6 +1976,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       pension_scheme: v.pensionScheme && v.pensionScheme !== PENSION_NONE ? v.pensionScheme : undefined,
       family_details: v.familyDetails?.trim() || undefined,
       service_book_number: v.serviceBook?.trim() || undefined,
+      biometric_code: v.biometricCode?.trim() || undefined,
       attendance_pattern_id: v.patternId || undefined,
       notice_period_days: v.noticeDays || undefined,
       work_mode: v.workMode || undefined,
@@ -1892,12 +2067,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       const locked = new Set(["work_email", "organization_id", "company_id", "branch_id"]);
       // Optional fields the backend lets us clear with the literal string "null".
       const clearable = new Set([
-        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "pan_number",
+        "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "salary_excluded_components", "pan_number",
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "pt_state", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
         "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
-        "service_book_number", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
+        "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
         "year_of_passing", "education_score", "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
         "department", "department_id", "designation", "designation_id", // department / designation are optional
@@ -1919,7 +2094,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
           const prev = String(prevValue(key) ?? "").trim();
           if (next === prev) return;
           // "5" and "5.0" are the same amount, but a service book number is text: "0100" is not "100".
-          if (key !== "service_book_number" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
+          if (key !== "service_book_number" && key !== "biometric_code" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
           if (next === "") {
             if (clearable.has(key) && prev !== "") formData.append(key, "null");
             return;
@@ -2064,7 +2239,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
         doj: v.doj,
         probationMonths: Number(v.probationMonths || 3),
         ctc: localCtc,
-        grade: v.grade || undefined,
+        grade: gradeValue || undefined,
         workEmail,
       });
 
@@ -2214,6 +2389,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
       <form
         ref={formRef}
         className="contents"
+        onInputCapture={applyInputRule}
         onSubmit={(e) => {
           e.preventDefault();
           create();
@@ -2291,7 +2467,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <Field label="Date of Birth" required>
                   <Input name="dob" defaultValue={init.dob} type="date" />
                 </Field>
-                <Field label="Gender">
+                <Field label="Gender" required>
                   <Select name="gender" defaultValue={init.gender}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select" />
@@ -2361,7 +2537,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
               <SectionTitle icon={Phone} title="Contact" desc="How we reach the employee" />
               <FieldRow>
                 <Field label="Personal Email" required>
-                  <Input name="personalEmail" defaultValue={init.personalEmail} type="email" placeholder="ananya@gmail.com" />
+                  <Input name="personalEmail" defaultValue={init.personalEmail} inputMode="email" placeholder="ananya@gmail.com" />
                 </Field>
                 <Field label="Work Email" field="work_email">
                   {isEdit ? (
@@ -2625,6 +2801,14 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <Field label="Service Book No. (Optional)">
                   <Input name="serviceBook" defaultValue={init.serviceBook} maxLength={30} placeholder="Optional" />
                 </Field>
+                <Field label="Biometric Code (Optional)">
+                  <Input
+                    name="biometricCode"
+                    defaultValue={init.biometricCode}
+                    maxLength={50}
+                    placeholder="Emp code in the attendance sheet, e.g. 100088"
+                  />
+                </Field>
               </FieldRow>
               <Field label="Family Details (Optional)">
                 <Textarea
@@ -2743,8 +2927,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="e_signature"
                   label="E-Signature"
-                  existing={existingDocs["e_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("e_signature", "e_signature")}
+                  existing={
+                    existingDocs["e_signature"] ??
+                    (employee?.e_signature_url ? { file_name: "E-signature" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc("e_signature", "E-Signature", employee?.e_signature_url)
+                  }
                   file={docFiles["e_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
@@ -2752,8 +2941,17 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 <FileUpload
                   name="employer_signature"
                   label="Signature of the Employer"
-                  existing={existingDocs["employer_signature"]}
-                  onPreviewExisting={() => previewExistingDoc("employer_signature", "employer_signature")}
+                  existing={
+                    existingDocs["employer_signature"] ??
+                    (employee?.employer_signature_url ? { file_name: "Signature of the employer" } : undefined)
+                  }
+                  onPreviewExisting={() =>
+                    previewExistingDoc(
+                      "employer_signature",
+                      "Signature of the Employer",
+                      employee?.employer_signature_url,
+                    )
+                  }
                   file={docFiles["employer_signature"]}
                   onSelect={handleDocSelect}
                   onRemove={handleDocRemove}
@@ -3265,7 +3463,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
 
               <FieldRow>
                 <Field label="Wage type" required field="wageType">
-                  <Select name="wageType" value={wageType} onValueChange={setWageType}>
+                  <Select name="wageType" value={wageType} onValueChange={pickWageType}>
                     <SelectTrigger>
                       <SelectValue placeholder="Select wage type" />
                     </SelectTrigger>
@@ -3278,23 +3476,27 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 {wageType === "Monthly" && (
                   <Field label="Annual CTC (₹)" required>
                     <Input
-                      name="ctc" defaultValue={init.ctc}
-                      type="number"
-                      min={1}
-                      placeholder="1200000"
-                      onChange={(e) => setCtcDraft(Number(e.target.value) || 0)}
+                      name="ctc" defaultValue={formatAmount(init.ctc)}
+                      inputMode="decimal"
+                      placeholder="12,00,000"
+                      // onInput, not onChange: when the form's input rule regroups the commas, React sees the
+                      // box as unchanged and skips onChange, which left this draft at an older, smaller number.
+                      onInput={(e) => setCtcDraft(Number(plainAmount(e.target.value)) || 0)}
+                      aria-invalid={!!ctcBandMessage}
+                      className={ctcBandMessage ? "border-destructive" : undefined}
                     />
+                    {ctcBandMessage && (
+                      <p className="text-destructive text-[11px]">{ctcBandMessage}</p>
+                    )}
                   </Field>
                 )}
                 {wageType === "Daily" && (
                   <Field label="Daily rate (₹)" required>
                     <Input
-                      name="dailyRate" defaultValue={init.dailyRate}
-                      type="number"
-                      min={0.01}
-                      step="any"
+                      name="dailyRate" defaultValue={formatAmount(init.dailyRate)}
+                      inputMode="decimal"
                       placeholder="650"
-                      onChange={(e) => setDailyRateDraft(Number(e.target.value) || 0)}
+                      onInput={(e) => setDailyRateDraft(Number(plainAmount(e.target.value)) || 0)}
                     />
                   </Field>
                 )}
@@ -3313,7 +3515,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                   </Select>
                 </Field>
                 <Field label="Pay Grade">
-                  <Select name="grade" defaultValue={init.grade}>
+                  <Select name="grade" value={gradeValue} onValueChange={pickGrade}>
                     <SelectTrigger>
                       <SelectValue placeholder={gradeOptions.length ? "Select pay grade" : "No pay grades yet"} />
                     </SelectTrigger>
@@ -3329,19 +3531,38 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 </Field>
               </FieldRow>
               <FieldRow>
-                <Field label="Provident Fund (PF) applicable">
-                  <div className="flex h-9 items-center gap-2">
-                    <Switch checked={pfApplicable} onCheckedChange={setPfApplicable} aria-label="PF applicable" />
-                    <span className="text-muted-foreground text-xs">{pfApplicable ? "Yes" : "No"}</span>
-                  </div>
+                <Field label="Salary structure" field="salaryStructure">
+                  <Select value={structureId || "none"} onValueChange={pickStructure}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select salary structure" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">
+                        {structureOptions.length ? "No salary structure" : "No salary structures yet"}
+                      </SelectItem>
+                      {structureOptions.map((x) => (
+                        <SelectItem key={x.id} value={x.id}>
+                          {x.grade_code} — {x.name} ({x.wage_type} · {x.employee_category})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    {wageType === "Daily"
+                      ? "Recorded on the employee. A daily worker is paid the daily rate × paid days."
+                      : "Splits the annual CTC into Basic, HRA and the other components in payroll. Created in Master Data → Salary configuration."}
+                  </p>
                 </Field>
-                <Field label="ESI applicable">
-                  <div className="flex h-9 items-center gap-2">
-                    <Switch checked={esiApplicable} onCheckedChange={setEsiApplicable} aria-label="ESI applicable" />
-                    <span className="text-muted-foreground text-xs">{esiApplicable ? "Yes" : "No"}</span>
-                  </div>
-                </Field>
+                <div />
               </FieldRow>
+              {structures.find((x) => x.id === structureId) && (
+                <SalaryStructureComponents
+                  structure={structures.find((x) => x.id === structureId)}
+                  ctc={ctcDraft}
+                  excluded={excludedCodes}
+                  onChange={setExcludedCodes}
+                />
+              )}
               <FieldRow>
                 <Field label="Professional tax state">
                   <Input
@@ -3399,6 +3620,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee }) {
                 pfApplicable={pfApplicable}
                 esiApplicable={esiApplicable}
                 ptState={ptStateDraft}
+                structureId={structureId}
+                excluded={excludedCodes}
               />
 
               <div className="flex justify-between pt-2">
@@ -3483,7 +3706,10 @@ function EditEmployeeForm({ employee, onClose, onUpdated }) {
 
 /** Query-string contract of this screen (was the route's validateSearch). */
 function validateSearch(s) {
-  return typeof s.id === "string" ? { id: s.id } : {};
+  return {
+    ...(typeof s.id === "string" ? { id: s.id } : {}),
+    ...(typeof s.onboard === "string" ? { onboard: s.onboard } : {}),
+  };
 }
 
 export default Employees;

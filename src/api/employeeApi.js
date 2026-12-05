@@ -104,6 +104,45 @@ export async function downloadEmployeeFormXiii(employeeId) {
   return response;
 }
 
+/* ------------------------------- Employee ID card ------------------------------- */
+
+/** Download an employee's ID card (PDF, front + back) in the company's logo and colour. Admin portal. */
+export async function downloadEmployeeIdCard(employeeId) {
+  if (!employeeId) throw new Error("Employee ID is required to download the ID card.");
+  return SuperAdmin_axios.get("/employees/id-card", {
+    params: { employee_id: employeeId },
+    responseType: "blob",
+  });
+}
+
+/** Saves a blob download response as a file, named from Content-Disposition (else `fallbackName`). */
+export function saveBlobResponse(response, fallbackName) {
+  const disposition = response.headers?.["content-disposition"] || "";
+  const match = disposition.match(/filename\*=UTF-8''([^;]+)|filename="?([^";]+)"?/i);
+  const blobUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement("a");
+  anchor.href = blobUrl;
+  anchor.download = decodeURIComponent(match?.[1] || match?.[2] || fallbackName);
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(blobUrl);
+}
+
+/** Readable message from a failed blob download (the error body arrives as a Blob, not JSON). */
+export async function blobErrorMessage(error, fallback) {
+  let message = error?.response?.data?.detail || error?.message || fallback;
+  if (error?.response?.data instanceof Blob) {
+    try {
+      const body = JSON.parse(await error.response.data.text());
+      message = body.detail || body.message || message;
+    } catch {
+      // not JSON: keep the request error
+    }
+  }
+  return String(message);
+}
+
 /**
  * GET: Fetch complete employee profile by employee profile ID
  * Endpoint: /employees/{employeeId}

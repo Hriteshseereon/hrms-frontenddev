@@ -81,7 +81,7 @@ export async function downloadImportTemplate() {
   const notes = XLSX.utils.aoa_to_sheet([
     ["How to fill"],
     ["Row 1 is the header: do not rename or reorder it. Row 2 is a sample: replace it with your first employee."],
-    ["Required on every row: employee_code, first_name, department, and the pay for the wage type (Monthly needs ctc, Daily needs daily_rate)."],
+    ["Required on every row: employee_code, first_name, department, gender, and the pay for the wage type (Monthly needs ctc, Daily needs daily_rate)."],
     ["department, designation, branch_name, shift, attendance_pattern and grade must match a name on the 'Valid values' sheet."],
     ["A designation must belong to the department on the same row."],
     ["Dates are yyyy-mm-dd. Format phone, Aadhaar, account numbers, UAN and ESIC columns as Text so Excel keeps every digit."],

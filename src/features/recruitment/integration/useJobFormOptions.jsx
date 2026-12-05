@@ -28,6 +28,7 @@ const EMPTY = {
   departments: [],
   grades: [],
   priorities: [],
+  rounds: [],
   branches: [],
   company: null,
   errors: {},
@@ -47,6 +48,10 @@ export function useJobFormOptions(open) {
       departments: allPages(jobFormOptionsApi.getDepartments, 100),
       grades: allPages(jobFormOptionsApi.getPayGrades, 100),
       priorities: jobPostingApi.getPriorities().then(bodyOf),
+      rounds: allPages(
+        (p) => jobFormOptionsApi.getInterviewRounds({ ...p, status: "Active", sort_order: "asc" }),
+        100,
+      ),
       branches: jobFormOptionsApi.getBranches().then(branchesOf),
       company: companyId
         ? jobFormOptionsApi.getCompany(companyId).then(bodyOf)

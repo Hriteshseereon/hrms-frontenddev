@@ -39,6 +39,7 @@ import {
 import { ModuleExplorer } from "@/features/dashboard/components/ModuleExplorer";
 import { ATTENDANCE, ATTENDANCE_MONTH } from "@/features/attendance/data/attendance-data";
 import { useCandidates } from "@/features/recruitment/data/recruitment-store";
+import { stageLabel } from "@/features/recruitment/data/recruitment-engine";
 import { useAssets } from "@/features/assets/data/asset-data";
 import { useFilings, filingTone, isOverdue } from "@/features/payroll/data/statutory-filings";
 import { useMemo } from "react";
@@ -282,7 +283,7 @@ function EntityDashboard() {
       // The recruitment pipeline's real stages (the old Screening / Interview / Offer names never matched a record).
       ["Applied", "Shortlisted", "Interviewing", "Finalised", "Offered", "Onboarding"].map(
         (st) => ({
-          name: st,
+          name: stageLabel(st),
           value: candidates.filter((c) => c.stage === st).length,
         }),
       ),

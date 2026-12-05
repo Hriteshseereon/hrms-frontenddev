@@ -5,6 +5,7 @@ import {
   loadReasonCategories,
   loadTeamMembers,
   applyForLeave as submitEmployeeLeaveRequest,
+  previewLeaveClubbing,
 } from "@/features/leave/data/leaveRequestAdapter";
 
 import { useEffect, useMemo, useState } from "react";
@@ -1242,6 +1243,11 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
   const [liveBalances, setLiveBalances] = useState([]);
 
   const [backendCheck, setBackendCheck] = useState(null);
+
+  // CL / EL clubbing preview (GET /leave-requests/clubbing/preview): which leave types the selected dates
+  // are deducted from. `error` is the server's reason when the leave cannot be applied at all.
+  const [clubPreview, setClubPreview] = useState(null);
+  const [clubError, setClubError] = useState("");
   const [validating, setValidating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -1410,6 +1416,40 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
     return () => clearTimeout(timer);
   }, [leaveType, from, to, dayPart, documents]);
 
+  // Deduction preview for the employee's own form: Casual Leave -> Earned Leave -> Loss of Pay.
+  useEffect(() => {
+    if (!fixedEmpId || !leaveType || !from || !to || to < from) {
+      setClubPreview(null);
+      setClubError("");
+      return;
+    }
+
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const preview = await previewLeaveClubbing({ leaveType, from, to, dayPart });
+        if (!active) return;
+        setClubPreview(preview);
+        setClubError("");
+      } catch (err) {
+        if (!active) return;
+        const d = err?.response?.data?.detail;
+        setClubPreview(null);
+        // Only a validation answer (422) is a reason to show; anything else just hides the preview.
+        setClubError(
+          err?.response?.status === 422
+            ? (Array.isArray(d) && d[0]?.msg) || (typeof d === "string" ? d : "")
+            : "",
+        );
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [fixedEmpId, leaveType, from, to, dayPart]);
+
   // No local business rules: only the backend validation result is shown.
   // The day count falls back to a plain calendar-day count until the backend answers.
   const calendarDays =
@@ -1420,7 +1460,7 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
   const approxDays =
     dayPart && dayPart !== "Full day" && calendarDays === 1 ? 0.5 : calendarDays;
 
-  const check = backendCheck
+  const baseCheck = backendCheck
     ? {
         ok: backendCheck.ok,
         errors: backendCheck.errors || [],
@@ -1429,6 +1469,22 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
           typeof backendCheck.days === "number" ? backendCheck.days : approxDays,
       }
     : { ok: true, errors: [], warnings: [], days: approxDays };
+
+  // The clubbing preview is the authority on balance: a short balance is not an error when the extra days
+  // are clubbed (Earned Leave / Loss of Pay), and it carries the exact working-day count.
+  const isBalanceError = (e) => /insufficient/i.test(String(e));
+  const check = clubPreview
+    ? {
+        ...baseCheck,
+        errors: baseCheck.errors.filter((e) => !isBalanceError(e)),
+        days: clubPreview.days || baseCheck.days,
+      }
+    : clubError
+      ? {
+          ...baseCheck,
+          errors: [clubError, ...baseCheck.errors.filter((e) => !isBalanceError(e) && e !== clubError)],
+        }
+      : baseCheck;
 
   const days = check.days;
 
@@ -1560,9 +1616,17 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
 
       const code = result?.id || "submitted";
 
-      toast.success(
-        `Leave request ${code} submitted successfully.`
-      );
+      if (result?.clubbing) {
+        // Clubbed: one request per leave type was created.
+        const ids = result.clubbing.parts.map((p) => p.requestId).filter(Boolean).join(", ");
+        toast.success(
+          `Leave submitted and clubbed as ${result.clubbing.summary}${ids ? ` (${ids})` : ""}.`
+        );
+      } else {
+        toast.success(
+          `Leave request ${code} submitted successfully.`
+        );
+      }
 
       onDone?.();
     } catch (err) {
@@ -1729,6 +1793,30 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
         <p className="text-muted-foreground text-xs">
           Validating leave dates...
         </p>
+      )}
+
+      {clubPreview && clubPreview.parts.length > 0 && (clubPreview.clubbed || clubPreview.lopDays > 0) && (
+        <div className="border-gold/40 bg-gold/10 space-y-1.5 rounded-md border px-3 py-2 text-xs">
+          <div className="font-semibold">
+            {clubPreview.clubbed
+              ? `This leave will be clubbed: ${clubPreview.summary}`
+              : `This leave will be Loss of Pay: ${clubPreview.summary}`}
+          </div>
+          <ul className="space-y-0.5">
+            {clubPreview.parts.map((p) => (
+              <li key={`${p.code}-${p.from}-${p.to}`}>
+                {p.days} day{p.days === 1 ? "" : "s"} · {p.leaveType} · {p.from}
+                {p.to !== p.from ? ` → ${p.to}` : ""}
+                {p.paid ? "" : " · unpaid, deducted from salary"}
+              </li>
+            ))}
+          </ul>
+          {clubPreview.clubbed && (
+            <div className="text-muted-foreground">
+              One request is created per leave type and each follows its own approval.
+            </div>
+          )}
+        </div>
       )}
 
       {(check.errors.length > 0 ||

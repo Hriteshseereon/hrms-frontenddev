@@ -239,24 +239,18 @@ function LineDrawer({ runId, employeeId, onClose }) {
               {[line.department, line.branch_name].filter(Boolean).join(" · ")}
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
-              {Object.entries(line.attendance ?? {}).map(([k, v]) => (
+              {Object.entries(line.attendance ?? {})
+                .filter(([k]) => k !== "overtime_hours")
+                .map(([k, v]) => (
                 <Badge key={k} variant="outline">
                   {k.replaceAll("_", " ")} · {v}
                 </Badge>
               ))}
-              <Badge variant="outline">
-                LOP · {line.lop?.days ?? 0} d ({money(line.lop?.amount)}) · payable {line.lop?.payable_days}
-              </Badge>
             </div>
+            <SalaryWorking line={line} />
             <div>
               <div className="text-xs font-semibold uppercase">Earnings</div>
               <Rows items={line.earnings} />
-              {Number(line.overtime_amount) > 0 && (
-                <div className="flex justify-between py-1 text-sm">
-                  <span>Overtime</span>
-                  <span className="tabular-nums">{money(line.overtime_amount)}</span>
-                </div>
-              )}
               <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
                 <span>Gross</span>
                 <span className="tabular-nums">{money(line.earned_gross)}</span>
@@ -285,101 +279,65 @@ function LineDrawer({ runId, employeeId, onClose }) {
   );
 }
 
-function AdjustmentsDialog({ run, onClose, onChanged }) {
-  const [items, setItems] = useState([]);
-  const [form, setForm] = useState({ employee_id: "", label: "", kind: "earning", amount: "" });
-  const [busy, setBusy] = useState(false);
-  const base = { period: run.period };
+/** The arithmetic behind a line, step by step, in the order payroll works it out. */
+function SalaryWorking({ line }) {
+  const lop = line.lop ?? {};
+  const att = line.attendance ?? {};
+  const n = (v) => Number(v ?? 0);
+  const days = (v) => `${n(v)} day${n(v) === 1 ? "" : "s"}`;
+  const Step = ({ no, label, formula, value, strong }) => (
+    <div className={cn("flex items-start justify-between gap-3 py-1.5 text-sm", strong && "font-semibold")}>
+      <div>
+        <span className="text-muted-foreground mr-2 text-xs">{no}</span>
+        {label}
+        {formula && <div className="text-muted-foreground ml-5 text-xs font-normal">{formula}</div>}
+      </div>
+      <span className="tabular-nums whitespace-nowrap">{value}</span>
+    </div>
+  );
 
-  const load = useCallback(() => {
-    payrollRunApi
-      .listAdjustments(base)
-      .then((r) => setItems(r.items ?? []))
-      .catch((e) => toast.error(detailText(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.period]);
-  useEffect(load, [load]);
+  if (line.wage_type === "Daily") {
+    return (
+      <div className="border-border rounded-md border p-3">
+        <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
+        <Step no="1" label="Paid days" formula="present + paid leave + paid weekly offs and holidays" value={days(line.paid_days)} />
+        <Step no="2" label="Daily wage" formula="daily rate × paid days" value={money(line.earned_gross)} />
+        <Step no="3" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(line.total_deductions)}`} />
+        <Step no="4" label="Net pay" value={money(line.net)} strong />
+      </div>
+    );
+  }
 
-  const nameOf = (id) => run.lines?.find((l) => l.employee_id === id)?.employee_name ?? id;
-  const add = async () => {
-    setBusy(true);
-    try {
-      await payrollRunApi.addAdjustment({ ...base, ...form, amount: Number(form.amount) });
-      setForm({ employee_id: "", label: "", kind: "earning", amount: "" });
-      load();
-      onChanged();
-      toast.success("Adjustment added — run checks to recalculate");
-    } catch (e) {
-      toast.error(detailText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async (id) => {
-    try {
-      await payrollRunApi.removeAdjustment(id);
-      load();
-      onChanged();
-    } catch (e) {
-      toast.error(detailText(e));
-    }
-  };
-  const valid = form.employee_id && form.label.trim() && Number(form.amount) >= 0 && form.amount !== "";
-
+  const gross = n(line.monthly_gross ?? line.earned_gross);
+  const lopAmount = n(lop.amount);
+  const other = Math.max(n(line.total_deductions) - lopAmount, 0);
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Adjustments · {run.period}</DialogTitle>
-        </DialogHeader>
-        <div className="grid grid-cols-2 gap-2">
-          <select
-            className="border-input bg-background col-span-2 h-9 rounded-md border px-2 text-sm"
-            value={form.employee_id}
-            onChange={(e) => setForm({ ...form, employee_id: e.target.value })}
-          >
-            <option value="">Select employee</option>
-            {(run.lines ?? []).map((l) => (
-              <option key={l.employee_id} value={l.employee_id}>
-                {l.employee_name} ({l.employee_code})
-              </option>
-            ))}
-          </select>
-          <Input placeholder="Label (e.g. Bonus)" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
-          <select
-            className="border-input bg-background h-9 rounded-md border px-2 text-sm"
-            value={form.kind}
-            onChange={(e) => setForm({ ...form, kind: e.target.value })}
-          >
-            <option value="earning">Earning</option>
-            <option value="deduction">Deduction</option>
-          </select>
-          <Input type="number" min="0" step="0.01" placeholder="Amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-          <Button onClick={add} disabled={busy || !valid}>
-            <Plus className="h-4 w-4" /> Add
-          </Button>
-        </div>
-        <div className="divide-border divide-y text-sm">
-          {items.length === 0 && <div className="text-muted-foreground py-3">No adjustments for this month.</div>}
-          {items.map((a) => (
-            <div key={a.id} className="flex items-center justify-between py-2">
-              <div>
-                <div className="font-medium">
-                  {a.label} <span className="text-muted-foreground text-xs">· {a.kind}</span>
-                </div>
-                <div className="text-muted-foreground text-xs">{nameOf(a.employee_id)}</div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="tabular-nums">{money(a.amount)}</span>
-                <button type="button" aria-label="Remove" onClick={() => remove(a.id)}>
-                  <Trash2 className="text-destructive h-4 w-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
+    <div className="border-border rounded-md border p-3">
+      <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
+      <Step no="1" label="Monthly gross" formula="sum of the salary structure components" value={money(gross)} />
+      <Step no="2" label="Salary divisor" formula="working days / month of the salary structure" value={days(lop.month_days)} />
+      <Step
+        no="3"
+        label="Daily rate"
+        formula={`${money(gross)} ÷ ${n(lop.month_days)}`}
+        value={money(lop.daily_rate)}
+      />
+      <Step
+        no="4"
+        label="Loss of pay days"
+        formula={`absent ${n(lop.absent ?? att.absent)} + unpaid leave ${n(lop.unpaid_leave ?? att.unpaid_leave)}`}
+        value={days(lop.days)}
+      />
+      <Step
+        no="5"
+        label="Loss of pay amount"
+        formula={`${money(lop.daily_rate)} × ${n(lop.days)}`}
+        value={`− ${money(lopAmount)}`}
+      />
+      <Step no="6" label="Gross payable" formula="monthly gross − loss of pay" value={money(gross - lopAmount)} strong />
+      {other > 0 && <Step no="7" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(other)}`} />}
+      <Step no="=" label="Net pay" value={money(line.net)} strong />
+    </div>
   );
 }
 
@@ -445,7 +403,6 @@ function RunDetail({ runId, onBack, onChanged }) {
   const [limit, setLimit] = useState(20);
   const [prompt, setPrompt] = useState(null);
   const [lineId, setLineId] = useState(null);
-  const [adjOpen, setAdjOpen] = useState(false);
   const [downloadingSlipId, setDownloadingSlipId] = useState("");
   const [publishedRunId, setPublishedRunId] = useState("");
   const paymentFileInput = useRef(null);
@@ -599,7 +556,6 @@ function RunDetail({ runId, onBack, onChanged }) {
   const canProcess = payrollAccess.can("Process");
   const canPublishPayslips = payrollAccess.can("Publish");
   const next = run.next_action ?? {};
-  const openWarnings = (run.checks ?? []).filter((c) => c.severity === "warning" && c.status === "open").length;
   const t = run.totals ?? {};
   const [periodYear, periodMonth] = String(run.period ?? "").split("-");
   const periodMonthName = periodMonth
@@ -636,20 +592,8 @@ function RunDetail({ runId, onBack, onChanged }) {
           </Button>
         )}
         {canEditPayroll && s === "Checks Passed" && (
-          <>
-            {openWarnings > 0 && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => quiet(() => payrollRunApi.acknowledgeWarnings(run.id), "Warnings acknowledged")}>
-                <Check className="h-4 w-4" /> Acknowledge {openWarnings} warning{openWarnings === 1 ? "" : "s"}
-              </Button>
-            )}
-            <Button size="sm" disabled={busy || openWarnings > 0} onClick={() => quiet(() => payrollRunApi.submit(run.id), "Submitted for approval")}>
-              <Send className="h-4 w-4" /> Submit for approval
-            </Button>
-          </>
-        )}
-        {canEditPayroll && EDITABLE.includes(s) && (
-          <Button size="sm" variant="outline" onClick={() => setAdjOpen(true)}>
-            <Plus className="h-4 w-4" /> Adjustments
+          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.submit(run.id), "Submitted for approval")}>
+            <Send className="h-4 w-4" /> Submit for approval
           </Button>
         )}
         {s === "Pending Approval" && next.can_act && (
@@ -834,9 +778,12 @@ function RunDetail({ runId, onBack, onChanged }) {
               <TabsTrigger value="unpaid">Unpaid ({unpaidRows.length})</TabsTrigger>
             </>
           )}
-          <TabsTrigger value="checks">
-            Checks ({(run.checks ?? []).filter((c) => c.status === "open").length} open)
-          </TabsTrigger>
+          {/* shown only while something blocks the run */}
+          {(run.checks ?? []).some((c) => c.severity === "error" && c.status === "open") && (
+            <TabsTrigger value="checks">
+              Issues ({(run.checks ?? []).filter((c) => c.severity === "error" && c.status === "open").length})
+            </TabsTrigger>
+          )}
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
       </Tabs>
@@ -903,7 +850,6 @@ function RunDetail({ runId, onBack, onChanged }) {
             <select value={state} onChange={(e) => { setState(e.target.value); setPage(1); }} className="border-input bg-background h-9 rounded-md border px-2 text-sm">
               <option value="">All rows</option>
               <option value="error">With errors</option>
-              <option value="warning">With warnings</option>
               <option value="ok">Clean</option>
             </select>
           </CardContent>
@@ -916,8 +862,6 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-left">Type</th>
                   <th className="p-3 text-right">Paid days</th>
                   <th className="p-3 text-right">LOP</th>
-                  <th className="p-3 text-right">OT hours</th>
-                  <th className="p-3 text-right">OT amount</th>
                   <th className="p-3 text-right">Gross</th>
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
@@ -927,7 +871,7 @@ function RunDetail({ runId, onBack, onChanged }) {
               <tbody className="divide-border divide-y">
                 {registerLines.length === 0 && (
                   <tr>
-                    <td colSpan={11} className="text-muted-foreground p-8 text-center">
+                    <td colSpan={9} className="text-muted-foreground p-8 text-center">
                       No rows to show.
                     </td>
                   </tr>
@@ -942,8 +886,6 @@ function RunDetail({ runId, onBack, onChanged }) {
                     <td className="text-muted-foreground p-3">{l.wage_type ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.paid_days ?? l.lop?.payable_days ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.lop?.days ?? 0}</td>
-                    <td className="p-3 text-right tabular-nums">{l.ot_hours ?? 0}</td>
-                    <td className="p-3 text-right tabular-nums">{money(l.ot_amount ?? 0)}</td>
                     <td className="p-3 text-right tabular-nums">{money(l.earned_gross)}</td>
                     <td className="p-3 text-right tabular-nums">{money(l.total_deductions)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(l.net)}</td>
@@ -1072,7 +1014,7 @@ function RunDetail({ runId, onBack, onChanged }) {
         <Card className="shadow-card">
           <CardContent className="divide-border divide-y p-0 text-sm">
             {(run.history ?? []).length === 0 && <div className="text-muted-foreground p-6">No activity yet.</div>}
-            {(run.history ?? []).map((h, i) => (
+            {(run.history ?? []).filter((h) => h.action !== "Checks Passed").map((h, i) => (
               <div key={i} className="flex flex-wrap gap-x-4 p-3">
                 <span className="text-muted-foreground w-44 text-xs">{when(h.at)}</span>
                 <span className="font-medium">{h.action}</span>
@@ -1102,7 +1044,6 @@ function RunDetail({ runId, onBack, onChanged }) {
         />
       )}
       {lineId && <LineDrawer runId={run.id} employeeId={lineId} onClose={() => setLineId(null)} />}
-      {adjOpen && <AdjustmentsDialog run={run} onClose={() => setAdjOpen(false)} onChanged={() => {}} />}
     </div>
   );
 }

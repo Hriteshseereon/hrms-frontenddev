@@ -123,11 +123,11 @@ export function moveCandidate(id, stage) {
   const where = {
     Interviewing: "Schedule the interview from Step 3",
     Finalised: 'Record "Fit for the job" feedback in Step 3',
-    Offered: "Create the offer from Step 3 · Finalised",
+    Offered: "Create the offer from Step 3 · Shortlisted candidates",
     Onboarding: "Send the welcome e-mail from Step 4 · Offers",
   };
   return {
     ok: false,
-    message: `${where[stage] ?? "This move is done from its own step"} — the board only moves candidates between Applied and Shortlisted.`,
+    message: `${where[stage] ?? "This move is done from its own step"} — the board only moves candidates between Applied and Screening passed.`,
   };
 }

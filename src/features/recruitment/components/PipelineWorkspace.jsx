@@ -11,7 +11,7 @@ import {
   useHires,
 } from "@/features/recruitment/data/recruitment-store";
 import { DecisionDialog } from "@/features/recruitment/components/CandidatesWorkspace";
-import { useScopedApplicants } from "@/features/recruitment/data/recruitment-engine";
+import { stageLabel, useScopedApplicants } from "@/features/recruitment/data/recruitment-engine";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 export function PipelineWorkspace() {
@@ -33,7 +33,7 @@ export function PipelineWorkspace() {
       return;
     }
     if (current.api && current.stage === "Shortlisted" && next === "Applied") {
-      toast.info("Shortlisting a candidate who applied online cannot be undone.");
+      toast.info("Passing screening cannot be undone for a candidate who applied online.");
       return;
     }
     const r = moveCandidate(id, next);
@@ -45,8 +45,8 @@ export function PipelineWorkspace() {
       <div>
         <h2 className="text-lg font-semibold">Pipeline board</h2>
         <p className="text-muted-foreground text-sm">
-          Shortlist or un-shortlist from here. Later stages follow the flow: interview feedback
-          finalises a candidate, the offer composer moves them to{" "}
+          Pass screening from here. Later stages follow the flow: interview feedback shortlists a
+          candidate, the offer composer moves them to{" "}
           <span className="text-foreground font-medium">Offered</span>, and the welcome e-mail from
           Step 4 · Offers creates the employee record and moves them to{" "}
           <span className="text-foreground font-medium">Onboarding</span>.
@@ -63,7 +63,7 @@ export function PipelineWorkspace() {
                 className="border-border bg-muted/30 w-[260px] shrink-0 rounded-xl border p-3"
               >
                 <div className="mb-3 flex items-center justify-between">
-                  <div className="text-sm font-semibold">{stage}</div>
+                  <div className="text-sm font-semibold">{stageLabel(stage)}</div>
                   <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
                     {items.length}
                   </Badge>
@@ -90,7 +90,7 @@ export function PipelineWorkspace() {
                             title={
                               stage === "Shortlisted"
                                 ? "Move back to Applied"
-                                : "Only shortlisting can be undone here"
+                                : "Only passing screening can be undone here"
                             }
                             onClick={() => move(c.id, -1)}
                           >
@@ -102,7 +102,7 @@ export function PipelineWorkspace() {
                             disabled={stage === "Onboarding"}
                             onClick={() => move(c.id, 1)}
                           >
-                            {stage === "Applied" ? "Shortlist" : "Next step"}{" "}
+                            {stage === "Applied" ? "Pass screening" : "Next step"}{" "}
                             <ArrowRight className="h-3.5 w-3.5" />
                           </Button>
                         </div>

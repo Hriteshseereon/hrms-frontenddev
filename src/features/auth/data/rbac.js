@@ -191,6 +191,7 @@ export const RBAC_MODULES = [
         name: "Attendance & Shifts",
         screens: [
           { key: "attendance-log", name: "Attendance", actions: [ "View", "Edit", "Export"] },
+          { key: "attendance-upload", name: "Attendance Sheet Upload", actions: ["View", "Bulk Upload", "Edit", "Export"] },
           { key: "attendance-report", name: "Attendance Report", actions: ["View", "Export"] },
           { key: "work-hours-overtime", name: "Work Hours & Overtime", actions: ["View", "Edit", "Approve", "Export"] },
           { key: "daily-wages", name: "Daily Wages", actions: ["View", "Create", "Edit", "Approve", "Export"] },

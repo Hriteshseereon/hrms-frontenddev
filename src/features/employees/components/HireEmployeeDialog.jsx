@@ -171,6 +171,7 @@ export function HireEmployeeDialog() {
   const valid =
     firstName.trim() &&
     lastName.trim() &&
+    gender &&
     (branchOptions.length === 0 || !!(lockedBranch || branch)) &&
     dept &&
     designation.trim() &&
@@ -301,7 +302,7 @@ export function HireEmployeeDialog() {
                   <Input type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-muted-foreground text-xs">Gender</Label>
+                  <Label className="text-muted-foreground text-xs">Gender *</Label>
                   <Select value={gender} onValueChange={setGender}>
                     <SelectTrigger aria-label="Gender">
                       <SelectValue placeholder="Select" />

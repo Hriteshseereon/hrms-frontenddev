@@ -44,7 +44,6 @@ export const payrollRunApi = {
     axios.post(`${run(id)}/checks/${encodeURIComponent(checkId)}/resolve`, body).then(unwrap),
   escalateCheck: (id, checkId, body = {}) =>
     axios.post(`${run(id)}/checks/${encodeURIComponent(checkId)}/escalate`, body).then(unwrap),
-  acknowledgeWarnings: (id) => axios.post(`${run(id)}/warnings/acknowledge`).then(unwrap),
   submit: (id) => axios.post(`${run(id)}/submit`).then(unwrap),
   decide: (id, decision, remarks = "") =>
     axios.post(`${run(id)}/approvals`, { decision, remarks }).then(unwrap),
@@ -109,14 +108,16 @@ export const payrollRunApi = {
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
 
-  listAdjustments: (params) => axios.get("/payroll/adjustments", { params: clean(params) }).then(unwrap),
-  addAdjustment: (body) => axios.post("/payroll/adjustments", clean(body)).then(unwrap),
-  removeAdjustment: (id) => axios.delete(`/payroll/adjustments/${encodeURIComponent(id)}`).then(unwrap),
 
   getPolicy: () => axios.get("/payroll/policy").then(unwrap),
   updatePolicy: (body) => axios.put("/payroll/policy", body).then(unwrap),
   /** One-month estimate at full attendance, from the same calculation a run uses. Needs payroll.view. */
   salaryPreview: (body) => axios.post("/payroll/salary-preview", body).then(unwrap),
+  /** A month's salary from the salary structure and attendance (gross − daily rate × LOP days). Nothing is saved. */
+  salaryCalculation: (period, employeeId) =>
+    axios
+      .get("/payroll/salary-calculation", { params: { period, ...(employeeId ? { employee_id: employeeId } : {}) } })
+      .then(unwrap),
   getSalaryComponents: (employeeId) =>
     axios.get(`/payroll/employees/${encodeURIComponent(employeeId)}/salary-components`).then(unwrap),
   saveSalaryComponents: (employeeId, components) =>

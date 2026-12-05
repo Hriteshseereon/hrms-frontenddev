@@ -9,6 +9,7 @@ import jobPostingApi, {
 } from "@/api/jobPostingApi";
 import { formOf } from "@/features/recruitment/data/application-form";
 import { createStore } from "@/lib/store";
+import { saveBlob } from "@/features/recruitment/data/careers_adapter";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { activeOrgStore } from "@/features/organization/data/group-data";
 import {
@@ -25,15 +26,24 @@ import {
   toApplyLink,
   toAts,
   toDecidedRow,
+  toMailResult,
   toRejectBody,
+  toResultBody,
+  toRoundParameter,
   toDraft,
   toForm,
   toFormCreate,
   toFormData,
   toFormUpdate,
+  toInterviewBody,
   toRow,
   toShareLink,
+  toShortlistBody,
   toShortlistingBody,
+  toOffer,
+  toOfferBody,
+  toReviewBody,
+  toOnboardingPrefill,
 } from "@/features/recruitment/data/job_posting_adapter";
 import {
   applicantStore,
@@ -97,7 +107,7 @@ export async function loadJobPostings() {
     ]);
     loadStore.set({ loading: false, loaded: company, error: "" });
 
-    const queue = rows.filter((r) => r.detailOf !== r.updatedAt).map((r) => r.id);
+    const queue = rows.filter((r) => r.detailOf !== r.updatedAt || !r.rounds).map((r) => r.id);
     const worker = async () => {
       while (queue.length && current()) {
         try {
@@ -492,6 +502,7 @@ async function decide(id, call, by, fallback, remark) {
       applicantStore.set((l) =>
         l.map((a) => (a.id === id ? toDecidedRow(record, a, company, by, remark) : a)),
       );
+    return record;
   } catch (err) {
     // Someone else changed or removed it: show how it is now.
     if ([404, 409].includes(err?.response?.status)) loadCandidates();
@@ -500,15 +511,26 @@ async function decide(id, call, by, fallback, remark) {
     decisions += 1;
   }
 }
-export const shortlistCandidate = (id, by) =>
-  decide(id, candidateApplicationApi.shortlist, by, "The candidate could not be shortlisted.");
-export const rejectCandidate = (id, by, remark) =>
-  decide(
-    id,
-    (applicationId) => candidateApplicationApi.reject(applicationId, toRejectBody(remark)),
-    by,
-    "The candidate could not be rejected.",
-    remark,
+/** Pass screening. With `mail`, the backend e-mails the candidate. Returns { queued, to } of that e-mail. */
+export const shortlistCandidate = async (id, by, mail) =>
+  toMailResult(
+    await decide(
+      id,
+      (applicationId) => candidateApplicationApi.shortlist(applicationId, toShortlistBody(mail)),
+      by,
+      "The candidate could not pass screening.",
+    ),
+  );
+/** With `mail`, the backend e-mails the candidate. Returns { queued, to } of that e-mail. */
+export const rejectCandidate = async (id, by, remark, mail) =>
+  toMailResult(
+    await decide(
+      id,
+      (applicationId) => candidateApplicationApi.reject(applicationId, toRejectBody(remark, mail)),
+      by,
+      "The candidate could not be rejected.",
+      remark,
+    ),
   );
 
 /**
@@ -547,3 +569,244 @@ export async function runShortlisting(jobId, cutoff) {
     });
   return { cutoff: result.cut_off_score, evaluated: result.evaluated, ids: [...scored.keys()] };
 }
+
+/** Schedules (or reschedules) the next round; the server e-mails the candidate and the interviewers. */
+export async function scheduleCandidateInterview(id, form, by) {
+  const company = companyKey();
+  decisions += 1;
+  try {
+    const record = bodyOf(
+      await candidateApplicationApi.scheduleInterview(id, toInterviewBody(form)),
+    );
+    if (company === companyKey())
+      applicantStore.set((l) =>
+        l.map((a) => {
+          if (a.id !== id) return a;
+          const row = toApplicantRow(record, a, company);
+          const entry = {
+            at: new Date().toISOString().slice(0, 10),
+            by,
+            action: `${row.currentRound} ${form.reschedule ? "rescheduled" : "scheduled"} for ${form.date} ${form.time}`,
+          };
+          return { ...row, history: [...row.history, entry] };
+        }),
+      );
+    return { interviewers: record.emailed_interviewers ?? [], candidate: record.emailed_candidate };
+  } catch (err) {
+    if ([404, 409].includes(err?.response?.status)) loadCandidates();
+    throw new Error(apiErrorText(err, "The interview could not be scheduled."));
+  } finally {
+    decisions += 1;
+  }
+}
+
+/* ========================================================================== */
+/* Interview results                                                          */
+/* ========================================================================== */
+/** The assessment parameters of one interview's round. Throws an Error with a readable message. */
+export async function fetchRoundParameters(id, interviewId) {
+  try {
+    const body = bodyOf(await candidateApplicationApi.getRoundParameters(id, interviewId));
+    return body.items.map(toRoundParameter);
+  } catch (err) {
+    throw new Error(apiErrorText(err, "Could not load the assessment parameters."));
+  }
+}
+
+const RESULT_TEXT = { pass: "passed", hold: "put on hold", reject: "rejected" };
+
+/** Saves HR's result of an interview. Returns what the server did: { stage, queued, interviewers }. */
+export async function recordInterviewResult(id, interview, form, by) {
+  const company = companyKey();
+  decisions += 1;
+  try {
+    const record = bodyOf(
+      await candidateApplicationApi.recordResult(id, interview.id, toResultBody(form)),
+    );
+    if (company === companyKey())
+      applicantStore.set((l) =>
+        l.map((a) => {
+          if (a.id !== id) return a;
+          const row = toApplicantRow(record, a, company);
+          const entry = {
+            at: new Date().toISOString().slice(0, 10),
+            by,
+            action: `${interview.round} ${RESULT_TEXT[form.outcome]}${form.next ? ", next round scheduled" : ""}`,
+          };
+          return { ...row, history: [...row.history, entry] };
+        }),
+      );
+    return {
+      stage: record.status,
+      queued: record.email_queued,
+      interviewers: record.emailed_interviewers ?? [],
+    };
+  } catch (err) {
+    if ([404, 409].includes(err?.response?.status)) loadCandidates();
+    throw new Error(apiErrorText(err, "The result could not be saved."));
+  } finally {
+    decisions += 1;
+  }
+}
+
+/* ========================================================================== */
+/* Offer letter and the candidate's onboarding details                        */
+/* ========================================================================== */
+const OFFER_ACTION = {
+  send: "Offer letter sent",
+  resend: "New offer link sent",
+  verify: "Onboarding details verified",
+  request_changes: "Changes requested in the onboarding details",
+  onboarded: "Onboarded as an employee",
+};
+
+/** The offer of one candidate; null while there is none. */
+export function useOffer(id) {
+  const [state, setState] = useState({ loading: true, offer: null, error: "" });
+  const [run, setRun] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setState((s) => ({ ...s, loading: true, error: "" }));
+    candidateApplicationApi.getOffer(id).then(
+      (res) => live && setState({ loading: false, offer: toOffer(bodyOf(res)), error: "" }),
+      (err) => {
+        if (!live) return;
+        const none = err?.response?.status === 404 && /no offer/i.test(apiErrorText(err));
+        setState({
+          loading: false,
+          offer: null,
+          error: none ? "" : apiErrorText(err, "Could not load the offer."),
+        });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, run]);
+  const setOffer = useCallback((offer) => setState({ loading: false, offer, error: "" }), []);
+  return { ...state, setOffer, reload: () => setRun((n) => n + 1) };
+}
+
+/** An offer action on the server, then the candidate's row with the stage it now has. */
+async function offerCall(id, action, by, call, fallback) {
+  const company = companyKey();
+  decisions += 1;
+  try {
+    const offer = toOffer(bodyOf(await call()));
+    if (company === companyKey())
+      applicantStore.set((l) =>
+        l.map((a) =>
+          a.id !== id
+            ? a
+            : {
+                ...a,
+                stage: offer.stage,
+                serverStage: offer.stage,
+                rejectedReason: offer.stage === "Rejected" ? a.rejectedReason : undefined,
+                history: [
+                  ...a.history,
+                  { at: new Date().toISOString().slice(0, 10), by, action: OFFER_ACTION[action] },
+                ],
+              },
+        ),
+      );
+    return offer;
+  } catch (err) {
+    if ([404, 409].includes(err?.response?.status)) loadCandidates();
+    throw new Error(apiErrorText(err, fallback));
+  } finally {
+    decisions += 1;
+  }
+}
+
+export const sendCandidateOffer = (id, form, by) =>
+  offerCall(
+    id,
+    "send",
+    by,
+    () => candidateApplicationApi.sendOffer(id, toOfferBody(form)),
+    "The offer could not be sent.",
+  );
+export const resendOfferLink = (id, by) =>
+  offerCall(
+    id,
+    "resend",
+    by,
+    () => candidateApplicationApi.resendOffer(id),
+    "A new link could not be sent.",
+  );
+export const reviewOfferDetails = (id, { action, note, rejected, sendEmail }, by) =>
+  offerCall(
+    id,
+    action,
+    by,
+    () => candidateApplicationApi.reviewOffer(id, toReviewBody(action, note, rejected, sendEmail)),
+    "The check could not be saved.",
+  );
+
+/** Opens a file of the offer: `key` is a document, or null for the offer letter. */
+export async function openOfferFile(id, key, name) {
+  let data;
+  try {
+    ({ data } = await (key
+      ? candidateApplicationApi.getOfferDocument(id, key)
+      : candidateApplicationApi.getOfferLetter(id)));
+  } catch (err) {
+    throw new Error(apiErrorText(err, "The file could not be opened."));
+  }
+  // Saved, not opened: what a candidate uploaded must never run as a page of this site.
+  saveBlob(data, name);
+}
+
+/* ========================================================================== */
+/* Onboarding: a verified candidate fills the employee onboarding form         */
+/* ========================================================================== */
+/**
+ * Reads the verified candidate and downloads their documents. Returns { name, documents, prefill } for the form.
+ * Throws an Error with a readable message; nothing is half filled.
+ */
+export async function fetchOnboarding(id) {
+  try {
+    const offer = bodyOf(await candidateApplicationApi.getOffer(id));
+    if (offer.status === "onboarded") throw new Error("This candidate is already onboarded.");
+    if (offer.status !== "verified")
+      throw new Error("Verify the candidate's details in Recruitment before onboarding.");
+    // Created earlier, but "Onboarded" was never saved: only that is left to do.
+    const made = offer.existing_employee;
+    if (made)
+      return {
+        name: offer.candidate_name,
+        existing: { id: made.id, code: made.employee_code, name: made.name },
+      };
+    const application = bodyOf(await candidateApplicationApi.getById(id));
+    // A job that was removed since only means the company is not pre-chosen.
+    const job = await jobPostingApi.getById(application.job_posting_id).then(bodyOf, () => null);
+    const documents = await Promise.all(
+      offer.documents.map(async (d) => {
+        const { data } = await candidateApplicationApi.getOfferDocument(id, d.doc_key);
+        return {
+          key: d.doc_key,
+          file: new File([data], d.file_name, { type: d.content_type || data.type }),
+        };
+      }),
+    );
+    return {
+      name: offer.candidate_name,
+      documents: documents.length,
+      prefill: toOnboardingPrefill(offer, job, documents),
+    };
+  } catch (err) {
+    if (!err.isAxiosError && err.message) throw err;
+    throw new Error(apiErrorText(err, "The candidate's details could not be loaded."));
+  }
+}
+
+/** Tells recruitment that the candidate is now this employee. */
+export const markCandidateOnboarded = (id, employeeId, by) =>
+  offerCall(
+    id,
+    "onboarded",
+    by,
+    () => candidateApplicationApi.markOnboarded(id, employeeId),
+    "The recruitment status could not be updated.",
+  );

@@ -209,6 +209,22 @@ export function grantedModules(s = useSessionStore.getState()) {
   );
 }
 
+/** True when the user's role grants at least one screen in a module, even if the company
+ * has not included that module in `permitted_modules`. */
+function moduleGrantedByRole(moduleKey, assignedModules, permissions) {
+  const key = String(moduleKey ?? "").toLowerCase();
+  if (!key) return false;
+  const assigned = (Array.isArray(assignedModules) ? assignedModules : []).some((module) =>
+    String(module?.key ?? module?.module_key ?? "").toLowerCase() === key &&
+    (module.submodules ?? []).some((submodule) =>
+      (submodule.screens ?? []).some((screen) => screen.view === true),
+    ),
+  );
+  if (assigned) return true;
+  const permissionList = Array.isArray(permissions) ? permissions : [];
+  return permissionList.some((permission) => String(permission).toLowerCase().startsWith(`${key}.`));
+}
+
 /* ------------------------------------------------------------------ */
 /* Assigned modules: the screens ticked in the Permission Matrix       */
 /* ------------------------------------------------------------------ */
