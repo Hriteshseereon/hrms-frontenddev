@@ -18,6 +18,7 @@ export const FORM_FIELDS = [
   {
     key: "currentCtc",
     label: "Current CTC (₹ per year)",
+    help: "Decimals allowed, e.g. 450000.50",
     number: true,
     max: 100000000,
     decimals: 2,
@@ -25,6 +26,7 @@ export const FORM_FIELDS = [
   {
     key: "expectedCtc",
     label: "Expected CTC (₹ per year)",
+    help: "Decimals allowed, e.g. 600000.75",
     number: true,
     max: 100000000,
     decimals: 2,
@@ -45,54 +47,75 @@ export const ANSWER_MAX = 5000;
 const SKILL_MAX = 50;
 const SKILLS_MAX = 30;
 
-/** Full name: letters (any language), spaces, dot, apostrophe and hyphen; at least two letters. */
+export const PHONE_DIGITS = 10;
+
+/** Full name: starts with a capital letter; letters, spaces, dot, apostrophe and hyphen; no numbers. */
 export function nameError(v) {
   const name = v.trim().replace(/\s+/g, " ");
   if (!name) return "This is a required question";
   if (name.length > NAME_MAX) return `Must be ${NAME_MAX} characters or fewer`;
+  if (/\d/.test(name)) return "Name cannot contain numbers";
   if (!/^[\p{L}\p{M}][\p{L}\p{M} .'’-]*$/u.test(name))
     return "Use letters only; spaces, dots, apostrophes and hyphens are allowed";
+  if (!/^\p{Lu}/u.test(name)) return "Name must start with a capital letter, e.g. Rahul Sharma";
   if ((name.match(/\p{L}/gu) ?? []).length < 2) return "Enter your full name";
   return null;
 }
 
-/** Email: one @, a domain with a dot, no spaces or doubled dots. */
+/** Email: lowercase only, one @, a domain with a dot, no spaces or doubled dots. */
 export function emailError(v) {
   const email = v.trim();
   if (!email) return "This is a required question";
   if (email.length > EMAIL_MAX) return `Must be ${EMAIL_MAX} characters or fewer`;
+  if (/[A-Z]/.test(email)) return "Use small letters only in the email";
   if (
-    !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/.test(
-      email,
-    ) ||
+    !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(email) ||
     /\.\./.test(email) ||
-    /^\.|\.@/.test(email)
+    /^\.|\.@|@-|-\./.test(email)
   )
-    return "Must be a valid email address, e.g. name@example.com";
+    return "Write a proper email address, e.g. name@example.com";
   return null;
 }
 
-/** Characters a phone number may be typed with. */
-export const phoneChars = (v) => v.replace(/[^\d+\s-]/g, "").replace(/(?!^)\+/g, "");
-
-/**
- * Mobile number: 10 to 15 digits with an optional leading + and country code (the API's rule).
- * An Indian number (10 digits, or +91 / 91 and 10 digits) must start with 6, 7, 8 or 9.
- */
+/** Mobile number: exactly 10 digits, starting with 6, 7, 8 or 9. */
 export function phoneError(v) {
-  const raw = v.trim();
-  if (!raw) return "This is a required question";
-  const phone = raw.replace(/[\s-]/g, "");
-  if (!/^\+?\d+$/.test(phone)) return "Use digits only, with an optional + at the start";
-  const digits = phone.replace("+", "");
-  if (digits.length < 10 || digits.length > 15) return "Must be 10 to 15 digits";
-  const indian =
-    (!phone.startsWith("+") && digits.length === 10) ||
-    (digits.length === 12 && digits.startsWith("91"));
-  if (indian && !/^[6-9]/.test(digits.slice(-10)))
-    return "Must be a valid mobile number starting with 6, 7, 8 or 9";
-  if (/^(\d)\1+$/.test(digits.slice(-10))) return "Must be a valid mobile number";
+  const phone = v.trim();
+  if (!phone) return "This is a required question";
+  if (!/^\d+$/.test(phone)) return "Use digits only";
+  if (phone.length !== PHONE_DIGITS) return `Must be exactly ${PHONE_DIGITS} digits`;
+  if (!/^[6-9]/.test(phone)) return "Must be a valid mobile number starting with 6, 7, 8 or 9";
+  if (/^(\d)\1+$/.test(phone)) return "Must be a valid mobile number";
   return null;
+}
+
+/* What a box accepts while the candidate types; the checks above still run on leaving the box. */
+const numberChars = (f, v) => {
+  if (f.whole) return v.split(".")[0].replace(/\D/g, "");
+  const s = v.replace(/[^\d.]/g, "");
+  const [int, ...rest] = s.split(".");
+  return rest.length ? `${int}.${rest.join("").slice(0, f.decimals ?? 2)}` : int;
+};
+const INPUT_CHARS = {
+  // Letters only: numbers and symbols cannot be typed; the first letter becomes a capital.
+  name: (v) =>
+    v
+      .replace(/[^\p{L}\p{M} .'’-]/gu, "")
+      .replace(/^\s+/, "")
+      .replace(/^\p{Ll}/u, (c) => c.toUpperCase()),
+  email: (v) => v.toLowerCase().replace(/\s/g, ""),
+  // A pasted +91 / 0 prefix is dropped, so only the 10-digit number stays.
+  phone: (v) => {
+    const d = v.replace(/\D/g, "");
+    return (d.length > PHONE_DIGITS ? d.replace(/^(91|0)/, "") : d).slice(0, PHONE_DIGITS);
+  },
+};
+
+/** The value kept for a box of the apply form as the candidate types in it. */
+export function inputChars(key, v) {
+  if (typeof v !== "string") return v;
+  if (INPUT_CHARS[key]) return INPUT_CHARS[key](v);
+  const f = FORM_FIELDS.find((x) => x.key === key);
+  return f?.number ? numberChars(f, v) : v;
 }
 
 /** Errors of one standard field's value, required or not. */
@@ -102,10 +125,11 @@ function fieldError(f, v) {
   if (f.maxLength && s.length > f.maxLength) return `Must be ${f.maxLength} characters or fewer`;
   if (f.place && !/^[\p{L}\p{M}][\p{L}\p{M}\d .,'’()/-]*$/u.test(s))
     return "Enter a city or place name";
-  if (f.text && !/[\p{L}\d]/u.test(s)) return "Enter a valid answer";
+  if (f.text && !/\p{L}/u.test(s)) return "Enter a valid answer with letters, not only numbers";
   if (f.number) {
     const n = Number(s);
-    if (!Number.isFinite(n) || n < 0) return "Must be 0 or more";
+    if (!/^\d+(\.\d+)?$/.test(s) || !Number.isFinite(n))
+      return f.whole ? "Enter a whole number, e.g. 30" : "Enter a number, e.g. 450000.50";
     if (f.whole && !Number.isInteger(n)) return "Must be a whole number";
     if (f.max != null && n > f.max) return `Must be ${f.max.toLocaleString("en-IN")} or less`;
     const places = (s.split(".")[1] ?? "").length;
