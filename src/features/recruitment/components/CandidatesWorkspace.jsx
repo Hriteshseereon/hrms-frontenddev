@@ -6,6 +6,7 @@ import { attachmentOf, attachmentStore, isImageName, isPdfName } from "@/lib/att
 import { captureFiles } from "@/lib/attachments";
 import Link from "@/lib/router";
 import {
+  MAIL_VIA,
   SHOW_ATS,
   interviewProgress,
   openInterview,
@@ -856,8 +857,8 @@ export function DecisionDialog({ a, shortlist, onClose }) {
   const job = useScopedJobPosts().find((j) => j.id === a?.jobId);
   const [remark, setRemark] = useState("");
   const [sendMail, setSendMail] = useState(shortlist);
-  // The server sends with the company mailbox (Outlook); a draft opens in Gmail unless chosen otherwise.
-  const [via, setVia] = useState(a?.api ? "app" : "gmail");
+  // One mailbox only: the company Outlook mailbox (Microsoft 365) sends, although the screen says "Gmail".
+  const via = MAIL_VIA;
   const [mail, setMail] = useState(
     () => a && toDecisionMail(a, { company: job?.companyName, sender: me.name }, shortlist),
   );
@@ -996,30 +997,9 @@ export function DecisionDialog({ a, shortlist, onClose }) {
                     onChange={(e) => setMail({ ...mail, message: e.target.value })}
                   />
                 </div>
-                <fieldset className="flex flex-wrap items-center gap-4 text-sm">
-                  <legend className="sr-only">E-mail with</legend>
-                  <span className="text-muted-foreground">
-                    {byServer ? "Send with" : "Open with"}
-                  </span>
-                  {[
-                    ["gmail", "Gmail"],
-                    ["app", "Mail app (Outlook)"],
-                  ].map(([value, text]) => (
-                    <label key={value} className="flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        name="mail-via"
-                        className="accent-primary"
-                        checked={via === value}
-                        onChange={() => setVia(value)}
-                      />
-                      {text}
-                    </label>
-                  ))}
-                </fieldset>
                 <p className="text-muted-foreground text-xs">
                   {byServer
-                    ? "The server sends the e-mail to the candidate when you confirm."
+                    ? "Sent with Gmail when you confirm."
                     : "The e-mail opens ready to send. It goes only when you press Send there."}
                 </p>
               </>

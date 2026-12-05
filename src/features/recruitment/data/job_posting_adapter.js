@@ -551,6 +551,12 @@ export function toDecidedRow(r, known, companyId, by, remark) {
   };
 }
 
+/**
+ * The one mailbox candidate e-mails go out from: "app" = the company Outlook mailbox (Microsoft 365), "gmail" = the
+ * Gmail SMTP mailbox. The server must have that mailbox set up in its .env (MS_* for Outlook, EMAIL_* for Gmail).
+ */
+export const MAIL_VIA = "app";
+
 /** `mail` ({ subject, message, via }) is given when the backend should e-mail the candidate. */
 const mailBody = (mail) => ({
   send_email: true,

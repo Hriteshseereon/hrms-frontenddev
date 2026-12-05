@@ -35,6 +35,7 @@ import {
   scorePercent,
   splitEmails,
   toDecisionMail,
+  MAIL_VIA,
 } from "@/features/recruitment/data/job_posting_adapter";
 import {
   fetchJob,
@@ -170,7 +171,7 @@ export function InterviewEvaluationDialog({ applicant, interview, onClose }) {
   const [mail, setMail] = useState(() =>
     toDecisionMail(applicant, { company: job?.companyName, sender: me.name }, false),
   );
-  const [via, setVia] = useState("app");
+  const via = MAIL_VIA; // the company Outlook mailbox (shown as "Gmail")
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -425,24 +426,7 @@ export function InterviewEvaluationDialog({ applicant, interview, onClose }) {
                       onChange={(e) => setMail({ ...mail, message: e.target.value })}
                     />
                   </Field>
-                  <div className="flex flex-wrap items-center gap-4 text-sm">
-                    <span className="text-muted-foreground">Send with</span>
-                    {[
-                      ["gmail", "Gmail"],
-                      ["app", "Mail app (Outlook)"],
-                    ].map(([value, text]) => (
-                      <label key={value} className="flex items-center gap-1.5">
-                        <input
-                          type="radio"
-                          name="ev-via"
-                          className="accent-primary"
-                          checked={via === value}
-                          onChange={() => setVia(value)}
-                        />
-                        {text}
-                      </label>
-                    ))}
-                  </div>
+                  <p className="text-muted-foreground text-xs">Sent with Gmail.</p>
                 </>
               )}
             </div>
