@@ -9,7 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -196,9 +198,16 @@ function PromptDialog({ title, label, required, confirmLabel = "Confirm", onConf
   );
 }
 
-function LineDrawer({ runId, employeeId, onClose }) {
+/**
+ * One employee's salary working. With `canEdit` (the run is not submitted yet) "Edit" lets payroll add an amount
+ * to, or deduct one from, this employee's salary for the month; the server recalculates and the net pay updates.
+ */
+function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged }) {
   const [line, setLine] = useState(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ kind: "earning", label: "", amount: "" });
   useEffect(() => {
     let alive = true;
     payrollRunApi
@@ -209,6 +218,32 @@ function LineDrawer({ runId, employeeId, onClose }) {
       alive = false;
     };
   }, [runId, employeeId]);
+
+  // Every change returns the recalculated run: hand it to the run screen and reload this employee's working.
+  const change = async (request, okMessage) => {
+    setSaving(true);
+    try {
+      const next = await request();
+      onRunChanged?.(next);
+      setLine(await payrollRunApi.line(runId, employeeId));
+      toast.success(okMessage);
+      return true;
+    } catch (e) {
+      toast.error(detailText(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const amount = Number(form.amount);
+  const canAdd = form.label.trim() && Number.isFinite(amount) && amount > 0;
+  const addAmount = async () => {
+    const done = await change(
+      () => payrollRunApi.addAdjustment(runId, employeeId, { kind: form.kind, label: form.label.trim(), amount }),
+      form.kind === "earning" ? "Inclusion saved — added to the salary" : "Exclusion saved — deducted from the salary",
+    );
+    if (done) setForm({ kind: form.kind, label: "", amount: "" });
+  };
 
   const Rows = ({ items }) =>
     (items ?? []).length ? (
@@ -244,13 +279,90 @@ function LineDrawer({ runId, employeeId, onClose }) {
                 </Badge>
               ))}
             </div>
-            <SalaryWorking line={line} />
+            {canEdit && (
+              <div className="border-border space-y-3 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-xs font-semibold uppercase">Inclusions and exclusions for this month</div>
+                  {!editing && (
+                    <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                      <Pencil className="h-3.5 w-3.5" /> Edit
+                    </Button>
+                  )}
+                </div>
+                {(line.adjustment_items ?? []).length === 0 && !editing && (
+                  <div className="text-muted-foreground text-sm">No inclusion or exclusion added.</div>
+                )}
+                {(line.adjustment_items ?? []).map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                    <span>
+                      {item.label}
+                      <span className="text-muted-foreground ml-2 text-xs">
+                        {item.kind === "earning" ? "Inclusion" : "Exclusion"}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2 tabular-nums">
+                      {item.kind === "earning" ? "+" : "−"} {money(item.amount)}
+                      {editing && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          disabled={saving}
+                          aria-label={`Remove ${item.label}`}
+                          onClick={() => change(() => payrollRunApi.removeAdjustment(runId, item.id), "Amount removed")}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                ))}
+                {editing && (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-xs">
+                      <span className="text-muted-foreground block font-medium">Type</span>
+                      <Select value={form.kind} onValueChange={(kind) => setForm({ ...form, kind })}>
+                        <SelectTrigger className="h-9 w-[130px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="earning">Inclusion</SelectItem>
+                          <SelectItem value="deduction">Exclusion</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <label className="min-w-[140px] flex-1 text-xs">
+                      <span className="text-muted-foreground block font-medium">Reason</span>
+                      <Input
+                        className="h-9"
+                        value={form.label}
+                        maxLength={150}
+                        placeholder={form.kind === "earning" ? "e.g. Bonus" : "e.g. Advance recovery"}
+                        onChange={(e) => setForm({ ...form, label: e.target.value })}
+                      />
+                    </label>
+                    <label className="text-xs">
+                      <span className="text-muted-foreground block font-medium">Amount (₹)</span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="h-9 w-[120px]"
+                        value={form.amount}
+                        onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                      />
+                    </label>
+                    <Button size="sm" className="h-9" disabled={saving || !canAdd} onClick={addAmount}>
+                      Save
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <div className="text-xs font-semibold uppercase">Earnings</div>
               <Rows items={line.earnings} />
               <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
                 <span>Gross</span>
-                <span className="tabular-nums">{money(line.earned_gross)}</span>
+                <span className="tabular-nums">{money(line.gross ?? line.earned_gross)}</span>
               </div>
             </div>
             <div>
@@ -273,68 +385,6 @@ function LineDrawer({ runId, employeeId, onClose }) {
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The arithmetic behind a line, step by step, in the order payroll works it out. */
-function SalaryWorking({ line }) {
-  const lop = line.lop ?? {};
-  const att = line.attendance ?? {};
-  const n = (v) => Number(v ?? 0);
-  const days = (v) => `${n(v)} day${n(v) === 1 ? "" : "s"}`;
-  const Step = ({ no, label, formula, value, strong }) => (
-    <div className={cn("flex items-start justify-between gap-3 py-1.5 text-sm", strong && "font-semibold")}>
-      <div>
-        <span className="text-muted-foreground mr-2 text-xs">{no}</span>
-        {label}
-        {formula && <div className="text-muted-foreground ml-5 text-xs font-normal">{formula}</div>}
-      </div>
-      <span className="tabular-nums whitespace-nowrap">{value}</span>
-    </div>
-  );
-
-  if (line.wage_type === "Daily") {
-    return (
-      <div className="border-border rounded-md border p-3">
-        <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
-        <Step no="1" label="Paid days" formula="present + paid leave + paid weekly offs and holidays" value={days(line.paid_days)} />
-        <Step no="2" label="Daily wage" formula="daily rate × paid days" value={money(line.earned_gross)} />
-        <Step no="3" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(line.total_deductions)}`} />
-        <Step no="4" label="Net pay" value={money(line.net)} strong />
-      </div>
-    );
-  }
-
-  const gross = n(line.monthly_gross ?? line.earned_gross);
-  const lopAmount = n(lop.amount);
-  const other = Math.max(n(line.total_deductions) - lopAmount, 0);
-  return (
-    <div className="border-border rounded-md border p-3">
-      <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
-      <Step no="1" label="Monthly gross" formula="sum of the salary structure components" value={money(gross)} />
-      <Step no="2" label="Salary divisor" formula="working days / month of the salary structure" value={days(lop.month_days)} />
-      <Step
-        no="3"
-        label="Daily rate"
-        formula={`${money(gross)} ÷ ${n(lop.month_days)}`}
-        value={money(lop.daily_rate)}
-      />
-      <Step
-        no="4"
-        label="Loss of pay days"
-        formula={`absent ${n(lop.absent ?? att.absent)} + unpaid leave ${n(lop.unpaid_leave ?? att.unpaid_leave)}`}
-        value={days(lop.days)}
-      />
-      <Step
-        no="5"
-        label="Loss of pay amount"
-        formula={`${money(lop.daily_rate)} × ${n(lop.days)}`}
-        value={`− ${money(lopAmount)}`}
-      />
-      <Step no="6" label="Gross payable" formula="monthly gross − loss of pay" value={money(gross - lopAmount)} strong />
-      {other > 0 && <Step no="7" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(other)}`} />}
-      <Step no="=" label="Net pay" value={money(line.net)} strong />
-    </div>
   );
 }
 
@@ -892,12 +942,13 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
                   <th className="p-3 text-right">Payslip</th>
+                  <th className="p-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-border divide-y">
                 {registerLines.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-muted-foreground p-8 text-center">
+                    <td colSpan={10} className="text-muted-foreground p-8 text-center">
                       No rows to show.
                     </td>
                   </tr>
@@ -929,6 +980,11 @@ function RunDetail({ runId, onBack, onChanged }) {
                       ) : (
                         <span className="text-muted-foreground text-xs">Not published</span>
                       )}
+                    </td>
+                    <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
+                      <Button size="sm" variant="outline" onClick={() => setLineId(l.employee_id)}>
+                        <Eye className="h-3.5 w-3.5" /> View
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -1069,7 +1125,17 @@ function RunDetail({ runId, onBack, onChanged }) {
           onClose={() => setPrompt(null)}
         />
       )}
-      {lineId && <LineDrawer runId={run.id} employeeId={lineId} onClose={() => setLineId(null)} />}
+      {lineId && (
+        <LineDrawer
+          runId={run.id}
+          employeeId={lineId}
+          onClose={() => setLineId(null)}
+          canEdit={canEditPayroll && EDITABLE.includes(s)}
+          onRunChanged={(next) => {
+            if (next?.id) setRun((cur) => ({ ...cur, ...next, lines: next.lines ?? cur?.lines }));
+          }}
+        />
+      )}
     </div>
   );
 }
