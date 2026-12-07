@@ -10,12 +10,10 @@ import {
   ChevronRight,
   Download,
   Lock,
-  Pencil,
   Plus,
   RotateCcw,
   Search,
   Send,
-  ShieldAlert,
   Trash2,
   Upload,
   X,
@@ -340,7 +338,7 @@ function SalaryWorking({ line }) {
   );
 }
 
-function Stepper({ run, showDecisionMessages = false }) {
+function Stepper({ run, showDecisionMessages = false, financeNote = null }) {
   const levels = run.approval_levels ?? [];
   if (!levels.length) return null;
   return (
@@ -375,6 +373,13 @@ function Stepper({ run, showDecisionMessages = false }) {
               {showDecisionMessages && remarks && (
                 <div className="mt-1 max-w-56 whitespace-normal border-t border-current/15 pt-1 text-[11px]">
                   {remarks}
+                </div>
+              )}
+              {/* Finance's "Process Salary" note to HR sits in the same box, under the approval remark */}
+              {financeNote && i === levels.length - 1 && (
+                <div className="mt-1 max-w-56 whitespace-normal border-t border-current/15 pt-1 text-[11px]">
+                  <div className="font-semibold">Salary processed by {financeNote.by || "Finance"}</div>
+                  {financeNote.remark}
                 </div>
               )}
             </div>
@@ -559,14 +564,24 @@ function RunDetail({ runId, onBack, onChanged }) {
   const canMarkPaid = payrollAccess.can("Mark as Paid");
   const canPublishPayslips = payrollAccess.can("Publish");
   const next = run.next_action ?? {};
+  // Checks that already passed are not run again (that would drop the overrides); otherwise they run first and
+  // the run is submitted only when none of them blocks it.
+  const submitForApproval = () =>
+    quiet(async () => {
+      if (s !== "Checks Passed") {
+        const checked = await payrollRunApi.runChecks(run.id);
+        if (checked?.status !== "Checks Passed") {
+          if (checked?.id) setRun((cur) => ({ ...cur, ...checked, lines: checked.lines ?? cur?.lines }));
+          setView("checks");
+          throw new Error("Payroll has issues to resolve before it can be submitted for approval.");
+        }
+      }
+      return payrollRunApi.submit(run.id);
+    }, "Submitted for approval");
   const t = run.totals ?? {};
-  const [periodYear, periodMonth] = String(run.period ?? "").split("-");
-  const periodMonthName = periodMonth
-    ? new Date(Date.UTC(Number(periodYear), Number(periodMonth) - 1, 1)).toLocaleString("en-US", {
-        month: "long",
-        timeZone: "UTC",
-      })
-    : "Payroll";
+  // The history entry Finance writes when it informs HR that the salary is processed (latest one); it is shown
+  // inside the approval box, which only HR sees.
+  const financeNote = (run.history ?? []).filter((h) => h.action === "Salary processed").at(-1);
 
   return (
     <div className="space-y-5">
@@ -589,13 +604,9 @@ function RunDetail({ runId, onBack, onChanged }) {
       )}
 
       <div className="flex flex-wrap gap-2">
+        {/* One button: the checks run behind it, so there is no separate "Run checks" step */}
         {canEditPayroll && EDITABLE.includes(s) && (
-          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.runChecks(run.id), "Checks completed")}>
-            <ShieldAlert className="h-4 w-4" /> {s === "Draft" ? "Run checks" : "Re-run checks"}
-          </Button>
-        )}
-        {canEditPayroll && s === "Checks Passed" && (
-          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.submit(run.id), "Submitted for approval")}>
+          <Button size="sm" disabled={busy} onClick={submitForApproval}>
             <Send className="h-4 w-4" /> Submit for approval
           </Button>
         )}
@@ -646,7 +657,7 @@ function RunDetail({ runId, onBack, onChanged }) {
             disabled={busy}
             onClick={() =>
               setPrompt({
-                title: "Salary processed",
+                title: "Process Salary",
                 label: "Note for HR",
                 required: true,
                 confirmLabel: "Inform HR",
@@ -654,7 +665,7 @@ function RunDetail({ runId, onBack, onChanged }) {
               })
             }
           >
-            <Send className="h-4 w-4" /> Salary processed
+            <Send className="h-4 w-4" /> Process Salary
           </Button>
         )}
         {s === "Processed" && !run.salary_processed && canMarkPaid && !canSalaryProcessed && (
@@ -681,9 +692,19 @@ function RunDetail({ runId, onBack, onChanged }) {
             <Check className="h-4 w-4" /> Mark paid
           </Button>
         )}
-        {canReopen && ["Rejected", "Checks Failed", "Checks Passed"].includes(s) && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => quiet(() => payrollRunApi.reopen(run.id), "Run reopened as draft")}>
-            <RotateCcw className="h-4 w-4" /> Reopen
+        {/* Rejected by an approver: run it again (reopen + fresh checks), then it can be submitted once more */}
+        {canReopen && s === "Rejected" && (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              quiet(async () => {
+                await payrollRunApi.reopen(run.id);
+                return payrollRunApi.runChecks(run.id);
+              }, "Payroll run again — review it and submit for approval")
+            }
+          >
+            <RotateCcw className="h-4 w-4" /> Run payroll again
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -703,7 +724,7 @@ function RunDetail({ runId, onBack, onChanged }) {
                 onClick={() => paymentFileInput.current?.click()}
                 title="Excel needs a Payment Status column, Paid and Unpaid sheets, or a UTR/Payment Reference column."
               >
-                <Upload className="h-4 w-4" /> {uploadingPayments ? "Reading Excel…" : "Upload payment Excel"}
+                <Upload className="h-4 w-4" /> {uploadingPayments ? "Reading Excel…" : "Upload Bank UTR"}
               </Button>
             </>
           )}
@@ -736,29 +757,28 @@ function RunDetail({ runId, onBack, onChanged }) {
             </Button>
           )}
           {/* the approval box is for HR; the Finance portal does not show it */}
-          {!(canSalaryProcessed && !canMarkPaid) && <Stepper run={run} showDecisionMessages />}
+          {/* and only once the run is submitted: before that nothing is pending with an approver */}
+          {!(canSalaryProcessed && !canMarkPaid) && !EDITABLE.includes(s) && (
+            <Stepper run={run} showDecisionMessages financeNote={financeNote} />
+          )}
           {["Processed", "Paid"].includes(s) && payrollAccess.can("Export") && (
             <Button
               size="sm"
               variant="outline"
               onClick={() => payrollRunApi.downloadRegister(run.id, run.period).catch((e) => toast.error(detailText(e)))}
             >
-              <Download className="h-4 w-4" /> Payroll {periodMonthName} {periodYear} CSV
+              <Download className="h-4 w-4" /> ECR Format
             </Button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Employees", t.employees],
           ["Gross", t.gross],
           ["Deductions", t.deductions],
           ["Net pay", t.net],
-          ["Employer cost", t.employer_cost],
-          ["PF", t.pf],
-          ["ESI", t.esi],
-          ["TDS", t.tds],
         ].map(([label, value]) => (
           <Card key={label} className="shadow-card">
             <CardContent className="p-3">
@@ -1057,7 +1077,6 @@ function RunDetail({ runId, onBack, onChanged }) {
 export function PayrollRunsTab() {
   const payrollAccess = useScreenActions("payroll.finance.payroll-run");
   const canCreatePayroll = payrollAccess.can("Create");
-  const canEditPayroll = payrollAccess.can("Edit");
   const [status, setStatus] = useState("");
   const [period, setPeriod] = useState("");
   const [defaultPeriodLoaded, setDefaultPeriodLoaded] = useState(false);
@@ -1153,14 +1172,15 @@ export function PayrollRunsTab() {
               <span className="text-muted-foreground block font-medium">Pay date</span>
               <Input type="date" className="h-9 w-[160px]" value={create.pay_date} onChange={(e) => setCreate({ ...create, pay_date: e.target.value })} />
             </label>
-            <Button onClick={createRun} disabled={creating || !create.period || !create.pay_date}>
-              {data?.items?.some((item) => item.period === create.period) ? (
-                <Pencil className="h-4 w-4" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              {data?.items?.some((item) => item.period === create.period) ? "Open existing payroll" : "Create payroll run"}
-            </Button>
+            {data?.items?.some((item) => item.period === create.period) ? (
+              <span className="text-muted-foreground pb-2 text-xs">
+                Payroll for this month already exists. Open it from the list below.
+              </span>
+            ) : (
+              <Button onClick={createRun} disabled={creating || !create.period || !create.pay_date}>
+                <Plus className="h-4 w-4" /> Create payroll run
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}
@@ -1193,21 +1213,20 @@ export function PayrollRunsTab() {
                 <th className="p-3 text-right">Gross</th>
                 <th className="p-3 text-right">Net</th>
                 <th className="p-3 text-left">Prepared by</th>
-                {canEditPayroll && <th className="p-3 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
               {loading &&
                 Array.from({ length: 4 }, (_, i) => (
                   <tr key={i}>
-                    <td colSpan={canEditPayroll ? 8 : 7} className="p-3">
+                    <td colSpan={7} className="p-3">
                       <Skeleton className="h-6 w-full" />
                     </td>
                   </tr>
                 ))}
               {!loading && !(data?.items ?? []).length && (
                 <tr>
-                  <td colSpan={canEditPayroll ? 8 : 7} className="text-muted-foreground p-8 text-center">
+                  <td colSpan={7} className="text-muted-foreground p-8 text-center">
                     No payroll runs yet.{canCreatePayroll ? " Lock the month's attendance, then create one above." : ""}
                   </td>
                 </tr>
@@ -1224,15 +1243,6 @@ export function PayrollRunsTab() {
                     <td className="p-3 text-right tabular-nums">{money(r.gross)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(r.net)}</td>
                     <td className="text-muted-foreground p-3">{r.prepared_by?.name ?? "—"}</td>
-                    {canEditPayroll && (
-                      <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
-                        {(EDITABLE.includes(r.status) || r.status === "Rejected") && (
-                          <Button size="sm" variant="outline" onClick={() => setSelected(r.id)}>
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </Button>
-                        )}
-                      </td>
-                    )}
                   </tr>
                 ))}
             </tbody>
