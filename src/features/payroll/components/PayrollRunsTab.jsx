@@ -18,7 +18,6 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
-  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -553,6 +552,7 @@ function RunDetail({ runId, onBack, onChanged }) {
   const canEditPayroll = payrollAccess.can("Edit");
   const canApproveP = payrollAccess.can("Approve");
   const canRejectPayroll = payrollAccess.can("Reject");
+  const canReopen = payrollAccess.can("Reopen");
   const canProcess = payrollAccess.can("Process");
   // Finance tells HR the salary is processed; HR then marks the run paid (two actions of the Payroll screen)
   const canSalaryProcessed = payrollAccess.can("Salary Processed");
@@ -632,24 +632,6 @@ function RunDetail({ runId, onBack, onChanged }) {
             >
               <X className="h-4 w-4" /> Reject
             </Button>}
-            {canApproveP && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  setPrompt({
-                    title: "Send back to draft",
-                    label: "Remark",
-                    required: true,
-                    confirmLabel: "Send back",
-                    run: (text) => act(() => payrollRunApi.sendBack(run.id, text), "Sent back to draft"),
-                  })
-                }
-              >
-                <Undo2 className="h-4 w-4" /> Send back
-              </Button>
-            )}
           </>
         )}
         {canProcess && s === "Approved" && (
@@ -699,7 +681,7 @@ function RunDetail({ runId, onBack, onChanged }) {
             <Check className="h-4 w-4" /> Mark paid
           </Button>
         )}
-        {canEditPayroll && ["Rejected", "Checks Failed", "Checks Passed"].includes(s) && (
+        {canReopen && ["Rejected", "Checks Failed", "Checks Passed"].includes(s) && (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => quiet(() => payrollRunApi.reopen(run.id), "Run reopened as draft")}>
             <RotateCcw className="h-4 w-4" /> Reopen
           </Button>
