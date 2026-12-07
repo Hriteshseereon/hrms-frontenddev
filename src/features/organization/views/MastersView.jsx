@@ -2306,12 +2306,14 @@ function Masters() {
                   key: "minCtc",
                   label: "Minimum CTC",
                   type: "number",
+                  grouped: true, // shows 5,00,000 while typing
                   required: true,
                 },
                 {
                   key: "maxCtc",
                   label: "Maximum CTC",
                   type: "number",
+                  grouped: true, // shows 5,00,000 while typing
                   required: true,
                 },
                 {

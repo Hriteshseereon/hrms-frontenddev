@@ -200,6 +200,54 @@ function apiErrorText(error, fallback) {
   return fallback;
 }
 
+/**
+ * Amount fields (field.grouped) show thousands separators while typing, but the
+ * form keeps the plain number ("500000.50"), so payloads and validation are
+ * unchanged.
+ */
+
+// INR uses Indian grouping (5,00,000); every other currency uses 500,000.
+const amountLocale = (currency) =>
+  !currency || currency === "INR" ? "en-IN" : "en-US";
+
+// Typed text -> plain number string: digits, one dot, at most 2 decimals.
+function cleanAmount(text) {
+  const cleaned = String(text ?? "").replace(/[^\d.]/g, "");
+  const dot = cleaned.indexOf(".");
+
+  if (dot === -1) return cleaned.replace(/^0+(?=\d)/, "");
+
+  const whole = cleaned.slice(0, dot).replace(/^0+(?=\d)/, "") || "0";
+  const decimals = cleaned.slice(dot + 1).replace(/\./g, "").slice(0, 2);
+
+  return `${whole}.${decimals}`;
+}
+
+// Plain number string -> display text with separators ("500000.5" -> "5,00,000.5").
+function groupAmount(value, locale) {
+  const text = cleanAmount(value);
+
+  if (!text) return "";
+
+  const [whole, decimals] = text.split(".");
+  const grouped = Number(whole).toLocaleString(locale);
+
+  return decimals === undefined ? grouped : `${grouped}.${decimals}`;
+}
+
+// Text shown for a record's value in the table and the PDF.
+function cellText(row, column) {
+  const value = row[column.key];
+
+  if (value === undefined || value === null || value === "") return "—";
+
+  if (column.type === "number" && column.grouped) {
+    return groupAmount(value, amountLocale(row.currency)) || "—";
+  }
+
+  return value;
+}
+
 export function CrudSection({
   icon: Icon,
   title,
@@ -520,7 +568,11 @@ export function CrudSection({
       subtitle: desc,
       summary: [{ label: "Records", value: String(rows.length) }],
       columns: exportColumns,
-      rows: exportRows,
+      // The PDF is for reading, so amounts carry separators; the CSV keeps plain numbers.
+      rows: rows.map((row) => [
+        row.code ?? row.id,
+        ...cols.map((column) => cellText(row, column)),
+      ]),
     });
 
     if (ok) toast.success(`${title} PDF ready in the print dialog`);
@@ -664,6 +716,19 @@ export function CrudSection({
                               event.target.files?.[0]?.name ?? "",
                             );
                           }}
+                        />
+                      ) : field.type === "number" && field.grouped ? (
+                        <Input
+                          type="text"
+                          inputMode="decimal"
+                          value={groupAmount(
+                            form[field.key],
+                            amountLocale(form.currency),
+                          )}
+                          onChange={(event) =>
+                            set(field.key, cleanAmount(event.target.value))
+                          }
+                          placeholder={field.placeholder}
                         />
                       ) : (
                         <Input
@@ -860,7 +925,7 @@ export function CrudSection({
                               : "text-muted-foreground"
                           }
                         >
-                          {row[column.key] || "—"}
+                          {cellText(row, column)}
                         </span>
                       )}
                     </td>
