@@ -1702,7 +1702,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   // No switches on the form any more: a new employee is PF / ESI applicable, an edit keeps what is saved.
   const pfApplicable = init.pfApplicable !== false;
   const esiApplicable = init.esiApplicable !== false;
-  const [ptStateDraft, setPtStateDraft] = useState(init.ptState ?? "");
+  // The form no longer has a Professional tax state field; an employee's saved
+  // state is left as it is and still feeds the salary preview.
+  const ptStateDraft = init.ptState ?? "";
   // Grades come from the Pay Grades list (active only); the server rejects any other code.
   const [gradeOptions, setGradeOptions] = useState([]);
   useEffect(() => {
@@ -1720,7 +1722,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   }, []);
 
   // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
-  // pay grade, so choosing one sets the grade, and moving to another grade drops the structure.
+  // pay grade, so choosing one sets the grade.
   const [gradeValue, setGradeValue] = useState(init.grade ?? "");
   const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? "");
   // Component codes of the chosen structure removed for this employee; another structure starts with none removed.
@@ -1745,25 +1747,26 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       x.id === structureId ||
       (x.is_active && (wageType === "Daily") === (x.wage_type === "Daily wage")),
   );
+  // There is no separate Pay Grade field: the grade is the one the chosen structure belongs to. Dropping the
+  // structure puts the grade back to the employee's saved one (none for a new employee).
+  const dropStructure = () => {
+    setStructureId("");
+    setGradeValue(init.grade ?? "");
+  };
   const pickStructure = (id) => {
-    if (id === "none") return setStructureId("");
+    if (id === "none") return dropStructure();
     setStructureId(id);
     const picked = structures.find((x) => x.id === id);
     if (picked?.grade_code) setGradeValue(picked.grade_code);
   };
-  const pickGrade = (code) => {
-    setGradeValue(code);
-    const current = structures.find((x) => x.id === structureId);
-    if (current && current.grade_code.toLowerCase() !== code.toLowerCase()) setStructureId("");
-  };
   const pickWageType = (next) => {
     setWageType(next);
     const current = structures.find((x) => x.id === structureId);
-    if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) setStructureId("");
+    if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) dropStructure();
   };
 
   // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). The grade is
-  // the one picked in Pay Grade, or the one a picked salary structure belongs to. Returns the message to show,
+  // the one the picked salary structure belongs to. Returns the message to show,
   // or "" when it is in range or no grade is chosen yet.
   const ctcBandError = (ctc) => {
     if (wageType !== "Monthly" || !gradeValue || !(ctc > 0)) return "";
@@ -1967,7 +1970,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       pf_applicable: String(pfApplicable),
       esi_applicable: String(esiApplicable),
       pf_member_id: v.pfMemberId?.trim() || undefined,
-      pt_state: v.ptState?.trim() || undefined,
       skill_category: v.skillCategory || undefined,
       father_spouse_name: v.fatherSpouse?.trim() || undefined,
       place_of_birth: v.placeOfBirth?.trim() || undefined,
@@ -2068,7 +2070,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       // Optional fields the backend lets us clear with the literal string "null".
       const clearable = new Set([
         "last_name", "personal_email", "phone", "date_of_birth", "gender", "grade", "salary_configuration_id", "salary_excluded_components", "pan_number",
-        "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "pt_state", "bank_name", "bank_account_number", "ifsc_code",
+        "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
         "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
@@ -3514,23 +3516,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                     </SelectContent>
                   </Select>
                 </Field>
-                <Field label="Pay Grade">
-                  <Select name="grade" value={gradeValue} onValueChange={pickGrade}>
-                    <SelectTrigger>
-                      <SelectValue placeholder={gradeOptions.length ? "Select pay grade" : "No pay grades yet"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {gradeOptions.map((g) => (
-                        <SelectItem key={g.grade_code} value={g.grade_code}>
-                          {g.grade_code}
-                          {g.grade_name ? ` — ${g.grade_name}` : ""}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </Field>
-              </FieldRow>
-              <FieldRow>
                 <Field label="Salary structure" field="salaryStructure">
                   <Select value={structureId || "none"} onValueChange={pickStructure}>
                     <SelectTrigger>
@@ -3553,7 +3538,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                       : "Splits the annual CTC into Basic, HRA and the other components in payroll. Created in Master Data → Salary configuration."}
                   </p>
                 </Field>
-                <div />
               </FieldRow>
               {structures.find((x) => x.id === structureId) && (
                 <SalaryStructureComponents
@@ -3564,13 +3548,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 />
               )}
               <FieldRow>
-                <Field label="Professional tax state">
-                  <Input
-                    name="ptState" defaultValue={init.ptState}
-                    placeholder="e.g. Odisha"
-                    onChange={(e) => setPtStateDraft(e.target.value.trim())}
-                  />
-                </Field>
                 <Field label="Skill category">
                   <Select name="skillCategory" defaultValue={init.skillCategory}>
                     <SelectTrigger>
@@ -3585,6 +3562,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                     </SelectContent>
                   </Select>
                 </Field>
+                <div />
               </FieldRow>
 
               {payComponents.length > 0 && (
