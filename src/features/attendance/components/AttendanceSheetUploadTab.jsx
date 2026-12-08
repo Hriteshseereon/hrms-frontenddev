@@ -90,6 +90,7 @@ const fromServerRow = (o) => {
     // The row has the same id in attendance_records (original) and attendance_sheet_updated (modified).
     key: o.key ?? `${o.emp_code}|${date}`,
     code: String(o.emp_code ?? ""),
+    name: String(o.employee_name ?? ""),
     employeeId: o.employee_id ?? null,
     date,
     punches,
@@ -276,7 +277,7 @@ export function AttendanceSheetUploadTab() {
         (r) =>
           (status === "all" ||
             (status === "extra" ? r.extra : status === "corrected" ? r.corrected : r.status === status)) &&
-          (!q || r.code.toLowerCase().includes(q.trim().toLowerCase())),
+          (!q || `${r.code} ${r.name ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())),
       ),
     [viewRows, status, q],
   );
@@ -438,9 +439,10 @@ export function AttendanceSheetUploadTab() {
   const downloadAttendance = () =>
     exportCsv(
       `attendance-${day}`,
-      ["Emp code", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
+      ["Emp code", "Employee", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
       rows.map((r) => [
         r.code,
+        r.name ?? "",
         displayDate(r.date),
         (r.corrected ? r.sheetIn : r.inTime) ?? "",
         (r.corrected ? r.sheetOut : r.outTime) ?? "",
@@ -680,7 +682,7 @@ export function AttendanceSheetUploadTab() {
                     setQ(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search employee code…"
+                  placeholder="Search employee name or code…"
                   className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                 />
               </div>
@@ -723,7 +725,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
+                    {["Employee", "Date", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -742,19 +744,21 @@ export function AttendanceSheetUploadTab() {
                     const edit = updatedView && editing?.key === r.key ? editing : null;
                     return (
                     <tr key={r.key} className={cn("hover:bg-muted/30", edit && "bg-primary/5")}>
-                      <td className="p-3 font-medium">
+                      <td className="p-3 whitespace-nowrap">
                         {r.employeeId ? (
                           <button
                             type="button"
-                            className="text-primary hover:underline"
+                            className="text-primary text-left font-medium hover:underline"
                             title="Day wise, week wise and month wise attendance of this employee"
                             onClick={() => setPerson({ id: r.employeeId, code: r.code })}
                           >
-                            {r.code}
+                            {r.name || r.code}
                           </button>
                         ) : (
-                          r.code
+                          <span className="font-medium">{r.name || r.code}</span>
                         )}
+                        {/* the code sits under the name, as on the Employees list */}
+                        {r.name && <div className="text-muted-foreground text-xs">Emp ID: {r.code}</div>}
                       </td>
                       <td className="p-3 whitespace-nowrap">{displayDate(r.date)}</td>
                       <td className="p-3">

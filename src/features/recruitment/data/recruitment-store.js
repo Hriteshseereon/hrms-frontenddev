@@ -88,8 +88,8 @@ export function addCandidate(c) {
   return row.id;
 }
 /**
- * Moves an applicant along the pipeline board (kept for the Kanban view). Only the screening step (Applied ⇄ Shortlisted)
- * can be moved by hand: the later stages are produced by their own step — interview feedback finalises, the offer
+ * Moves an applicant along the pipeline board (kept for the Kanban view). Only the screening step (Applied → Screening)
+ * can be moved by hand, and never back: the later stages are produced by their own step — interview feedback finalises, the offer
  * composer makes "Offered", the welcome e-mail makes "Onboarding". Free moves used to create "Offered" candidates without
  * an offer and "Onboarding" candidates without an employee record.
  */
@@ -98,36 +98,15 @@ export function moveCandidate(id, stage) {
   const a = applicantStore.get().find((x) => x.id === id);
   if (!a) return { ok: false, message: "Candidate not found." };
   if (a.stage === "Applied" && stage === "Shortlisted") return shortlistManually(id, me);
-  if (a.stage === "Shortlisted" && stage === "Applied") {
-    applicantStore.set((l) =>
-      l.map((x) =>
-        x.id === id
-          ? {
-              ...x,
-              stage: "Applied",
-              shortlist: undefined,
-              history: [
-                ...x.history,
-                {
-                  at: new Date().toISOString().slice(0, 10),
-                  by: me.name,
-                  action: "Moved back to Applied",
-                },
-              ],
-            }
-          : x,
-      ),
-    );
-    return { ok: true, message: `${a.name} moved back to Applied.` };
-  }
   const where = {
-    Interviewing: "Schedule the interview from Step 3",
-    Finalised: 'Record "Fit for the job" feedback in Step 3',
-    Offered: "Create the offer from Step 3 · Shortlisted candidates",
-    Onboarding: "Send the welcome e-mail from Step 4 · Offers",
+    Interviewing:
+      "Schedule the interview on the Candidates page to move a candidate to Interviewing",
+    Finalised: "A candidate becomes Shortlisted when every interview round is cleared",
+    Offered: "Send the offer from the Candidates page to move a candidate to Offered",
+    Onboarding: "Send the welcome e-mail from the Offers page to move a candidate to Onboarding",
   };
   return {
     ok: false,
-    message: `${where[stage] ?? "This move is done from its own step"} — the board only moves candidates between Applied and Screening passed.`,
+    message: `${where[stage] ?? "This stage is updated by its own action"}. The board itself only moves candidates between Applied and Screening.`,
   };
 }

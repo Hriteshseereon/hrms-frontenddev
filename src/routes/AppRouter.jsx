@@ -26,7 +26,9 @@ const REDIRECTS = {
   "/emp/support": "/helpdesk",
   "/org/support": "/helpdesk",
   "/org/infrastructure": "/org/masters#infrastructure",
-  "/org/recruitment/assessments": "/org/recruitment/interviews",
+  // The interview stages tab is gone: interviews are run from the Candidates page.
+  "/org/recruitment/assessments": "/org/recruitment/candidates",
+  "/org/recruitment/interviews": "/org/recruitment/candidates",
   "/org/recruitment/locations": "/org/masters#locations",
   "/org/recruitment/masters": "/org/masters#recmasters",
   "/org/recruitment/rounds": "/org/masters#rounds",

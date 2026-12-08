@@ -350,22 +350,12 @@ export function PayrollAttendanceLockPanel({
                 Review monthly attendance and resolve punch issues before payroll calculation.
               </div>
             </div>
-            <Badge
-              variant="outline"
-              className={
-                locked
-                  ? "border-primary/30 bg-primary/10 text-primary"
-                  : "border-gold/40 bg-gold/15 text-gold"
-              }
-            >
-              {loading
-                ? "Checking lock status…"
-                : lockStatusUnavailable
-                  ? "Status unavailable · read-only"
-                  : locked
-                    ? "Locked"
-                    : "Open for review"}
-            </Badge>
+            {/* no badge while the month is simply open: the Lock Attendance button says as much */}
+            {locked && (
+              <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
+                {loading ? "Checking lock status…" : lockStatusUnavailable ? "Status unavailable · read-only" : "Locked"}
+              </Badge>
+            )}
             {canLock && !locked && (
               <AlertDialog>
                 <AlertDialogTrigger asChild>

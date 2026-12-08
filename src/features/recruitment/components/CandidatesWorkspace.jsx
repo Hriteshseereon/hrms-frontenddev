@@ -1,11 +1,14 @@
 // Step 2 · Candidates applied — every applicant per job post from every source. View CV, edit, schedule, shortlist
 // (manual) or "Run shortlisting" (ATS engine → scores, remarks, best-fit reasons → auto-shortlist above cut-off).
+import { groupDigits } from "@/features/recruitment/data/application-form";
 import { useCallback, useMemo, useState } from "react";
 import { AttachmentChips } from "@/components/common/AttachmentViewer";
 import { attachmentOf, attachmentStore, isImageName, isPdfName } from "@/lib/attachments";
 import { captureFiles } from "@/lib/attachments";
 import Link from "@/lib/router";
 import {
+  MAIL_VIA,
+  SHOW_ATS,
   interviewProgress,
   openInterview,
   toDecisionMail,
@@ -23,12 +26,14 @@ import {
   runShortlisting,
   shortlistCandidate,
   useCandidateCv,
+  useCandidateDetails,
   useLoadCandidates,
   useJobPostings,
 } from "@/features/recruitment/integration/useJobPostings";
 import {
   ClipboardCheck,
   Download,
+  Eye,
   Search,
   Sparkles,
   FileText,
@@ -80,13 +85,17 @@ import {
   useScopedJobPosts,
 } from "@/features/recruitment/data/recruitment-engine";
 import { ScheduleInterviewDialog } from "@/features/recruitment/components/InterviewDialogs";
-import { esc, exportLetterPdf } from "@/lib/export-utils";
 
 /** Applied through the apply link (its first history entry is written by the candidate, not by an HR user). */
 const selfApplied = (a) => Boolean(a.selfApplied) || a.history?.[0]?.by === "Candidate";
 
 /** A number the candidate left blank, or whose details are not loaded yet, is not shown as 0. */
 const given = (a, key) => !a.api || (a.detailed && !a.blank.includes(key));
+// The "Not shortlisted" tab: candidates still waiting for CV screening, and those who were rejected.
+const NOT_SHORTLISTED = "notShortlisted";
+const inStage = (a, s) =>
+  s === "all" ||
+  (s === NOT_SHORTLISTED ? a.stage === "Applied" || a.stage === "Rejected" : a.stage === s);
 const shown = (a, key, format) => (given(a, key) ? format(a[key]) : "—");
 const rupees = (n) => `₹${n.toLocaleString("en-IN")}`;
 const years = (n) => `${n} yrs`;
@@ -108,8 +117,9 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
   if (!lockedJobId && jobId !== "all" && jobs.length && !jobs.some((j) => j.id === jobId))
     setJobId("all");
   const [q, setQ] = useState("");
-  const [stage, setStage] = useState(lockedJobId ? "all" : "Applied");
+  const [stage, setStage] = useState("all");
   const [cvId, setCvId] = useState(null);
+  const [detailsId, setDetailsId] = useState(null);
   const [edit, setEdit] = useState(null);
   const [schedule, setSchedule] = useState(null);
   const [deciding, setDeciding] = useState(null); // { id, shortlist }
@@ -130,7 +140,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         .filter(
           (a) =>
             inView(a) &&
-            (stage === "all" || a.stage === stage) &&
+            inStage(a, stage) &&
             (!q ||
               [a.name, a.email, a.currentCompany, a.skills.join(" "), a.source]
                 .join(" ")
@@ -141,7 +151,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
     [all, inView, stage, q],
   );
   const job = jobs.find((j) => j.id === jobId);
-  const counts = (s) => all.filter((a) => inView(a) && (s === "all" || a.stage === s)).length;
+  const counts = (s) => all.filter((a) => inView(a) && inStage(a, s)).length;
 
   async function runAts() {
     setRunning(true);
@@ -184,8 +194,9 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           <div>
             <h2 className="text-lg font-semibold">Step 2 · Candidates applied</h2>
             <p className="text-muted-foreground text-sm">
-              Applicants from the careers portal, LinkedIn, Naukri, referrals and agencies. Pass
-              screening yourself or run the ATS screening; those who pass move to Step 3.
+              Applicants from the careers portal, LinkedIn, Naukri, referrals and agencies. Do the
+              CV screening yourself{SHOW_ATS && " or run the ATS screening"}, then schedule the
+              interviews and record the results here.
             </p>
           </div>
           <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
@@ -222,31 +233,37 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">ATS cut-off</Label>
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              className="h-9 w-20"
-              value={cutoff}
-              onChange={(e) =>
-                setCutoff(Math.min(100, Math.max(0, Math.round(+e.target.value || 0))))
-              }
-            />
-          </div>
-          <Button
-            className="bg-gradient-emerald shadow-premium h-9 text-white"
-            disabled={running}
-            onClick={runAts}
-          >
-            <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run ATS screening"}
-          </Button>
+          {SHOW_ATS && (
+            <>
+              <div className="space-y-1">
+                <Label className="text-xs">ATS cut-off</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  className="h-9 w-20"
+                  value={cutoff}
+                  onChange={(e) =>
+                    setCutoff(Math.min(100, Math.max(0, Math.round(+e.target.value || 0))))
+                  }
+                />
+              </div>
+              <Button
+                className="bg-gradient-emerald shadow-premium h-9 text-white"
+                disabled={running}
+                onClick={runAts}
+              >
+                <Sparkles className="h-4 w-4" /> {running ? "Running…" : "Run ATS screening"}
+              </Button>
+            </>
+          )}
         </CardContent>
       </Card>
       <div className="flex flex-wrap gap-1">
         {[
-          "Applied",
+          // "all" is the Applied tab: everyone who applied, whatever stage they are in now.
+          "all",
+          NOT_SHORTLISTED,
           "Shortlisted",
           "Interviewing",
           "Finalised",
@@ -254,7 +271,6 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           "Onboarding",
           "Onboarded",
           "Rejected",
-          "all",
         ].map((s) => (
           <Button
             key={s}
@@ -263,11 +279,12 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
             className={stage === s ? "bg-gradient-emerald text-white" : ""}
             onClick={() => setStage(s)}
           >
-            {s === "all" ? "All" : stageLabel(s)} ({counts(s)})
+            {s === "all" ? "Applied" : s === NOT_SHORTLISTED ? "Not shortlisted" : stageLabel(s)} (
+            {counts(s)})
           </Button>
         ))}
       </div>
-      {job && (
+      {SHOW_ATS && job && (
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
           <Info className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0">
@@ -283,7 +300,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         >
           <span className="min-w-0 flex-1">
             {run.ids.length} of {run.evaluated} candidate(s) scored {run.cutoff} or higher. No stage
-            was changed: use Pass screening on the ones you want.
+            was changed: use CV screening on the ones you want.
           </span>
           <Button size="sm" variant="outline" onClick={() => setAtsRun(null)}>
             Show all candidates
@@ -311,7 +328,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                   "Exp / notice",
                   "Current → expected CTC",
                   "Skills",
-                  "ATS",
+                  SHOW_ATS && "ATS",
                   "Stage",
                   "",
                 ]
@@ -327,7 +344,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               {rows.length === 0 && (
                 <tr>
                   <td
-                    colSpan={lockedJobId ? 9 : 10}
+                    colSpan={(lockedJobId ? 9 : 10) - (SHOW_ATS ? 0 : 1)}
                     className="text-muted-foreground p-8 text-center"
                   >
                     {candidates.loading
@@ -380,29 +397,31 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                       </div>
                     </td>
                     <td className="max-w-[200px] p-3 text-xs">{a.skills.join(", ")}</td>
-                    <td className="p-3">
-                      {a.ats ? (
-                        <div title={a.ats.reasons.join("\n")}>
-                          <div
-                            className={cn(
-                              "text-lg font-bold",
-                              a.ats.score >= 80
-                                ? "text-primary"
-                                : a.ats.score >= 65
-                                  ? ""
-                                  : "text-destructive",
-                            )}
-                          >
-                            {a.ats.score}
+                    {SHOW_ATS && (
+                      <td className="p-3">
+                        {a.ats ? (
+                          <div title={a.ats.reasons.join("\n")}>
+                            <div
+                              className={cn(
+                                "text-lg font-bold",
+                                a.ats.score >= 80
+                                  ? "text-primary"
+                                  : a.ats.score >= 65
+                                    ? ""
+                                    : "text-destructive",
+                              )}
+                            >
+                              {a.ats.score}
+                            </div>
+                            <div className="text-muted-foreground max-w-[160px] text-[10px]">
+                              {a.ats.remarks}
+                            </div>
                           </div>
-                          <div className="text-muted-foreground max-w-[160px] text-[10px]">
-                            {a.ats.remarks}
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">—</span>
-                      )}
-                    </td>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </td>
+                    )}
                     <td className="p-3">
                       <Badge variant="outline" className={stageTone(a.stage)}>
                         {progress?.label ?? stageLabel(a.stage)}
@@ -437,6 +456,16 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                           size="sm"
                           variant="outline"
                           className="h-7 text-xs"
+                          aria-label={`View details of ${a.name}`}
+                          title="View details"
+                          onClick={() => setDetailsId(a.id)}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs"
                           onClick={() => setCvId(a.id)}
                         >
                           <FileText className="h-3.5 w-3.5" /> CV
@@ -461,7 +490,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                             className="bg-gradient-emerald h-7 text-xs text-white"
                             onClick={() => setDeciding({ id: a.id, shortlist: true })}
                           >
-                            <UserCheck className="h-3.5 w-3.5" /> Pass screening
+                            <UserCheck className="h-3.5 w-3.5" /> CV screening
                           </Button>
                         )}
                         {a.api && a.stage === "Interviewing" && openInterview(a) && (
@@ -509,15 +538,8 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
           </table>
         </CardContent>
       </Card>
-      <div className="text-muted-foreground text-xs">
-        Candidates who passed screening appear in{" "}
-        <Link href="/org/recruitment/interviews" className="text-primary underline">
-          Step 3 · Interview stages &amp; assessment
-        </Link>{" "}
-        with a Schedule button.
-      </div>
-
       <CvDialog a={all.find((a) => a.id === cvId)} onClose={() => setCvId(null)} />
+      <DetailsDialog a={all.find((a) => a.id === detailsId)} onClose={() => setDetailsId(null)} />
       <EditDialog a={edit} onClose={() => setEdit(null)} />
       {deciding && (
         <DecisionDialog
@@ -707,6 +729,7 @@ function UploadedCv({ name }) {
   return null;
 }
 
+/** The CV icon: the candidate's CV file and nothing else. */
 function CvDialog({ a, onClose }) {
   return (
     <Dialog open={!!a} onOpenChange={(o) => !o && onClose()}>
@@ -722,12 +745,39 @@ function CvDialog({ a, onClose }) {
                   <AttachmentChips names={[a.cvFile]} context={`CV · ${a.name}`} size="xs" />
                 ) : (
                   "No file uploaded"
-                )}{" "}
-                · applied <span className="whitespace-nowrap">{a.appliedOn}</span> via {a.source}{" "}
-                for {a.jobTitle}
+                )}
               </DialogDescription>
             </DialogHeader>
             {a.api ? <ApiCv a={a} /> : <UploadedCv name={a.cvFile} />}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Clicking a candidate: every detail of the application except the CV (that is the CV icon). */
+function DetailsDialog({ a, onClose }) {
+  // Opening it reads the candidate's record from the backend (answers, interview results); the list only has the summary.
+  const fresh = useCandidateDetails(a?.api ? a.id : null);
+  return (
+    <Dialog open={!!a} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        {a && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{a.name}</DialogTitle>
+              <DialogDescription>
+                Applied <span className="whitespace-nowrap">{a.appliedOn}</span> via {a.source} for{" "}
+                {a.jobTitle}
+              </DialogDescription>
+            </DialogHeader>
+            {fresh.loading && <p className="text-muted-foreground text-xs">Loading details…</p>}
+            {fresh.error && (
+              <p role="alert" className="text-destructive text-xs">
+                {fresh.error}
+              </p>
+            )}
             {a.api && a.interviews.length > 0 && <InterviewResults list={a.interviews} />}
             {a.answers?.length > 0 && (
               <dl className="border-border space-y-3 rounded-xl border p-5 text-sm">
@@ -797,7 +847,7 @@ function CvDialog({ a, onClose }) {
                   {shown(a, "noticeDays", days)}
                 </div>
               </div>
-              {a.ats && (
+              {SHOW_ATS && a.ats && (
                 <div className="border-primary/30 bg-primary/5 rounded-lg border p-3">
                   <div className="font-semibold">
                     ATS score {a.ats.score} — {a.ats.remarks}
@@ -817,21 +867,6 @@ function CvDialog({ a, onClose }) {
                 </div>
               ))}
             </div>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  exportLetterPdf({
-                    title: `CV — ${a.name}`,
-                    reference: a.code || a.id,
-                    // Written by the candidate: escaped, or it would run as code in HR's session.
-                    bodyHtml: `<p><b>${esc(a.jobTitle)}</b> · ${esc(a.source)} · ${esc(a.email)} · ${esc(a.phone)}</p><p>${esc(a.coverNote || "")}</p><p><b>Skills:</b> ${esc(a.skills.join(", "))}</p><p><b>Experience:</b> ${shown(a, "experienceYears", years)} · ${esc(a.currentCompany)}<br/><b>Education:</b> ${esc(a.education)}<br/><b>CTC:</b> ${shown(a, "currentCtc", rupees)} → ${shown(a, "expectedCtc", rupees)} · notice ${shown(a, "noticeDays", days)}</p>${a.ats ? `<p><b>ATS ${a.ats.score}</b> — ${esc(a.ats.remarks)}<br/>${a.ats.reasons.map(esc).join("<br/>")}</p>` : ""}`,
-                  })
-                }
-              >
-                Download PDF
-              </Button>
-            </DialogFooter>
           </>
         )}
       </DialogContent>
@@ -848,8 +883,8 @@ export function DecisionDialog({ a, shortlist, onClose }) {
   const job = useScopedJobPosts().find((j) => j.id === a?.jobId);
   const [remark, setRemark] = useState("");
   const [sendMail, setSendMail] = useState(shortlist);
-  // The server sends with the company mailbox (Outlook); a draft opens in Gmail unless chosen otherwise.
-  const [via, setVia] = useState(a?.api ? "app" : "gmail");
+  // One mailbox only: the company Outlook mailbox (Microsoft 365) sends, although the screen says "Gmail".
+  const via = MAIL_VIA;
   const [mail, setMail] = useState(
     () => a && toDecisionMail(a, { company: job?.companyName, sender: me.name }, shortlist),
   );
@@ -859,7 +894,7 @@ export function DecisionDialog({ a, shortlist, onClose }) {
   const byServer = Boolean(a.api);
   const ready =
     (shortlist || remark.trim()) && (!withMail || (mail.subject.trim() && mail.message.trim()));
-  const verb = shortlist ? "Pass screening" : "Reject candidate";
+  const verb = shortlist ? "CV screening" : "Reject candidate";
 
   async function submit(e) {
     e.preventDefault();
@@ -893,7 +928,7 @@ export function DecisionDialog({ a, shortlist, onClose }) {
       setBusy(false);
       return;
     }
-    const done = `${a.name} ${shortlist ? "passed screening" : "rejected"}`;
+    const done = `${a.name} ${shortlist ? "moved to Screening" : "rejected"}`;
     if (sent?.queued)
       toast.success(done, { description: `The e-mail to ${sent.to || a.email} is being sent.` });
     else if (sent)
@@ -926,7 +961,7 @@ export function DecisionDialog({ a, shortlist, onClose }) {
               ) : (
                 <XCircle className="text-destructive h-5 w-5 shrink-0" />
               )}
-              {shortlist ? "Pass screening" : "Reject candidate"}
+              {shortlist ? "CV screening" : "Reject candidate"}
             </DialogTitle>
             <DialogDescription>
               {[a.name, a.code, a.jobTitle].filter(Boolean).join(" · ")}
@@ -988,30 +1023,9 @@ export function DecisionDialog({ a, shortlist, onClose }) {
                     onChange={(e) => setMail({ ...mail, message: e.target.value })}
                   />
                 </div>
-                <fieldset className="flex flex-wrap items-center gap-4 text-sm">
-                  <legend className="sr-only">E-mail with</legend>
-                  <span className="text-muted-foreground">
-                    {byServer ? "Send with" : "Open with"}
-                  </span>
-                  {[
-                    ["gmail", "Gmail"],
-                    ["app", "Mail app (Outlook)"],
-                  ].map(([value, text]) => (
-                    <label key={value} className="flex items-center gap-1.5">
-                      <input
-                        type="radio"
-                        name="mail-via"
-                        className="accent-primary"
-                        checked={via === value}
-                        onChange={() => setVia(value)}
-                      />
-                      {text}
-                    </label>
-                  ))}
-                </fieldset>
                 <p className="text-muted-foreground text-xs">
                   {byServer
-                    ? "The server sends the e-mail to the candidate when you confirm."
+                    ? "Sent with Gmail when you confirm."
                     : "The e-mail opens ready to send. It goes only when you press Send there."}
                 </p>
               </>
@@ -1292,17 +1306,17 @@ function AddApplicantDialog({ open, onClose, lockedJobId }) {
           <div className="space-y-1">
             <Label className="text-xs">Current CTC</Label>
             <Input
-              type="number"
-              value={f.currentCtc}
-              onChange={(e) => set("currentCtc", +e.target.value)}
+              inputMode="numeric"
+              value={f.currentCtc ? groupDigits(f.currentCtc) : ""}
+              onChange={(e) => set("currentCtc", +e.target.value.replace(/\D/g, ""))}
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Expected CTC</Label>
             <Input
-              type="number"
-              value={f.expectedCtc}
-              onChange={(e) => set("expectedCtc", +e.target.value)}
+              inputMode="numeric"
+              value={f.expectedCtc ? groupDigits(f.expectedCtc) : ""}
+              onChange={(e) => set("expectedCtc", +e.target.value.replace(/\D/g, ""))}
             />
           </div>
           <div className="space-y-1 sm:col-span-2">
