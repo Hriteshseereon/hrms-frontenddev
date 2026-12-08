@@ -37,14 +37,15 @@ async function getAllEmployees(params) {
 
 /**
  * Dropdown data for the employee Add / Edit forms, all from the backend masters.
- * `departments` and `designations` are each the full company list (both optional on the form). Employees are scoped to `companyId` when given:
+ * `departments` is the full company list; `designations` are those of the selected department. Employees are scoped to `companyId` when given:
  *   managers — everyone in the selected department, any designation
  *   hrs      — HR-type employees of the selected department
  *   hods     — HODs of the selected department
  */
+const NO_ROWS = [];
+
 export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
   const [departments, setDepartments] = useState([]);
-  const [designations, setDesignations] = useState([]);
   const [roles, setRoles] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -99,32 +100,31 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
     };
   }, [orgId, companyParams.company_id]);
 
-  // Same call the Designation master screen makes (no query params — a page_size above the backend cap made the
-  // list come back empty); the department filter is applied here.
-  const [allDesignations, setAllDesignations] = useState([]);
+  // The designations of the chosen department only (the backend filters them; 200 is its page limit).
+  const [found, setFound] = useState({ deptId: "", rows: [] });
   useEffect(() => {
+    if (!deptId) return undefined;
     let alive = true;
     designationApi
-      .getDesignations(companyParams)
+      .getDesignations({ ...companyParams, department_id: String(deptId), page_size: 200 })
       .then((res) => {
         if (!alive) return;
-        setAllDesignations(
-          listOf(res, ["items", "results", "designations", "data"]).map((d) => ({
+        setFound({
+          deptId,
+          rows: listOf(res, ["items", "results", "designations", "data"]).map((d) => ({
             id: d.id,
             name: d.designation_name ?? d.name ?? "",
-            departmentId: d.department_id ?? "",
           })),
-        );
+        });
       })
       .catch((err) => console.warn("Designation load failed:", err));
     return () => {
       alive = false;
     };
-  }, [companyParams.company_id]);
-  // Designations are independent of the department: every designation of the company is offered.
-  useEffect(() => {
-    setDesignations(allDesignations);
-  }, [allDesignations]);
+  }, [companyParams.company_id, deptId]);
+  // Until the new department's list has arrived, nothing of the previous one is shown.
+  const designationsReady = Boolean(deptId) && found.deptId === deptId;
+  const designations = designationsReady ? found.rows : NO_ROWS;
 
   useEffect(() => {
     let alive = true;
@@ -151,5 +151,5 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
     };
   }, [companyId, deptId]);
 
-  return { departments, designations, roles, shifts, staff, managers, hrs, hods };
+  return { departments, designations, designationsReady, roles, shifts, staff, managers, hrs, hods };
 }

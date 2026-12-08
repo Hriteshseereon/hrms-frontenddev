@@ -16,12 +16,6 @@ export const PAGES = [
   },
   {
     // The secret of the e-mailed link follows the "#", so it never reaches a server log.
-    path: "/offer",
-    shell: "bare",
-    title: "Acknowledge your offer",
-    load: () => import("@/features/recruitment/views/CandidateOfferView"),
-  },
-  {
     path: "/offer/documents",
     shell: "bare",
     title: "Your details and documents",

@@ -2,6 +2,7 @@
 //   Shortlisted  → "Schedule" (dynamic type, online / in-person)
 //   Interview stages → scheduled candidates, filters by round / type / status, "Feedback" (descriptive + scorecard + fit)
 //   Finalised → selected candidates, scorecard PDF, "Create offer letter" → auto-generated, editable → "Send offer letter"
+import { groupDigits } from "@/features/recruitment/data/application-form";
 import { useMemo, useState } from "react";
 import Link from "@/lib/router";
 import {
@@ -96,7 +97,7 @@ export function InterviewsWorkspace() {
         <div>
           <h2 className="text-lg font-semibold">Step 3 · Interview stages &amp; assessment</h2>
           <p className="text-muted-foreground text-sm">
-            Schedule candidates who passed screening, record feedback and the assessment scorecard
+            Schedule candidates who are in Screening, record feedback and the assessment scorecard
             per round; clearing every round shortlists the candidate, then generate and send the
             offer.
           </p>
@@ -125,7 +126,7 @@ export function InterviewsWorkspace() {
       >
         <ScrollTabsList>
           <TabsTrigger value="shortlisted">
-            <UserCheck className="h-4 w-4" /> Screening passed ({shortlisted.length})
+            <UserCheck className="h-4 w-4" /> Screening ({shortlisted.length})
           </TabsTrigger>
           <TabsTrigger value="stages">
             <CalendarClock className="h-4 w-4" /> Interview stages ({interviewing.length})
@@ -156,7 +157,7 @@ function ShortlistedTab({ rows }) {
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
             <tr>
-              {["Candidate", "Job post", "Screening passed", SHOW_ATS && "ATS", "Skills", ""]
+              {["Candidate", "Job post", "Screening", SHOW_ATS && "ATS", "Skills", ""]
                 .filter((h) => h !== false)
                 .map((h) => (
                   <th key={h} className="p-3 text-left">
@@ -169,7 +170,7 @@ function ShortlistedTab({ rows }) {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={SHOW_ATS ? 6 : 5} className="text-muted-foreground p-8 text-center">
-                  No candidates waiting — pass screening in{" "}
+                  No candidates waiting — move candidates to Screening in{" "}
                   <Link href="/org/recruitment/candidates" className="text-primary underline">
                     Step 2
                   </Link>
@@ -333,7 +334,7 @@ function StagesTab({ rows }) {
               {items.length === 0 && (
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
-                    No interviews match — schedule from the Screening passed tab.
+                    No interviews match — schedule from the Screening tab.
                   </td>
                 </tr>
               )}
@@ -855,10 +856,10 @@ function OfferComposer({ a, onClose }) {
               <div className="space-y-1">
                 <Label className="text-xs">Annual CTC (₹)</Label>
                 <Input
-                  type="number"
-                  value={f.ctc}
+                  inputMode="numeric"
+                  value={f.ctc ? groupDigits(f.ctc) : ""}
                   onChange={(e) => {
-                    setF({ ...f, ctc: +e.target.value });
+                    setF({ ...f, ctc: +e.target.value.replace(/\D/g, "") });
                     setComponents(null);
                   }}
                 />

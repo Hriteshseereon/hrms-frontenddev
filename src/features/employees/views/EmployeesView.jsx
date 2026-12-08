@@ -1640,8 +1640,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [placementMode, setPlacementMode] = useState(
     (isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org",
   );
-  const [deptId, setDeptId] = useState(employee?.department_id ?? "");
-  const [designationId, setDesignationId] = useState(employee?.designation_id ?? "");
+  const [deptId, setDeptId] = useState(employee?.department_id ?? init.departmentId ?? "");
+  const [designationId, setDesignationId] = useState(employee?.designation_id ?? init.designationId ?? "");
+  // A candidate onboarded from an offer keeps the offered department and designation.
+  // It opens up only if that designation is no longer in Master Data, so the form can still be saved.
+  const offeredPost = !isEdit && Boolean(init.lockedDesignation && designationId);
   const [roleName, setRoleName] = useState(employee?.role || "Employee");
   const [managerId, setManagerId] = useState(employee?.manager_id ?? "");
   const [hrId, setHrId] = useState(employee?.hr_partner_id ?? "");
@@ -1652,6 +1655,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const {
     departments,
     designations,
+    designationsReady,
     roles: apiRoles,
     shifts,
     staff,
@@ -1693,6 +1697,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   }, [apiRoles, isEdit]);
 
   const deptDesignations = designations;
+  // A designation of another department is cleared (the backend refuses that pair).
+  useEffect(() => {
+    if (!designationsReady) return;
+    setDesignationId((id) =>
+      !id || designations.some((d) => String(d.id) === String(id)) ? id : "",
+    );
+  }, [designations, designationsReady]);
   const roleOptions = apiRoles.length ? apiRoles.map((r) => r.name) : ["Employee"];
 
   // Compensation: Monthly (annual CTC) or Daily (daily rate). An old row with another wage type starts empty.
@@ -3257,6 +3268,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   <Select
                     value={deptId || NONE}
                     onValueChange={(val) => setDeptId(val === NONE ? "" : val)}
+                    disabled={offeredPost}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select department" />
@@ -3275,11 +3287,18 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   <Select
                     value={designationId || NONE}
                     onValueChange={(val) => setDesignationId(val === NONE ? "" : val)}
+                    disabled={!deptId || offeredPost}
                   >
                     <SelectTrigger>
                       <SelectValue
                         placeholder={
-                          deptDesignations.length ? "Select designation" : "No designations created yet"
+                          !deptId
+                            ? "Select the department first"
+                            : !designationsReady
+                              ? "Loading designations…"
+                              : deptDesignations.length
+                                ? "Select designation"
+                                : "No designations in this department"
                         }
                       />
                     </SelectTrigger>
@@ -3292,6 +3311,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                       ))}
                     </SelectContent>
                   </Select>
+                  {offeredPost && (
+                    <p className="text-muted-foreground text-xs">
+                      As per the offer letter. It cannot be changed here.
+                    </p>
+                  )}
                 </Field>
               </FieldRow>
               <FieldRow>

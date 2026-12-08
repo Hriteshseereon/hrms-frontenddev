@@ -1,3 +1,4 @@
+import { amountTyped, groupDigits } from "@/features/recruitment/data/application-form";
 import Link from "@/lib/router";
 import { buildHref } from "@/lib/navigation";
 import { useState } from "react";
@@ -113,7 +114,7 @@ export function OffersWorkspace() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-lg font-semibold">
-            <FileSignature className="text-primary h-5 w-5" /> Step 4 · Offer letter → documents
+            <FileSignature className="text-primary h-5 w-5" /> Step 3 · Offer letter → documents
             verified → welcome e-mail
           </h2>
           <p className="text-muted-foreground text-sm">
@@ -504,9 +505,9 @@ export function OffersWorkspace() {
             <div className="space-y-1.5">
               <Label className="text-muted-foreground text-xs">Annual CTC (₹)</Label>
               <Input
-                type="number"
-                value={f.ctc}
-                onChange={(e) => setF({ ...f, ctc: e.target.value })}
+                inputMode="decimal"
+                value={groupDigits(f.ctc)}
+                onChange={(e) => setF({ ...f, ctc: amountTyped(e.target.value) })}
               />
             </div>
             <div className="space-y-1.5">

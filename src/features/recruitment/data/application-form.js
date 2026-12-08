@@ -20,6 +20,7 @@ export const FORM_FIELDS = [
     label: "Current CTC (₹ per year)",
     help: "Decimals allowed, e.g. 450000.50",
     number: true,
+    money: true,
     max: 100000000,
     decimals: 2,
   },
@@ -28,6 +29,7 @@ export const FORM_FIELDS = [
     label: "Expected CTC (₹ per year)",
     help: "Decimals allowed, e.g. 600000.75",
     number: true,
+    money: true,
     max: 100000000,
     decimals: 2,
   },
@@ -110,6 +112,21 @@ const INPUT_CHARS = {
   },
 };
 
+/** An amount as shown in its box: 450000.5 -> "4,50,000.5" (Indian grouping); the kept value has no commas. */
+export function groupDigits(v) {
+  const [int, dec] = String(v ?? "").split(".");
+  const grouped = int ? Number(int).toLocaleString("en-IN") : "";
+  return dec === undefined ? grouped : `${grouped || "0"}.${dec}`;
+}
+
+/** What is kept of an amount box as it is typed: digits and one dot with at most two decimals, no commas. */
+export const amountTyped = (v) =>
+  String(v)
+    .replace(/[^\d.]/g, "")
+    .replace(/(\..*)\./g, "$1")
+    .replace(/(\.\d{2}).+/, "$1")
+    .slice(0, 15);
+
 /** The value kept for a box of the apply form as the candidate types in it. */
 export function inputChars(key, v) {
   if (typeof v !== "string") return v;
@@ -174,12 +191,8 @@ export const THEMES = [
   "#455a64",
 ];
 
-const DEFAULT_FIELDS = Object.fromEntries(
-  FORM_FIELDS.map((f) => [
-    f.key,
-    f.key === "experienceYears" || f.key === "skills" ? "required" : "optional",
-  ]),
-);
+// Every field is asked and required until HR changes it to Optional or Hidden.
+const DEFAULT_FIELDS = Object.fromEntries(FORM_FIELDS.map((f) => [f.key, "required"]));
 
 /** A job without a saved form gets the default one. */
 export const formOf = (saved) => ({
