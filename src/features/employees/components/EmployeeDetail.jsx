@@ -56,6 +56,7 @@ import { ScrollTabsList } from "@/components/common/ScrollTabs";
 import { getEmployeeProfile, initials } from "@/features/employees/data/employee-directory";
 import { HierarchyTab } from "@/features/employees/components/HierarchyTab";
 import { WorkConfigCard } from "@/features/employees/components/WorkConfigCard";
+import { AdIdentityCard } from "@/features/employees/components/AdIdentityCard";
 import { EmployeeCases } from "@/features/employees/components/EmployeeCases";
 import { EmployeeLeaveSheet } from "@/features/leave/components/LeavePieces";
 
@@ -435,6 +436,7 @@ export function EmployeeDetail({ employee, selfView = false, onEdit, onUpdated }
           </Section>
           <ManagerAssignment employee={employee} />
           <WorkConfigCard empId={employee.id} branch={employee.branch} />
+          {!selfView && !isEmployeeRole && <AdIdentityCard empId={employee.id} />}
 
           <Section title="Statutory & Banking Details" icon={ShieldCheck}>
             <KV

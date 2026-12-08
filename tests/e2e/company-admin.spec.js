@@ -32,7 +32,8 @@ async function mockApi(page, { role = "COMPANY_ADMIN", admin } = {}) {
   };
   const access = {
     permitted_modules: ["employee", "attendance", "leave", "payroll", "organization", "administration"],
-    permissions: ["employee.edit", "employee.view"],
+    // A Branch Admin sees the list only with the screen grant (Company / Super Admin see every screen).
+    permissions: ["employee.edit", "employee.view", "employee.employee-management.all-employees.view"],
     roles: [],
     branch_scope: "ALL",
     redirect_portal: "org",

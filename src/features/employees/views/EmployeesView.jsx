@@ -82,6 +82,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
+import { getAdOnboardingOptions } from "@/api/activeDirectoryApi";
+import { adFormValue, adToggleHelp, credentialsToastText, showAdToggle } from "@/features/employees/data/adToggle";
 import { CompanyAdminDialog } from "@/features/employees/components/CompanyAdminDialog";
 import { DeleteEmployeeDialog } from "@/features/employees/components/DeleteEmployeeDialog";
 import {
@@ -1481,6 +1484,20 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [bankHolderTyped, setBankHolderTyped] = useState(!!init.bankHolder);
   const bankHolderShown = bankHolderTyped ? bankHolderVal : `${firstNameVal} ${lastNameVal}`.trim();
   const [emailAttempt, setEmailAttempt] = useState(0);
+  // Active Directory (Windows ID) switch: drawn only when the server asks for it, and always starts OFF, so onboarding
+  // behaves as before unless the admin turns it on. Any error here just leaves the switch out.
+  const [adOptions, setAdOptions] = useState(null);
+  const [createAd, setCreateAd] = useState(false);
+  useEffect(() => {
+    if (isEdit) return undefined;
+    let alive = true;
+    getAdOnboardingOptions()
+      .then((o) => alive && setAdOptions(o))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isEdit]);
   useEffect(() => {
     if (isEdit) return undefined;
     let alive = true;
@@ -2162,6 +2179,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
         .filter((k) => k.startsWith("pc_") && tv(k) !== "")
         .forEach((k) => formData.append(k, tv(k)));
       addPrevBlocks(formData);
+      // Windows ID switch: only when the server showed it ("true" / "false"); otherwise the field is left out.
+      const adValue = adFormValue(adOptions, createAd);
+      if (adValue !== null) formData.append("create_ad_account", adValue);
     }
 
     Object.entries(docFiles).forEach(([name, file]) => {
@@ -2334,7 +2354,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       if (isEdit) {
         // nothing to email on edit
       } else if (apiEmployee?.credentials_email_queued) {
-        toast.success(`Credentials sent to ${apiEmployee.credentials_email_to || v.personalEmail}`);
+        toast.success(credentialsToastText(apiEmployee, v.personalEmail));
       } else {
         toast.warning(`Employee created, but the credentials email was not sent. Temporary password: ${tempPassword}`, {
           duration: 20000,
@@ -2560,6 +2580,20 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   )}
                 </Field>
               </FieldRow>
+              {!isEdit && showAdToggle(adOptions) && (
+                <div className="border-border bg-muted/30 flex items-start justify-between gap-4 rounded-lg border p-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="create-ad-account" className="text-sm font-medium">
+                      Create Active Directory (Windows) ID
+                    </Label>
+                    <p className="text-muted-foreground text-xs">{adToggleHelp(adOptions, createAd)}</p>
+                    {adOptions.dry_run && (
+                      <p className="text-muted-foreground text-[11px]">Test mode: no Windows ID is actually created.</p>
+                    )}
+                  </div>
+                  <Switch id="create-ad-account" checked={createAd} onCheckedChange={setCreateAd} />
+                </div>
+              )}
               <FieldRow>
                 <Field label="Mobile Number" required>
                   <Input name="phone" defaultValue={init.phone} placeholder="+91 98450 12345" />
