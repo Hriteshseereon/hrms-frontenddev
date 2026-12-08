@@ -39,6 +39,12 @@ export const payrollRunApi = {
   paymentRecords: (id, month, status) =>
     axios.get(`${run(id)}/payment-records`, { params: clean({ month, status }) }).then(unwrap),
 
+  /** Add an amount to ("earning") or take one from ("deduction") an employee's salary of the run; returns the run. */
+  addAdjustment: (id, employeeId, body) =>
+    axios.post(`${run(id)}/lines/${encodeURIComponent(employeeId)}/adjustments`, body).then(unwrap),
+  removeAdjustment: (id, adjustmentId) =>
+    axios.delete(`${run(id)}/adjustments/${encodeURIComponent(adjustmentId)}`).then(unwrap),
+
   runChecks: (id) => axios.post(`${run(id)}/checks`).then(unwrap),
   resolveCheck: (id, checkId, body) =>
     axios.post(`${run(id)}/checks/${encodeURIComponent(checkId)}/resolve`, body).then(unwrap),

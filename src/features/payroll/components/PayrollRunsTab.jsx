@@ -9,16 +9,15 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Eye,
   Lock,
   Pencil,
   Plus,
   RotateCcw,
   Search,
   Send,
-  ShieldAlert,
   Trash2,
   Upload,
-  Undo2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -199,9 +198,16 @@ function PromptDialog({ title, label, required, confirmLabel = "Confirm", onConf
   );
 }
 
-function LineDrawer({ runId, employeeId, onClose }) {
+/**
+ * One employee's salary working. With `canEdit` (the run is not submitted yet) "Edit" lets payroll add an amount
+ * to, or deduct one from, this employee's salary for the month; the server recalculates and the net pay updates.
+ */
+function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged }) {
   const [line, setLine] = useState(null);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ kind: "earning", label: "", amount: "" });
   useEffect(() => {
     let alive = true;
     payrollRunApi
@@ -212,6 +218,32 @@ function LineDrawer({ runId, employeeId, onClose }) {
       alive = false;
     };
   }, [runId, employeeId]);
+
+  // Every change returns the recalculated run: hand it to the run screen and reload this employee's working.
+  const change = async (request, okMessage) => {
+    setSaving(true);
+    try {
+      const next = await request();
+      onRunChanged?.(next);
+      setLine(await payrollRunApi.line(runId, employeeId));
+      toast.success(okMessage);
+      return true;
+    } catch (e) {
+      toast.error(detailText(e));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const amount = Number(form.amount);
+  const canAdd = form.label.trim() && Number.isFinite(amount) && amount > 0;
+  const addAmount = async () => {
+    const done = await change(
+      () => payrollRunApi.addAdjustment(runId, employeeId, { kind: form.kind, label: form.label.trim(), amount }),
+      form.kind === "earning" ? "Inclusion saved — added to the salary" : "Exclusion saved — deducted from the salary",
+    );
+    if (done) setForm({ kind: form.kind, label: "", amount: "" });
+  };
 
   const Rows = ({ items }) =>
     (items ?? []).length ? (
@@ -247,13 +279,90 @@ function LineDrawer({ runId, employeeId, onClose }) {
                 </Badge>
               ))}
             </div>
-            <SalaryWorking line={line} />
+            {canEdit && (
+              <div className="border-border space-y-3 rounded-md border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-xs font-semibold uppercase">Salary Adjustments</div>
+                  {!editing && (
+                    <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+                      <Pencil className="h-3.5 w-3.5" /> Edit
+                    </Button>
+                  )}
+                </div>
+                {(line.adjustment_items ?? []).length === 0 && !editing && (
+                  <div className="text-muted-foreground text-sm">No inclusion or exclusion added.</div>
+                )}
+                {(line.adjustment_items ?? []).map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-3 text-sm">
+                    <span>
+                      {item.label}
+                      <span className="text-muted-foreground ml-2 text-xs">
+                        {item.kind === "earning" ? "Inclusion" : "Exclusion"}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2 tabular-nums">
+                      {item.kind === "earning" ? "+" : "−"} {money(item.amount)}
+                      {editing && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          disabled={saving}
+                          aria-label={`Remove ${item.label}`}
+                          onClick={() => change(() => payrollRunApi.removeAdjustment(runId, item.id), "Amount removed")}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                ))}
+                {editing && (
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label className="text-xs">
+                      <span className="text-muted-foreground block font-medium">Type</span>
+                      <Select value={form.kind} onValueChange={(kind) => setForm({ ...form, kind })}>
+                        <SelectTrigger className="h-9 w-[130px]"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="earning">Inclusion</SelectItem>
+                          <SelectItem value="deduction">Exclusion</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </label>
+                    <label className="min-w-[140px] flex-1 text-xs">
+                      <span className="text-muted-foreground block font-medium">Reason</span>
+                      <Input
+                        className="h-9"
+                        value={form.label}
+                        maxLength={150}
+                        placeholder={form.kind === "earning" ? "e.g. Bonus" : "e.g. Advance recovery"}
+                        onChange={(e) => setForm({ ...form, label: e.target.value })}
+                      />
+                    </label>
+                    <label className="text-xs">
+                      <span className="text-muted-foreground block font-medium">Amount (₹)</span>
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="h-9 w-[120px]"
+                        value={form.amount}
+                        onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                      />
+                    </label>
+                    <Button size="sm" className="h-9" disabled={saving || !canAdd} onClick={addAmount}>
+                      Save
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             <div>
               <div className="text-xs font-semibold uppercase">Earnings</div>
               <Rows items={line.earnings} />
               <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
                 <span>Gross</span>
-                <span className="tabular-nums">{money(line.earned_gross)}</span>
+                <span className="tabular-nums">{money(line.gross ?? line.earned_gross)}</span>
               </div>
             </div>
             <div>
@@ -279,69 +388,7 @@ function LineDrawer({ runId, employeeId, onClose }) {
   );
 }
 
-/** The arithmetic behind a line, step by step, in the order payroll works it out. */
-function SalaryWorking({ line }) {
-  const lop = line.lop ?? {};
-  const att = line.attendance ?? {};
-  const n = (v) => Number(v ?? 0);
-  const days = (v) => `${n(v)} day${n(v) === 1 ? "" : "s"}`;
-  const Step = ({ no, label, formula, value, strong }) => (
-    <div className={cn("flex items-start justify-between gap-3 py-1.5 text-sm", strong && "font-semibold")}>
-      <div>
-        <span className="text-muted-foreground mr-2 text-xs">{no}</span>
-        {label}
-        {formula && <div className="text-muted-foreground ml-5 text-xs font-normal">{formula}</div>}
-      </div>
-      <span className="tabular-nums whitespace-nowrap">{value}</span>
-    </div>
-  );
-
-  if (line.wage_type === "Daily") {
-    return (
-      <div className="border-border rounded-md border p-3">
-        <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
-        <Step no="1" label="Paid days" formula="present + paid leave + paid weekly offs and holidays" value={days(line.paid_days)} />
-        <Step no="2" label="Daily wage" formula="daily rate × paid days" value={money(line.earned_gross)} />
-        <Step no="3" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(line.total_deductions)}`} />
-        <Step no="4" label="Net pay" value={money(line.net)} strong />
-      </div>
-    );
-  }
-
-  const gross = n(line.monthly_gross ?? line.earned_gross);
-  const lopAmount = n(lop.amount);
-  const other = Math.max(n(line.total_deductions) - lopAmount, 0);
-  return (
-    <div className="border-border rounded-md border p-3">
-      <div className="mb-1 text-xs font-semibold uppercase">How this salary is calculated</div>
-      <Step no="1" label="Monthly gross" formula="sum of the salary structure components" value={money(gross)} />
-      <Step no="2" label="Salary divisor" formula="working days / month of the salary structure" value={days(lop.month_days)} />
-      <Step
-        no="3"
-        label="Daily rate"
-        formula={`${money(gross)} ÷ ${n(lop.month_days)}`}
-        value={money(lop.daily_rate)}
-      />
-      <Step
-        no="4"
-        label="Loss of pay days"
-        formula={`absent ${n(lop.absent ?? att.absent)} + unpaid leave ${n(lop.unpaid_leave ?? att.unpaid_leave)}`}
-        value={days(lop.days)}
-      />
-      <Step
-        no="5"
-        label="Loss of pay amount"
-        formula={`${money(lop.daily_rate)} × ${n(lop.days)}`}
-        value={`− ${money(lopAmount)}`}
-      />
-      <Step no="6" label="Gross payable" formula="monthly gross − loss of pay" value={money(gross - lopAmount)} strong />
-      {other > 0 && <Step no="7" label="Other deductions" formula="TDS, loan EMI" value={`− ${money(other)}`} />}
-      <Step no="=" label="Net pay" value={money(line.net)} strong />
-    </div>
-  );
-}
-
-function Stepper({ run, showDecisionMessages = false }) {
+function Stepper({ run, showDecisionMessages = false, financeNote = null }) {
   const levels = run.approval_levels ?? [];
   if (!levels.length) return null;
   return (
@@ -376,6 +423,13 @@ function Stepper({ run, showDecisionMessages = false }) {
               {showDecisionMessages && remarks && (
                 <div className="mt-1 max-w-56 whitespace-normal border-t border-current/15 pt-1 text-[11px]">
                   {remarks}
+                </div>
+              )}
+              {/* Finance's "Process Salary" note to HR sits in the same box, under the approval remark */}
+              {financeNote && i === levels.length - 1 && (
+                <div className="mt-1 max-w-56 whitespace-normal border-t border-current/15 pt-1 text-[11px]">
+                  <div className="font-semibold">Salary processed by {financeNote.by || "Finance"}</div>
+                  {financeNote.remark}
                 </div>
               )}
             </div>
@@ -553,20 +607,31 @@ function RunDetail({ runId, onBack, onChanged }) {
   const canEditPayroll = payrollAccess.can("Edit");
   const canApproveP = payrollAccess.can("Approve");
   const canRejectPayroll = payrollAccess.can("Reject");
+  const canReopen = payrollAccess.can("Reopen");
   const canProcess = payrollAccess.can("Process");
   // Finance tells HR the salary is processed; HR then marks the run paid (two actions of the Payroll screen)
   const canSalaryProcessed = payrollAccess.can("Salary Processed");
   const canMarkPaid = payrollAccess.can("Mark as Paid");
   const canPublishPayslips = payrollAccess.can("Publish");
   const next = run.next_action ?? {};
+  // Checks that already passed are not run again (that would drop the overrides); otherwise they run first and
+  // the run is submitted only when none of them blocks it.
+  const submitForApproval = () =>
+    quiet(async () => {
+      if (s !== "Checks Passed") {
+        const checked = await payrollRunApi.runChecks(run.id);
+        if (checked?.status !== "Checks Passed") {
+          if (checked?.id) setRun((cur) => ({ ...cur, ...checked, lines: checked.lines ?? cur?.lines }));
+          setView("checks");
+          throw new Error("Payroll has issues to resolve before it can be submitted for approval.");
+        }
+      }
+      return payrollRunApi.submit(run.id);
+    }, "Submitted for approval");
   const t = run.totals ?? {};
-  const [periodYear, periodMonth] = String(run.period ?? "").split("-");
-  const periodMonthName = periodMonth
-    ? new Date(Date.UTC(Number(periodYear), Number(periodMonth) - 1, 1)).toLocaleString("en-US", {
-        month: "long",
-        timeZone: "UTC",
-      })
-    : "Payroll";
+  // The history entry Finance writes when it informs HR that the salary is processed (latest one); it is shown
+  // inside the approval box, which only HR sees.
+  const financeNote = (run.history ?? []).filter((h) => h.action === "Salary processed").at(-1);
 
   return (
     <div className="space-y-5">
@@ -589,13 +654,9 @@ function RunDetail({ runId, onBack, onChanged }) {
       )}
 
       <div className="flex flex-wrap gap-2">
+        {/* One button: the checks run behind it, so there is no separate "Run checks" step */}
         {canEditPayroll && EDITABLE.includes(s) && (
-          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.runChecks(run.id), "Checks completed")}>
-            <ShieldAlert className="h-4 w-4" /> {s === "Draft" ? "Run checks" : "Re-run checks"}
-          </Button>
-        )}
-        {canEditPayroll && s === "Checks Passed" && (
-          <Button size="sm" disabled={busy} onClick={() => quiet(() => payrollRunApi.submit(run.id), "Submitted for approval")}>
+          <Button size="sm" disabled={busy} onClick={submitForApproval}>
             <Send className="h-4 w-4" /> Submit for approval
           </Button>
         )}
@@ -632,24 +693,6 @@ function RunDetail({ runId, onBack, onChanged }) {
             >
               <X className="h-4 w-4" /> Reject
             </Button>}
-            {canApproveP && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  setPrompt({
-                    title: "Send back to draft",
-                    label: "Remark",
-                    required: true,
-                    confirmLabel: "Send back",
-                    run: (text) => act(() => payrollRunApi.sendBack(run.id, text), "Sent back to draft"),
-                  })
-                }
-              >
-                <Undo2 className="h-4 w-4" /> Send back
-              </Button>
-            )}
           </>
         )}
         {canProcess && s === "Approved" && (
@@ -664,7 +707,7 @@ function RunDetail({ runId, onBack, onChanged }) {
             disabled={busy}
             onClick={() =>
               setPrompt({
-                title: "Salary processed",
+                title: "Process Salary",
                 label: "Note for HR",
                 required: true,
                 confirmLabel: "Inform HR",
@@ -672,14 +715,14 @@ function RunDetail({ runId, onBack, onChanged }) {
               })
             }
           >
-            <Send className="h-4 w-4" /> Salary processed
+            <Send className="h-4 w-4" /> Process Salary
           </Button>
         )}
         {s === "Processed" && !run.salary_processed && canMarkPaid && !canSalaryProcessed && (
           <span className="text-muted-foreground text-xs">Waiting for Finance to confirm the salary is processed</span>
         )}
         {s === "Processed" && run.salary_processed && canSalaryProcessed && !canMarkPaid && (
-          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to mark the run paid</span>
+          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to generate the payslips</span>
         )}
         {/* HR: mark paid — this generates every employee's salary slip */}
         {canMarkPaid && s === "Processed" && run.salary_processed && (
@@ -688,20 +731,30 @@ function RunDetail({ runId, onBack, onChanged }) {
             disabled={busy}
             onClick={() =>
               setPrompt({
-                title: "Mark as paid",
+                title: "Payslip Generate",
                 label: "Payment reference (optional)",
                 required: false,
-                confirmLabel: "Mark paid",
-                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Marked as paid — salary slips generated"),
+                confirmLabel: "Payslip Generate",
+                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Payslips generated — run marked as paid"),
               })
             }
           >
-            <Check className="h-4 w-4" /> Mark paid
+            <Check className="h-4 w-4" /> Payslip Generate
           </Button>
         )}
-        {canEditPayroll && ["Rejected", "Checks Failed", "Checks Passed"].includes(s) && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => quiet(() => payrollRunApi.reopen(run.id), "Run reopened as draft")}>
-            <RotateCcw className="h-4 w-4" /> Reopen
+        {/* Rejected by an approver: run it again (reopen + fresh checks), then it can be submitted once more */}
+        {canReopen && s === "Rejected" && (
+          <Button
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              quiet(async () => {
+                await payrollRunApi.reopen(run.id);
+                return payrollRunApi.runChecks(run.id);
+              }, "Payroll run again — review it and submit for approval")
+            }
+          >
+            <RotateCcw className="h-4 w-4" /> Run payroll again
           </Button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -721,7 +774,7 @@ function RunDetail({ runId, onBack, onChanged }) {
                 onClick={() => paymentFileInput.current?.click()}
                 title="Excel needs a Payment Status column, Paid and Unpaid sheets, or a UTR/Payment Reference column."
               >
-                <Upload className="h-4 w-4" /> {uploadingPayments ? "Reading Excel…" : "Upload payment Excel"}
+                <Upload className="h-4 w-4" /> {uploadingPayments ? "Reading Excel…" : "Upload Bank UTR"}
               </Button>
             </>
           )}
@@ -754,29 +807,28 @@ function RunDetail({ runId, onBack, onChanged }) {
             </Button>
           )}
           {/* the approval box is for HR; the Finance portal does not show it */}
-          {!(canSalaryProcessed && !canMarkPaid) && <Stepper run={run} showDecisionMessages />}
+          {/* and only once the run is submitted: before that nothing is pending with an approver */}
+          {!(canSalaryProcessed && !canMarkPaid) && !EDITABLE.includes(s) && (
+            <Stepper run={run} showDecisionMessages financeNote={financeNote} />
+          )}
           {["Processed", "Paid"].includes(s) && payrollAccess.can("Export") && (
             <Button
               size="sm"
               variant="outline"
               onClick={() => payrollRunApi.downloadRegister(run.id, run.period).catch((e) => toast.error(detailText(e)))}
             >
-              <Download className="h-4 w-4" /> Payroll {periodMonthName} {periodYear} CSV
+              <Download className="h-4 w-4" /> ECR Format
             </Button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Employees", t.employees],
           ["Gross", t.gross],
           ["Deductions", t.deductions],
           ["Net pay", t.net],
-          ["Employer cost", t.employer_cost],
-          ["PF", t.pf],
-          ["ESI", t.esi],
-          ["TDS", t.tds],
         ].map(([label, value]) => (
           <Card key={label} className="shadow-card">
             <CardContent className="p-3">
@@ -889,13 +941,14 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-right">Gross</th>
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
+                  <th className="p-3 text-right">Action</th>
                   <th className="p-3 text-right">Payslip</th>
                 </tr>
               </thead>
               <tbody className="divide-border divide-y">
                 {registerLines.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-muted-foreground p-8 text-center">
+                    <td colSpan={10} className="text-muted-foreground p-8 text-center">
                       No rows to show.
                     </td>
                   </tr>
@@ -913,6 +966,11 @@ function RunDetail({ runId, onBack, onChanged }) {
                     <td className="p-3 text-right tabular-nums">{money(l.earned_gross)}</td>
                     <td className="p-3 text-right tabular-nums">{money(l.total_deductions)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(l.net)}</td>
+                    <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
+                      <Button size="sm" variant="outline" onClick={() => setLineId(l.employee_id)}>
+                        <Eye className="h-3.5 w-3.5" /> View
+                      </Button>
+                    </td>
                     <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
                       {slipsAvailable ? (
                         <Button
@@ -1067,7 +1125,17 @@ function RunDetail({ runId, onBack, onChanged }) {
           onClose={() => setPrompt(null)}
         />
       )}
-      {lineId && <LineDrawer runId={run.id} employeeId={lineId} onClose={() => setLineId(null)} />}
+      {lineId && (
+        <LineDrawer
+          runId={run.id}
+          employeeId={lineId}
+          onClose={() => setLineId(null)}
+          canEdit={canEditPayroll && EDITABLE.includes(s)}
+          onRunChanged={(next) => {
+            if (next?.id) setRun((cur) => ({ ...cur, ...next, lines: next.lines ?? cur?.lines }));
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1075,7 +1143,6 @@ function RunDetail({ runId, onBack, onChanged }) {
 export function PayrollRunsTab() {
   const payrollAccess = useScreenActions("payroll.finance.payroll-run");
   const canCreatePayroll = payrollAccess.can("Create");
-  const canEditPayroll = payrollAccess.can("Edit");
   const [status, setStatus] = useState("");
   const [period, setPeriod] = useState("");
   const [defaultPeriodLoaded, setDefaultPeriodLoaded] = useState(false);
@@ -1171,14 +1238,15 @@ export function PayrollRunsTab() {
               <span className="text-muted-foreground block font-medium">Pay date</span>
               <Input type="date" className="h-9 w-[160px]" value={create.pay_date} onChange={(e) => setCreate({ ...create, pay_date: e.target.value })} />
             </label>
-            <Button onClick={createRun} disabled={creating || !create.period || !create.pay_date}>
-              {data?.items?.some((item) => item.period === create.period) ? (
-                <Pencil className="h-4 w-4" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              {data?.items?.some((item) => item.period === create.period) ? "Open existing payroll" : "Create payroll run"}
-            </Button>
+            {data?.items?.some((item) => item.period === create.period) ? (
+              <span className="text-muted-foreground pb-2 text-xs">
+                Payroll for this month already exists. Open it from the list below.
+              </span>
+            ) : (
+              <Button onClick={createRun} disabled={creating || !create.period || !create.pay_date}>
+                <Plus className="h-4 w-4" /> Create payroll run
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}
@@ -1211,21 +1279,20 @@ export function PayrollRunsTab() {
                 <th className="p-3 text-right">Gross</th>
                 <th className="p-3 text-right">Net</th>
                 <th className="p-3 text-left">Prepared by</th>
-                {canEditPayroll && <th className="p-3 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-border divide-y">
               {loading &&
                 Array.from({ length: 4 }, (_, i) => (
                   <tr key={i}>
-                    <td colSpan={canEditPayroll ? 8 : 7} className="p-3">
+                    <td colSpan={7} className="p-3">
                       <Skeleton className="h-6 w-full" />
                     </td>
                   </tr>
                 ))}
               {!loading && !(data?.items ?? []).length && (
                 <tr>
-                  <td colSpan={canEditPayroll ? 8 : 7} className="text-muted-foreground p-8 text-center">
+                  <td colSpan={7} className="text-muted-foreground p-8 text-center">
                     No payroll runs yet.{canCreatePayroll ? " Lock the month's attendance, then create one above." : ""}
                   </td>
                 </tr>
@@ -1242,15 +1309,6 @@ export function PayrollRunsTab() {
                     <td className="p-3 text-right tabular-nums">{money(r.gross)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(r.net)}</td>
                     <td className="text-muted-foreground p-3">{r.prepared_by?.name ?? "—"}</td>
-                    {canEditPayroll && (
-                      <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
-                        {(EDITABLE.includes(r.status) || r.status === "Rejected") && (
-                          <Button size="sm" variant="outline" onClick={() => setSelected(r.id)}>
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </Button>
-                        )}
-                      </td>
-                    )}
                   </tr>
                 ))}
             </tbody>
