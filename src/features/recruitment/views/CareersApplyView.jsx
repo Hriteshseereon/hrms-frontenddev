@@ -9,6 +9,7 @@ import {
   EMAIL_MAX,
   emailError,
   FORM_FIELDS,
+  groupDigits,
   NAME_MAX,
   PHONE_DIGITS,
   nameError,
@@ -253,7 +254,7 @@ function CareersApply({ jobId }) {
             long={f.long}
             required={job.form.fields[f.key] === "required"}
             error={errors[f.key]}
-            value={form[f.key]}
+            value={f.money ? groupDigits(form[f.key]) : form[f.key]}
             onChange={set}
             onBlur={() => check(f.key)}
             maxLength={f.maxLength}
@@ -475,7 +476,8 @@ function QCard({ name, label, help, required, error, children, group }) {
 }
 
 const LINE =
-  "border-0 border-b border-[#dadce0] bg-transparent px-0 py-1.5 text-base sm:text-sm outline-none placeholder:text-[#70757a] focus:border-[var(--t)] focus:shadow-[0_1px_0_0_var(--t)] focus:ring-0";
+  // The autofill rules keep Chrome's blue fill off a remembered answer, so every box looks the same.
+  "border-0 border-b border-[#dadce0] bg-transparent px-0 py-1.5 text-base sm:text-sm outline-none placeholder:text-[#70757a] focus:border-[var(--t)] focus:shadow-[0_1px_0_0_var(--t)] focus:ring-0 [&:-webkit-autofill]:[-webkit-box-shadow:0_0_0_1000px_white_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#202124]";
 
 function TextCard({ name, label, help, required, error, value, onChange, long, ...input }) {
   return (
@@ -498,6 +500,7 @@ function Line({ name, long, value, onChange, error, ...input }) {
     value: value ?? "",
     onChange: (e) => onChange(e.target.value),
     "aria-invalid": Boolean(error),
+    autoComplete: "off",
   };
   const placeholder = input.placeholder ?? "Your answer";
   return long ? (

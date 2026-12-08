@@ -42,15 +42,7 @@ function RecruitmentLayout({ children }) {
       count: applicants.filter((c) => c.stage === "Applied").length,
       hint: "awaiting screening",
     },
-    // Finalised candidates (fit for the job, offer not yet created) still sit on this step's "Finalised" tab.
-    {
-      to: "/org/recruitment/interviews",
-      label: "Interview stages & assessment",
-      count: applicants.filter(
-        (c) => c.stage === "Shortlisted" || c.stage === "Interviewing" || c.stage === "Finalised",
-      ).length,
-      hint: "passed screening / interviewing / shortlisted",
-    },
+    // Interviews and assessments are run from the Candidates page (its Screening / Interviewing / Shortlisted filters).
     {
       to: "/org/recruitment/offers",
       label: "Offer → docs verified → welcome",
@@ -70,7 +62,7 @@ function RecruitmentLayout({ children }) {
           <KanbanSquare className="text-primary h-6 w-6" /> Recruitment
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          One flow, four steps. Create the job, review who applied, run interview stages, release
+          One flow, three steps. Create the job, review who applied and run the interviews, release
           the offer — the candidate signs and uploads documents on their link, HR verifies, welcome
           e-mail goes out and the employee record is created.
         </p>

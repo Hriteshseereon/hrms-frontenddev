@@ -1,8 +1,9 @@
 // HR's side of an online candidate's offer: send the offer letter, follow the answer, check the personal details and
 // documents. Also the list of those candidates on the Offers step.
+import { amountTyped, groupDigits } from "@/features/recruitment/data/application-form";
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Download, FileSignature, RefreshCw, Send, ShieldCheck, UserPlus } from "lucide-react";
+import { Download, Eye, FileSignature, RefreshCw, Send, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,14 +37,16 @@ import {
   offerErrors,
   offerForm,
 } from "@/features/recruitment/data/job_posting_adapter";
-import { PREVIOUS_FIELDS } from "@/features/recruitment/data/careers_adapter";
+import { DETAIL_SECTIONS, EDUCATION_FIELDS, PREVIOUS_FIELDS } from "@/features/recruitment/data/careers_adapter";
 import {
   fetchJob,
   openOfferFile,
+  previewCandidateOffer,
   resendOfferLink,
   reviewOfferDetails,
   sendCandidateOffer,
   useOffer,
+  useOfferOptions,
 } from "@/features/recruitment/integration/useJobPostings";
 
 /** The button of an online candidate who can be offered, or already has an offer. */
@@ -150,15 +153,9 @@ function OfferDialog({ applicant: a, onClose }) {
   );
 }
 
-const OFFER_BOXES = [
-  ["company", "Company name"],
-  ["designation", "Designation"],
-  ["role", "Role"],
-  ["location", "Work location"],
-  ["ctc", "Annual CTC (₹)", { inputMode: "decimal" }],
-  ["joining", "Date of joining", { type: "date" }],
-  ["validUntil", "Last day to answer", { type: "date" }],
-];
+const SELECT =
+  "border-input bg-background h-10 w-full rounded-md border px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
+const inrText = (n) => `₹ ${Number(n).toLocaleString("en-IN")}`;
 
 function OfferForm({ a, offer, onCancel, onSent }) {
   const me = useCurrentUser();
@@ -169,7 +166,28 @@ function OfferForm({ a, offer, onCancel, onSent }) {
   const [f, setF] = useState(() => offerForm(a, job, job?.companyName || entity?.legalName, offer));
   const [tried, setTried] = useState(false);
   const [busy, run] = useAction();
-  const errors = offerErrors(f);
+  const options = useOfferOptions(job?.companyId);
+  const grade = options.grades.find((g) => g.code === f.grade);
+  const structures = options.structures.filter((x) => x.grade === f.grade);
+  const errors = offerErrors(f, grade);
+  const set = (patch) => setF((p) => ({ ...p, ...patch }));
+  const designations = options.designations.filter((d) => d.departmentId === f.departmentId);
+  // A designation of the department named like the offer (or the job title) is picked for HR.
+  useEffect(() => {
+    const name = f.designation.trim().toLowerCase();
+    const match = options.designations.find(
+      (d) => d.departmentId === f.departmentId && d.name.trim().toLowerCase() === name,
+    );
+    if (match) setF((p) => (p.designationId ? p : { ...p, designationId: match.id }));
+  }, [options.designations, f.departmentId, f.designation]);
+  const [preview, setPreview] = useState(""); // blob URL of the letter being previewed
+  useEffect(() => () => preview && URL.revokeObjectURL(preview), [preview]);
+  // A revised offer opens with its structure already chosen.
+  useEffect(() => {
+    if (!offer?.structure) return;
+    const match = options.structures.find((x) => x.name === offer.structure && x.grade === offer.grade);
+    if (match) setF((p) => (p.structureId ? p : { ...p, structureId: match.id }));
+  }, [offer, options.structures]);
   // Only the job post's details carry its company: read them for a new offer whose company is not known yet.
   const jobId = a.jobId;
   useEffect(() => {
@@ -186,6 +204,12 @@ function OfferForm({ a, offer, onCancel, onSent }) {
       live = false;
     };
   }, [offer, job?.companyName, jobId]);
+  const showPreview = async () => {
+    setTried(true);
+    if (Object.keys(errors).length) return;
+    const url = await run(() => previewCandidateOffer(a.id, f));
+    if (url) setPreview(url);
+  };
   const send = async (event) => {
     event.preventDefault();
     setTried(true);
@@ -199,23 +223,153 @@ function OfferForm({ a, offer, onCancel, onSent }) {
   return (
     <form onSubmit={send} noValidate className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        {OFFER_BOXES.map(([key, label, props]) => (
-          <div key={key} className="space-y-1">
-            <Label htmlFor={`offer-${key}`} className="text-xs">
-              {label}
-            </Label>
+        <Box id="company" label="Company name" error={tried && errors.company}>
+          <Input id="offer-company" value={f.company} readOnly disabled placeholder="Loading…" />
+        </Box>
+        <Box id="departmentId" label="Department" error={tried && errors.departmentId}>
+          <select
+            id="offer-departmentId"
+            className={SELECT}
+            value={f.departmentId}
+            disabled={options.loading}
+            onChange={(e) => set({ departmentId: e.target.value, designationId: "" })}
+          >
+            <option value="">
+              {options.loading ? "Loading departments…" : "Select the department"}
+            </option>
+            {options.departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </Box>
+        <Box id="designationId" label="Designation" error={tried && errors.designationId}>
+          <select
+            id="offer-designationId"
+            className={SELECT}
+            value={f.designationId}
+            disabled={!f.departmentId || options.loading}
+            onChange={(e) => set({ designationId: e.target.value })}
+          >
+            <option value="">
+              {!f.departmentId
+                ? "Select the department first"
+                : options.loading
+                  ? "Loading designations…"
+                  : designations.length
+                    ? "Select the designation"
+                    : "No designations in this department"}
+            </option>
+            {designations.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        </Box>
+        <Box id="location" label="Work location" error={tried && errors.location}>
+          {options.branches.length ? (
+            <select
+              id="offer-location"
+              className={SELECT}
+              value={f.location}
+              onChange={(e) => set({ location: e.target.value })}
+            >
+              <option value="">Select the branch</option>
+              {f.location && !options.branches.some((b) => b.branch_name === f.location) && (
+                <option value={f.location}>{f.location}</option>
+              )}
+              {options.branches.map((b) => (
+                <option key={b.id} value={b.branch_name}>
+                  {b.branch_name}
+                </option>
+              ))}
+            </select>
+          ) : (
             <Input
-              id={`offer-${key}`}
-              value={f[key]}
-              min={props?.type === "date" ? isoDay() : undefined}
-              aria-invalid={Boolean(tried && errors[key])}
-              onChange={(e) => setF({ ...f, [key]: e.target.value })}
-              {...props}
+              id="offer-location"
+              value={f.location}
+              aria-invalid={Boolean(tried && errors.location)}
+              onChange={(e) => set({ location: e.target.value })}
             />
-            {tried && errors[key] && <p className="text-destructive text-xs">{errors[key]}</p>}
-          </div>
-        ))}
+          )}
+        </Box>
+        <Box id="grade" label="Pay grade" error={tried && errors.grade}>
+          <select
+            id="offer-grade"
+            className={SELECT}
+            value={f.grade}
+            disabled={options.loading}
+            onChange={(e) => set({ grade: e.target.value, structureId: "" })}
+          >
+            <option value="">{options.loading ? "Loading pay grades…" : "Select the pay grade"}</option>
+            {options.grades.map((g) => (
+              <option key={g.code} value={g.code}>
+                {g.code}
+                {g.band && ` · ${g.band}`} ({inrText(g.min)} – {inrText(g.max)})
+              </option>
+            ))}
+          </select>
+        </Box>
+        <Box id="structureId" label="Salary structure" error={tried && errors.structureId}>
+          <select
+            id="offer-structureId"
+            className={SELECT}
+            value={f.structureId}
+            disabled={!f.grade}
+            onChange={(e) => set({ structureId: e.target.value })}
+          >
+            <option value="">
+              {!f.grade
+                ? "Select the pay grade first"
+                : structures.length
+                  ? "Select the salary structure"
+                  : "No salary structure for this grade"}
+            </option>
+            {structures.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+        </Box>
+        <Box id="ctc" label="Annual CTC (₹)" error={tried && errors.ctc}>
+          <Input
+            id="offer-ctc"
+            inputMode="decimal"
+            value={groupDigits(f.ctc)}
+            aria-invalid={Boolean(tried && errors.ctc)}
+            onChange={(e) => set({ ctc: amountTyped(e.target.value) })}
+          />
+          {grade && (
+            <p className="text-muted-foreground text-xs">
+              {grade.code} range: {inrText(grade.min)} – {inrText(grade.max)}
+            </p>
+          )}
+        </Box>
+        <Box id="joining" label="Date of joining" error={tried && errors.joining}>
+          <Input
+            id="offer-joining"
+            type="date"
+            min={isoDay()}
+            value={f.joining}
+            aria-invalid={Boolean(tried && errors.joining)}
+            onChange={(e) => set({ joining: e.target.value })}
+          />
+        </Box>
+        <Box id="validUntil" label="Last day to answer" error={tried && errors.validUntil}>
+          <Input
+            id="offer-validUntil"
+            type="date"
+            min={isoDay()}
+            value={f.validUntil}
+            aria-invalid={Boolean(tried && errors.validUntil)}
+            onChange={(e) => set({ validUntil: e.target.value })}
+          />
+        </Box>
       </div>
+      {options.error && <p className="text-destructive text-xs">{options.error}</p>}
       <p className="text-muted-foreground text-xs">
         The candidate gets an e-mail with the offer letter (PDF) and one personal link for their
         details and documents. Submitting them accepts the offer.
@@ -225,11 +379,39 @@ function OfferForm({ a, offer, onCancel, onSent }) {
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={showPreview}>
+          <Eye className="h-4 w-4" /> Preview letter
+        </Button>
         <Button type="submit" disabled={busy} className="bg-gradient-emerald text-white">
-          <Send className="h-4 w-4" /> {busy ? "Sending…" : "Send offer letter"}
+          <Send className="h-4 w-4" /> {busy ? "Please wait…" : "Send offer letter"}
         </Button>
       </DialogFooter>
+      {preview && (
+        <Dialog open onOpenChange={(open) => !open && setPreview("")}>
+          <DialogContent className="h-[90dvh] sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>Offer letter preview</DialogTitle>
+              <DialogDescription>
+                This is how the letter will look. Nothing is sent until you press Send offer letter.
+              </DialogDescription>
+            </DialogHeader>
+            <iframe title="Offer letter preview" src={preview} className="h-full w-full rounded-md border" />
+          </DialogContent>
+        </Dialog>
+      )}
     </form>
+  );
+}
+
+function Box({ id, label, error, children }) {
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={`offer-${id}`} className="text-xs">
+        {label}
+      </Label>
+      {children}
+      {error && <p className="text-destructive text-xs">{error}</p>}
+    </div>
   );
 }
 
@@ -281,7 +463,8 @@ function OfferSummary({ a, offer: o, onChange, onRevise }) {
         rows={[
           ["Company", o.company],
           ["Designation", o.designation],
-          ["Role", o.role],
+          ["Pay grade", o.grade],
+          ["Salary structure", o.structure],
           ["Annual CTC", inr(o.ctc)],
           ["Date of joining", o.joining],
           ["Work location", o.location],
@@ -320,6 +503,15 @@ function OfferSummary({ a, offer: o, onChange, onRevise }) {
   );
 }
 
+/** [label, value] of a section of the candidate's form; a choice shows its words, a blank box a dash. */
+const sectionRows = (section, fields) =>
+  section.fields.flatMap(({ name, options }) => {
+    const found = fields.find((f) => f.key === name);
+    if (!found) return [];
+    const words = options?.find(([value]) => value === found.value)?.[1];
+    return [[found.label, words || found.value || "—"]];
+  });
+
 /** What the candidate filled in, and HR's check once it is submitted. */
 function Details({ a, offer: o, open, busy, onChange }) {
   const me = useCurrentUser();
@@ -354,19 +546,27 @@ function Details({ a, offer: o, open, busy, onChange }) {
       <h3 className="text-sm font-semibold">
         Personal details &amp; documents (submitted separately)
       </h3>
-      <section className="space-y-1.5">
-        <h3 className="text-sm font-semibold">Personal details</h3>
-        <Rows rows={o.fields.map((f) => [f.label, f.value])} />
-      </section>
-
-      {o.previous.length > 0 && (
-        <section className="space-y-1.5">
-          <h3 className="text-sm font-semibold">Previous employment</h3>
-          {o.previous.map((p) => (
-            <Rows key={p.index} rows={PREVIOUS_FIELDS.map(([k, label]) => [label, p[k]])} />
-          ))}
+      {DETAIL_SECTIONS.map((section) => (
+        <section key={section.title} className="space-y-1.5">
+          <h3 className="text-sm font-semibold">{section.title}</h3>
+          <Rows rows={sectionRows(section, o.fields)} />
+          {section.title === "Education" &&
+            o.educations.map((e, n) => (
+              <div key={e.index} className="space-y-1">
+                <div className="text-xs font-semibold">Education {n + 2}</div>
+                <Rows rows={EDUCATION_FIELDS.map(([k, label]) => [label, e[k] || "—"])} />
+              </div>
+            ))}
         </section>
-      )}
+      ))}
+
+      <section className="space-y-1.5">
+        <h3 className="text-sm font-semibold">Previous employment</h3>
+        {o.previous.length === 0 && <p className="text-muted-foreground text-xs">None added.</p>}
+        {o.previous.map((p) => (
+          <Rows key={p.index} rows={PREVIOUS_FIELDS.map(([k, label]) => [label, p[k] || "—"])} />
+        ))}
+      </section>
 
       <section className="space-y-1.5">
         <h3 className="text-sm font-semibold">Documents ({o.documents.length})</h3>

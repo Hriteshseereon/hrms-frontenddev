@@ -1,4 +1,5 @@
 // Create / edit and view dialogs of a job post (/recruitment/job-postings).
+import { amountTyped, groupDigits } from "@/features/recruitment/data/application-form";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Download, Loader2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
@@ -36,7 +37,7 @@ import {
   updateJob,
   useApplyLink,
 } from "@/features/recruitment/integration/useJobPostings";
-import { useJobFormOptions } from "@/features/recruitment/integration/useJobFormOptions";
+import { useJobFormOptions, useNextJobId } from "@/features/recruitment/integration/useJobFormOptions";
 import { cn } from "@/lib/utils";
 
 const NONE = "none";
@@ -83,6 +84,7 @@ export function JobDialog({ job, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  const nextId = useNextJobId(job ? "" : (form.title ?? ""), form.branchId);
 
   const moved = Boolean(job) && form.branchId !== job.branchId;
   // A value switched off in Master Data is still shown on the job that has it.
@@ -140,7 +142,7 @@ export function JobDialog({ job, onClose, onSaved }) {
         <Section title="Job details" first>
           <F label="Job ID">
             <Input
-              value={job?.code ?? ""}
+              value={job?.code ?? nextId}
               placeholder="Generated from the job title"
               readOnly
               disabled
@@ -261,16 +263,16 @@ export function JobDialog({ job, onClose, onSaved }) {
         <Section title="Compensation">
           <F label="Min salary (₹ / year)">
             <Input
-              type="number"
-              value={form.minSalary}
-              onChange={(e) => set("minSalary", e.target.value)}
+              inputMode="decimal"
+              value={groupDigits(form.minSalary)}
+              onChange={(e) => set("minSalary", amountTyped(e.target.value))}
             />
           </F>
           <F label="Max salary (₹ / year)">
             <Input
-              type="number"
-              value={form.maxSalary}
-              onChange={(e) => set("maxSalary", e.target.value)}
+              inputMode="decimal"
+              value={groupDigits(form.maxSalary)}
+              onChange={(e) => set("maxSalary", amountTyped(e.target.value))}
             />
           </F>
         </Section>

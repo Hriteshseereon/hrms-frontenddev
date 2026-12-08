@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import Link from "@/lib/router";
 import { ArrowRight, ArrowLeft, UserCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,16 @@ import { DecisionDialog } from "@/features/recruitment/components/CandidatesWork
 import { stageLabel, useScopedApplicants } from "@/features/recruitment/data/recruitment-engine";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
+const CANDIDATES = "/org/recruitment/candidates";
+/** The next action of a card per stage. Only the CV screening is done on the board; the rest opens its own page. */
+const NEXT_ACTION = {
+  Applied: { label: "CV screening" },
+  Shortlisted: { label: "Schedule interview", to: CANDIDATES },
+  Interviewing: { label: "Record result", to: CANDIDATES },
+  Finalised: { label: "Create offer", to: CANDIDATES },
+  Offered: { label: "Track offer", to: "/org/recruitment/offers" },
+};
+
 export function PipelineWorkspace() {
   const candidates = useCandidates();
   const hires = useHires();
@@ -25,15 +36,20 @@ export function PipelineWorkspace() {
     const current = candidates.find((c) => c.id === id);
     if (!current) return;
     const idx = PIPELINE_STAGES.indexOf(current.stage);
-    const next = PIPELINE_STAGES[idx + dir];
-    if (!next) return;
-    // Only Applied ⇄ Shortlisted is a manual move; later stages come from interviews, offers and the welcome e-mail.
-    if (current.stage === "Applied" && next === "Shortlisted") {
-      setShortlisting(id);
+    // A pipeline only goes forward: going back is refused with the reason.
+    if (dir < 0) {
+      const earlier = PIPELINE_STAGES[idx - 1];
+      if (earlier)
+        toast.info(
+          `${current.name} is in ${stageLabel(current.stage)}. A candidate cannot be moved back to ${stageLabel(earlier)}.`,
+        );
       return;
     }
-    if (current.api && current.stage === "Shortlisted" && next === "Applied") {
-      toast.info("Passing screening cannot be undone for a candidate who applied online.");
+    const next = PIPELINE_STAGES[idx + dir];
+    if (!next) return;
+    // Only Applied → Screening is done on the board; later stages come from interviews, offers and the welcome e-mail.
+    if (current.stage === "Applied" && next === "Shortlisted") {
+      setShortlisting(id);
       return;
     }
     const r = moveCandidate(id, next);
@@ -45,17 +61,23 @@ export function PipelineWorkspace() {
       <div>
         <h2 className="text-lg font-semibold">Pipeline board</h2>
         <p className="text-muted-foreground text-sm">
-          Pass screening from here. Later stages follow the flow: interview feedback shortlists a
-          candidate, the offer composer moves them to{" "}
-          <span className="text-foreground font-medium">Offered</span>, and the welcome e-mail from
-          Step 4 · Offers creates the employee record and moves them to{" "}
-          <span className="text-foreground font-medium">Onboarding</span>.
+          Every candidate is in the column of the stage they are at now, and only moves forward,
+          never back. Do the CV screening from here: it moves a candidate from Applied to Screening.
+          The other stages follow the flow and are updated by their own action: scheduling an
+          interview moves a candidate to{" "}
+          <span className="text-foreground font-medium">Interviewing</span>, clearing every round
+          makes them <span className="text-foreground font-medium">Shortlisted</span>, sending the
+          offer makes them <span className="text-foreground font-medium">Offered</span>, and the
+          welcome e-mail creates the employee record and moves them to{" "}
+          <span className="text-foreground font-medium">Onboarding</span>. Use the button on a card
+          to open the page where its next action is done.
         </p>
       </div>
 
       <div className="overflow-x-auto pb-2">
         <div className="flex min-w-max gap-4">
           {PIPELINE_STAGES.map((stage) => {
+            // A candidate is only in the column of the stage they are at now.
             const items = candidates.filter((c) => c.stage === stage);
             return (
               <div
@@ -86,25 +108,38 @@ export function PipelineWorkspace() {
                             size="sm"
                             variant="outline"
                             className="h-7 px-2"
-                            disabled={stage !== "Shortlisted"}
+                            disabled={stage === "Applied"}
                             title={
-                              stage === "Shortlisted"
-                                ? "Move back to Applied"
-                                : "Only passing screening can be undone here"
+                              stage === "Applied"
+                                ? "Applied is the first stage"
+                                : "A candidate cannot be moved back"
                             }
                             onClick={() => move(c.id, -1)}
                           >
                             <ArrowLeft className="h-3.5 w-3.5" />
                           </Button>
-                          <Button
-                            size="sm"
-                            className="bg-gradient-emerald h-7 flex-1 px-2 text-white"
-                            disabled={stage === "Onboarding"}
-                            onClick={() => move(c.id, 1)}
-                          >
-                            {stage === "Applied" ? "Pass screening" : "Next step"}{" "}
-                            <ArrowRight className="h-3.5 w-3.5" />
-                          </Button>
+                          {NEXT_ACTION[c.stage]?.to ? (
+                            // Done on its own page, so the button opens it instead of doing nothing.
+                            <Button
+                              size="sm"
+                              className="bg-gradient-emerald h-7 flex-1 px-2 text-white"
+                              asChild
+                            >
+                              <Link href={NEXT_ACTION[c.stage].to}>
+                                {NEXT_ACTION[c.stage].label} <ArrowRight className="h-3.5 w-3.5" />
+                              </Link>
+                            </Button>
+                          ) : (
+                            <Button
+                              size="sm"
+                              className="bg-gradient-emerald h-7 flex-1 px-2 text-white"
+                              disabled={!NEXT_ACTION[c.stage]}
+                              onClick={() => move(c.id, 1)}
+                            >
+                              {NEXT_ACTION[c.stage]?.label ?? "Onboarding"}{" "}
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </CardContent>
                     </Card>

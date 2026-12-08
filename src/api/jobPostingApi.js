@@ -27,6 +27,9 @@ const jobPostingApi = {
   // DELETE /recruitment/job-postings/{id}
   remove: (id) => SuperAdmin_axios.delete(one(id), OPTS),
 
+  // GET /recruitment/job-postings/next-job-id (what a posting with this title would get; nothing is reserved)
+  getNextJobId: (params) => SuperAdmin_axios.get(`${BASE}/next-job-id`, { ...OPTS, params }),
+
   // GET /recruitment/job-postings/priorities
   getPriorities: () => SuperAdmin_axios.get(`${BASE}/priorities`, OPTS),
 
@@ -117,6 +120,13 @@ export const candidateApplicationApi = {
 
   // POST .../{application_id}/offer (creates or revises it; e-mails the letter and the secret link)
   sendOffer: (id, payload) => SuperAdmin_axios.post(`${application(id)}/offer`, payload, OPTS),
+
+  // POST .../{application_id}/offer/preview (the letter as it would be sent, PDF; nothing is saved or e-mailed)
+  previewOffer: (id, payload) =>
+    SuperAdmin_axios.post(`${application(id)}/offer/preview`, payload, {
+      ...OPTS,
+      responseType: "blob",
+    }),
 
   // POST .../{application_id}/offer/resend (a new link; the old one stops working)
   resendOffer: (id) => SuperAdmin_axios.post(`${application(id)}/offer/resend`, null, OPTS),
