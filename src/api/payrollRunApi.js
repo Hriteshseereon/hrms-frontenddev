@@ -39,6 +39,12 @@ export const payrollRunApi = {
   paymentRecords: (id, month, status) =>
     axios.get(`${run(id)}/payment-records`, { params: clean({ month, status }) }).then(unwrap),
 
+  /** Add an amount to ("earning") or take one from ("deduction") an employee's salary of the run; returns the run. */
+  addAdjustment: (id, employeeId, body) =>
+    axios.post(`${run(id)}/lines/${encodeURIComponent(employeeId)}/adjustments`, body).then(unwrap),
+  removeAdjustment: (id, adjustmentId) =>
+    axios.delete(`${run(id)}/adjustments/${encodeURIComponent(adjustmentId)}`).then(unwrap),
+
   runChecks: (id) => axios.post(`${run(id)}/checks`).then(unwrap),
   resolveCheck: (id, checkId, body) =>
     axios.post(`${run(id)}/checks/${encodeURIComponent(checkId)}/resolve`, body).then(unwrap),
@@ -49,7 +55,8 @@ export const payrollRunApi = {
     axios.post(`${run(id)}/approvals`, { decision, remarks }).then(unwrap),
   sendBack: (id, remark) => axios.post(`${run(id)}/send-back`, { remark }).then(unwrap),
   process: (id) => axios.post(`${run(id)}/process`).then(unwrap),
-  pay: (id, reference) => axios.post(`${run(id)}/payment`, { reference }).then(unwrap),
+  salaryProcessed: (id, remark) => axios.post(`${run(id)}/salary-processed`, { remark }).then(unwrap),
+  pay: (id, reference) => axios.post(`${run(id)}/payment`, { reference: reference || null }).then(unwrap),
   /** Upload a bank payment advice workbook; the server validates rows and marks the run paid on success. */
   uploadPaymentAdvice: (id, month, file) => {
     const form = new FormData();

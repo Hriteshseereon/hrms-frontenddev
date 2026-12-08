@@ -1,14 +1,9 @@
-// Public page "Personal details and documents" (/offer/documents#<secret>) — no HRMS login. Open once the offer is
-// accepted on its own page (CandidateOfferView).
-import { ArrowRight, CheckCircle2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+// Public page "Personal details and documents" (/offer/documents#<secret>) — no HRMS login. The offer mail links
+// here: submitting the details accepts the offer.
+import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { OfferDetailsForm } from "@/features/recruitment/components/OfferDetailsForm";
-import {
-  acknowledgePage,
-  Message,
-  OfferPublicPage,
-} from "@/features/recruitment/components/OfferPublicPage";
+import { Message, OfferPublicPage } from "@/features/recruitment/components/OfferPublicPage";
 
 export default function CandidateDocumentsView() {
   return (
@@ -31,14 +26,21 @@ function Documents({ offer, token, onSaved }) {
         </CardContent>
       </Card>
 
-      {offer.status === "sent" && (
-        <Message title="Please acknowledge your offer letter first">
-          <p className="text-sm">This page opens after you accept the offer.</p>
-          <Button className="bg-gradient-emerald text-white" asChild>
-            <a href={acknowledgePage(token)}>
-              Acknowledge the offer letter <ArrowRight className="h-4 w-4" />
-            </a>
-          </Button>
+      {offer.status === "sent" && offer.canEdit && (
+        <Card className="border-primary/30">
+          <CardContent className="space-y-1 p-4 text-sm">
+            <p className="font-semibold">Accept your offer by submitting your details</p>
+            <p className="text-muted-foreground text-xs">
+              Please read the offer letter attached to your e-mail. When you submit your details and
+              documents to HR, you accept the offer. Last day: {offer.validUntil}.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {offer.status === "sent" && !offer.canEdit && (
+        <Message title="This offer can no longer be accepted">
+          <p className="text-sm">Please contact the HR team.</p>
         </Message>
       )}
 

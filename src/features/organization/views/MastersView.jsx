@@ -1785,11 +1785,11 @@ const GROUPS = [
   {
     group: "Company configuration",
     items: [
-      { key: "departments", label: "Department", icon: Building },
-      { key: "designations", label: "Designation", icon: FileBadge },
       { key: "deptgrades", label: "Department Grade", icon: Layers },
       { key: "categories", label: "Category", icon: Tags },
       { key: "sections", label: "Department Section", icon: Network },
+      { key: "departments", label: "Department", icon: Building },
+      { key: "designations", label: "Designation", icon: FileBadge },
     ],
   },
   {
@@ -2306,12 +2306,14 @@ function Masters() {
                   key: "minCtc",
                   label: "Minimum CTC",
                   type: "number",
+                  grouped: true, // shows 5,00,000 while typing
                   required: true,
                 },
                 {
                   key: "maxCtc",
                   label: "Maximum CTC",
                   type: "number",
+                  grouped: true, // shows 5,00,000 while typing
                   required: true,
                 },
                 {

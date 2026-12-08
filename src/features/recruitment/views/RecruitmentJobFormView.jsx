@@ -1,4 +1,4 @@
-// Application form editor of one job post: Questions, Responses and Settings tabs, like an online form builder.
+// Application form editor of one job post: its questions, like an online form builder. Applicants are on their own page.
 import { useState } from "react";
 import {
   ArrowDown,
@@ -11,7 +11,6 @@ import {
   Link2,
   Square,
   Trash2,
-  Users,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,7 +19,6 @@ import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -33,15 +31,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import {
-  useScopedApplicants,
-  useScopedJobPosts,
-} from "@/features/recruitment/data/recruitment-engine";
+import { useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
 import {
   copyApplyLink,
   useApplicationForm,
-  useApplyLink,
-  useLoadCandidates,
   useJobPostings,
 } from "@/features/recruitment/integration/useJobPostings";
 import {
@@ -53,7 +46,6 @@ import {
   QUESTION_TYPES,
   SAVED_TYPES,
   scalePoints,
-  THEMES,
 } from "@/features/recruitment/data/application-form";
 
 export default function RecruitmentJobFormView() {
@@ -112,10 +104,7 @@ function FormEditor({ job, api }) {
       ? { ok: false, text: "This form is only in this browser. Save it to send it to the server." }
       : null,
   );
-  const [tab, setTab] = useState("questions");
   const [active, setActive] = useState("title");
-  const candidates = useLoadCandidates();
-  const responses = useScopedApplicants().filter((a) => a.jobId === job.id);
 
   const change = (patch) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -142,7 +131,6 @@ function FormEditor({ job, api }) {
     if (busy) return false;
     const problem = formProblem(form);
     if (problem) {
-      setTab("questions");
       setActive(problem.id);
       setResult({ ok: false, text: problem.message });
       toast.error(problem.message);
@@ -243,7 +231,7 @@ function FormEditor({ job, api }) {
         onConfirm={deleteSaved}
       />
       <div className="bg-card sticky top-16 z-20 border-b" inert={busy}>
-        <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
           <Button asChild size="icon" variant="ghost" aria-label="All job posts">
             <Link href="/org/recruitment/postings">
               <ArrowLeft className="h-4 w-4" />
@@ -286,27 +274,6 @@ function FormEditor({ job, api }) {
             {busy ? "Saving…" : "Save form"}
           </Button>
         </div>
-        <div role="tablist" className="flex justify-center gap-6">
-          {[
-            ["questions", "Questions"],
-            ["responses", `Responses ${responses.length || ""}`],
-            ["settings", "Settings"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={cn(
-                "border-b-[3px] px-2 py-2.5 text-sm font-medium",
-                tab === id ? "border-[var(--t)] text-[var(--t)]" : "border-transparent",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       </div>
 
       <div
@@ -315,216 +282,128 @@ function FormEditor({ job, api }) {
         aria-busy={busy}
         style={{ background: "color-mix(in srgb, var(--t) 12%, var(--background))" }}
       >
-        {tab === "questions" && (
-          <div className="mx-auto flex max-w-[770px] items-start gap-3">
-            <div className="min-w-0 flex-1 space-y-3">
-              <div {...card("title")}>
-                <div className="h-2.5 bg-[var(--t)]" />
-                <div className="space-y-2 p-6">
-                  <Input
-                    id="form-title"
-                    aria-label="Form title"
-                    value={form.title}
-                    placeholder={`Application for ${job.title}`}
-                    className={cn(LINE_INPUT, "h-12 text-2xl md:text-3xl")}
-                    onChange={(e) => change({ title: e.target.value })}
-                  />
-                  <Textarea
-                    id="form-description"
-                    aria-label="Form description"
-                    rows={1}
-                    value={form.description}
-                    placeholder="Form description"
-                    className={cn(LINE_INPUT, "min-h-9")}
-                    onChange={(e) => change({ description: e.target.value })}
-                  />
-                </div>
+        <div className="mx-auto flex max-w-[770px] items-start gap-3">
+          <div className="min-w-0 flex-1 space-y-3">
+            <div {...card("title")}>
+              <div className="h-2.5 bg-[var(--t)]" />
+              <div className="space-y-2 p-6">
+                <Input
+                  id="form-title"
+                  aria-label="Form title"
+                  value={form.title}
+                  placeholder={`Application for ${job.title}`}
+                  className={cn(LINE_INPUT, "h-12 text-2xl md:text-3xl")}
+                  onChange={(e) => change({ title: e.target.value })}
+                />
+                <Textarea
+                  id="form-description"
+                  aria-label="Form description"
+                  rows={1}
+                  value={form.description}
+                  placeholder="Form description"
+                  className={cn(LINE_INPUT, "min-h-9")}
+                  onChange={(e) => change({ description: e.target.value })}
+                />
               </div>
+            </div>
 
-              <div {...card("fields")}>
-                <div className="space-y-3 p-6">
-                  <div>
-                    <div className="font-medium">Applicant details</div>
-                    <p className="text-muted-foreground text-sm">
-                      Full name, email, mobile number and CV are always required. The job&apos;s
-                      details are shown at the top of the form.
-                    </p>
+            <div {...card("fields")}>
+              <div className="space-y-3 p-6">
+                <div>
+                  <div className="font-medium">Applicant details</div>
+                  <p className="text-muted-foreground text-sm">
+                    The first four are asked on every application and cannot be changed. The
+                    job&apos;s details are shown at the top of the form.
+                  </p>
+                </div>
+                {/* Always asked (the apply page and the API require them): shown, not editable. */}
+                {["Full name", "Email address", "Mobile number", "CV / Resume"].map((label) => (
+                  <div key={label} className="flex items-center justify-between gap-3">
+                    <span className="text-sm">
+                      {label} <span className="text-destructive">*</span>
+                    </span>
+                    <span
+                      className="bg-muted text-muted-foreground flex h-8 w-32 shrink-0 items-center rounded-md border px-3 text-sm"
+                      title="Always required"
+                    >
+                      Required
+                    </span>
                   </div>
-                  {FORM_FIELDS.map((f) => (
-                    <div key={f.key} className="flex items-center justify-between gap-3">
-                      <span className="text-sm">{f.label}</span>
-                      <Select
-                        value={form.fields[f.key]}
-                        onValueChange={(v) => change({ fields: { ...form.fields, [f.key]: v } })}
-                      >
-                        <SelectTrigger className="h-8 w-32 shrink-0" aria-label={f.label}>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="required">Required</SelectItem>
-                          <SelectItem value="optional">Optional</SelectItem>
-                          <SelectItem value="hidden">Hidden</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {form.questions.map((q, i) => (
-                <div key={q.id} {...card(q.id)}>
-                  <QuestionEditor
-                    q={q}
-                    n={i + 1}
-                    open={active === q.id}
-                    onChange={(patch) => setQuestion(q.id, patch)}
-                    footer={
-                      <>
-                        <Tool label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
-                          <ArrowUp className="h-4 w-4" />
-                        </Tool>
-                        <Tool
-                          label="Move down"
-                          disabled={i === form.questions.length - 1}
-                          onClick={() => move(i, 1)}
-                        >
-                          <ArrowDown className="h-4 w-4" />
-                        </Tool>
-                        <Tool label="Duplicate" onClick={() => insert(copyQuestion(q))}>
-                          <Copy className="h-4 w-4" />
-                        </Tool>
-                        <Tool
-                          label="Delete question"
-                          onClick={() =>
-                            api.isSavedQuestion(q.id) ? setDeleting(q) : dropQuestion(q.id)
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Tool>
-                      </>
-                    }
-                  />
-                </div>
-              ))}
-              <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
-                <Button variant="outline" onClick={() => insert(newQuestion())}>
-                  <CirclePlus className="h-4 w-4" /> Add question
-                </Button>
-                <div className="flex items-center gap-3 text-xs">
-                  <SaveStatus result={result} dirty={dirty} />
-                  <Button
-                    className="bg-[var(--t)] text-white hover:bg-[var(--t)] hover:brightness-110"
-                    onClick={save}
-                  >
-                    {busy ? "Saving…" : "Save"}
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {tab === "responses" && (
-          <div className="mx-auto max-w-[770px] space-y-3">
-            <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border p-6">
-              <span className="text-2xl">
-                {responses.length} {responses.length === 1 ? "response" : "responses"}
-              </span>
-              <Button asChild size="sm" variant="outline">
-                <Link href={`/org/recruitment/candidates/${encodeURIComponent(job.id)}`}>
-                  <Users className="h-4 w-4" /> View applicants
-                </Link>
-              </Button>
-            </div>
-            {candidates.error && (
-              <div role="alert" className="text-destructive text-sm">
-                {candidates.error}
-              </div>
-            )}
-            {responses.map((a) => (
-              <div key={a.id} className="bg-card rounded-lg border p-6 text-sm">
-                <div className="font-medium">{a.name}</div>
-                <div className="text-muted-foreground">
-                  {a.email} · {a.phone} · {a.appliedOn}
-                </div>
-                {a.answers?.length > 0 && (
-                  <dl className="mt-3 space-y-2">
-                    {a.answers.map((x) => (
-                      <div key={x.id}>
-                        <dt className="text-muted-foreground text-xs">{x.question}</dt>
-                        <dd className="whitespace-pre-line">{x.answer.join(", ")}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {tab === "settings" && (
-          <div className="bg-card mx-auto max-w-[770px] space-y-6 rounded-lg border p-6">
-            <label className="flex items-center justify-between gap-3 text-sm font-medium">
-              Accepting responses
-              <Switch
-                checked={form.active}
-                disabled={!form.formId}
-                onCheckedChange={(active) => change({ active })}
-              />
-            </label>
-            {!form.formId && (
-              <p className="text-muted-foreground text-xs">Available after the form is saved.</p>
-            )}
-            <p className="text-muted-foreground border-t pt-4 text-xs">
-              The form title, theme color and confirmation message are kept in this browser only:
-              the server cannot store them yet.
-            </p>
-            <div className="space-y-2">
-              <Label>Theme color</Label>
-              <div className="flex flex-wrap gap-2">
-                {THEMES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-label={`Theme ${c}`}
-                    aria-pressed={form.theme === c}
-                    onClick={() => change({ theme: c })}
-                    style={{ background: c }}
-                    className={cn(
-                      "h-9 w-9 rounded-full",
-                      form.theme === c && "ring-foreground ring-2 ring-offset-2",
-                    )}
-                  />
+                ))}
+                {FORM_FIELDS.map((f) => (
+                  <div key={f.key} className="flex items-center justify-between gap-3">
+                    <span className="text-sm">{f.label}</span>
+                    <Select
+                      value={form.fields[f.key]}
+                      onValueChange={(v) => change({ fields: { ...form.fields, [f.key]: v } })}
+                    >
+                      <SelectTrigger className="h-8 w-32 shrink-0" aria-label={f.label}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="required">Required</SelectItem>
+                        <SelectItem value="optional">Optional</SelectItem>
+                        <SelectItem value="hidden">Hidden</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 ))}
               </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="form-confirmation">Confirmation message</Label>
-              <Textarea
-                id="form-confirmation"
-                rows={2}
-                value={form.confirmation}
-                placeholder="Your response has been recorded."
-                onChange={(e) => change({ confirmation: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Apply link</Label>
-              <ApplyLink job={job} />
+
+            {form.questions.map((q, i) => (
+              <div key={q.id} {...card(q.id)}>
+                <QuestionEditor
+                  q={q}
+                  n={i + 1}
+                  open={active === q.id}
+                  onChange={(patch) => setQuestion(q.id, patch)}
+                  footer={
+                    <>
+                      <Tool label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                        <ArrowUp className="h-4 w-4" />
+                      </Tool>
+                      <Tool
+                        label="Move down"
+                        disabled={i === form.questions.length - 1}
+                        onClick={() => move(i, 1)}
+                      >
+                        <ArrowDown className="h-4 w-4" />
+                      </Tool>
+                      <Tool label="Duplicate" onClick={() => insert(copyQuestion(q))}>
+                        <Copy className="h-4 w-4" />
+                      </Tool>
+                      <Tool
+                        label="Delete question"
+                        onClick={() =>
+                          api.isSavedQuestion(q.id) ? setDeleting(q) : dropQuestion(q.id)
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Tool>
+                    </>
+                  }
+                />
+              </div>
+            ))}
+            <div className="bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 shadow-sm">
+              <Button variant="outline" onClick={() => insert(newQuestion())}>
+                <CirclePlus className="h-4 w-4" /> Add question
+              </Button>
+              <div className="flex items-center gap-3 text-xs">
+                <SaveStatus result={result} dirty={dirty} />
+                <Button
+                  className="bg-[var(--t)] text-white hover:bg-[var(--t)] hover:brightness-110"
+                  onClick={save}
+                >
+                  {busy ? "Saving…" : "Save"}
+                </Button>
+              </div>
             </div>
           </div>
-        )}
+        </div>
       </div>
     </div>
-  );
-}
-
-function ApplyLink({ job }) {
-  const { link, error } = useApplyLink(job);
-  return (
-    <p className={cn("text-sm break-all", error && "text-destructive")}>
-      {link || error || "Loading…"}
-    </p>
   );
 }
 
@@ -577,7 +456,7 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
           onValueChange={(type) =>
             onChange({
               type,
-              options: hasOptions(type) && !q.options.length ? ["Option 1", "Option 2"] : q.options,
+              options: hasOptions(type) && !q.options.length ? ["", ""] : q.options,
             })
           }
         >
@@ -632,7 +511,7 @@ function QuestionEditor({ q, n, open, onChange, footer }) {
           <button
             type="button"
             className="text-muted-foreground flex items-center gap-3 py-2 text-sm hover:underline"
-            onClick={() => onChange({ options: [...q.options, `Option ${q.options.length + 1}`] })}
+            onClick={() => onChange({ options: [...q.options, ""] })}
           >
             <Mark type={q.type} n={q.options.length + 1} /> Add option
           </button>

@@ -1,15 +1,11 @@
-// Shared frame of the two public pages of an offer (no HRMS login): the acknowledgement of the offer letter and the
-// personal details and documents. Both are opened with the secret that follows the "#" of the e-mailed link.
+// Frame of the public page of an offer (no HRMS login): personal details and documents, opened with the secret that
+// follows the "#" of the e-mailed link.
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getMyOffer } from "@/features/recruitment/integration/careersIntegration";
 
 const secretOfLink = () => window.location.hash.replace(/^#/, "").trim();
-
-/** The other page of the same offer. */
-export const acknowledgePage = (token) => `/offer#${token}`;
-export const documentsPage = (token) => `/offer/documents#${token}`;
 
 export function Message({ title, children }) {
   return (

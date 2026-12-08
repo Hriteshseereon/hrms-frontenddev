@@ -146,10 +146,10 @@ function normalizeDepartment(item) {
 }
 
 const inputClass =
-  "w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 dark:border-[#304238] dark:bg-[#0b1511] dark:text-[#eef5f0] dark:placeholder:text-[#71847a] dark:focus:ring-emerald-900";
+  "w-full rounded-xl border border-input bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground outline-none transition focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20";
 
 const buttonClass =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-[#14563f] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1a6a4d] disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60";
 
 const actionButtonClass =
   "inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-50";
@@ -158,9 +158,9 @@ const deleteButtonClass =
   "inline-flex h-8 w-8 items-center justify-center rounded-md text-red-400 transition-colors hover:bg-red-50 hover:text-red-500 dark:hover:bg-red-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/30 disabled:cursor-not-allowed disabled:opacity-50";
 
 const panelClass =
-  "rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-[#25332c] dark:bg-[#101a15]";
+  "rounded-2xl border border-border bg-card text-card-foreground shadow-sm";
 
-const mutedClass = "text-slate-500 dark:text-[#91a49a]";
+const mutedClass = "text-muted-foreground";
 
 function Modal({ title, onClose, children, footer }) {
   useEffect(() => {
@@ -184,16 +184,16 @@ function Modal({ title, onClose, children, footer }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="my-auto w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-[#304238] dark:bg-[#101a15] dark:text-[#edf4ef]"
+        className="my-auto w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-5 dark:border-[#25332c]">
+        <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-5">
           <h2 className="text-lg font-semibold">{title}</h2>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Close popup"
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:text-[#9aada2] dark:hover:bg-[#1c2b23]"
+            className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
           >
             <X size={19} />
           </button>
@@ -202,7 +202,7 @@ function Modal({ title, onClose, children, footer }) {
         <div className="p-6">{children}</div>
 
         {footer && (
-          <div className="flex justify-end gap-3 border-t border-slate-200 px-6 py-4 dark:border-[#25332c]">
+          <div className="flex justify-end gap-3 border-t border-border px-6 py-4">
             {footer}
           </div>
         )}
@@ -703,7 +703,7 @@ export default function Designation() {
       : departments;
 
   return (
-    <div className="min-h-full space-y-6 bg-slate-50 p-5 text-slate-900 transition-colors dark:bg-[#080f0c] dark:text-[#edf4ef] sm:p-8">
+    <div className="min-h-full space-y-6 bg-background p-5 text-foreground transition-colors sm:p-8">
       <ConfirmDeleteDialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
@@ -718,7 +718,7 @@ export default function Designation() {
           <div className="flex items-center gap-3">
             <BriefcaseBusiness
               size={30}
-              className="text-emerald-600 dark:text-emerald-400"
+              className="text-primary"
             />
 
             <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
@@ -774,7 +774,7 @@ export default function Designation() {
       </div>
 
       <section className={`${panelClass} overflow-hidden`}>
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 p-5 dark:border-[#25332c]">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border p-5">
           <div>
             <h2 className="text-lg font-semibold">Designations</h2>
             <p className={`mt-1 text-sm ${mutedClass}`}>
@@ -801,7 +801,7 @@ export default function Designation() {
               type="button"
               onClick={exportCSV}
               disabled={!total || exporting}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-[#293a33] dark:bg-[#101a15] dark:hover:bg-[#14221b]"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-4 py-2.5 text-sm font-medium disabled:opacity-50"
             >
               {exporting ? <LoaderCircle size={16} className="animate-spin" /> : <Download size={16} />}
               Export CSV
@@ -823,7 +823,7 @@ export default function Designation() {
 
         <div className="overflow-x-auto">
           <table className="w-full min-w-[700px] text-left text-sm">
-            <thead className="bg-slate-100 text-xs uppercase tracking-wider text-slate-600 dark:bg-[#15221b] dark:text-[#9aada2]">
+            <thead className="bg-muted text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
                 <th className="w-24 px-5 py-4">SL No.</th>
                 <th className="px-5 py-4">Designation Name</th>
@@ -835,7 +835,7 @@ export default function Designation() {
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-slate-200 dark:divide-[#25332c]">
+            <tbody className="divide-y divide-border">
               {loading ? (
                 <tr>
                   <td
@@ -853,7 +853,7 @@ export default function Designation() {
                 filteredDesignations.map((designation, index) => (
                   <tr
                     key={designation.id}
-                    className="transition hover:bg-emerald-50/60 dark:hover:bg-[#15221b]"
+                    className="transition-colors hover:bg-primary/5"
                   >
                     <td className={`px-5 py-4 ${mutedClass}`}>
                       {(page - 1) * pageSize + index + 1}
@@ -944,7 +944,7 @@ export default function Designation() {
         </div>
 
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4 text-xs dark:border-[#25332c] ${mutedClass}`}
+          className={`flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-4 text-xs ${mutedClass}`}
         >
           <span>
             Showing {total ? (page - 1) * pageSize + 1 : 0}–
@@ -960,7 +960,7 @@ export default function Designation() {
                   setPageSize(Number(event.target.value));
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 dark:border-[#304238] dark:bg-[#0b1511]"
+                className="rounded-lg border border-border bg-background px-2 py-1 text-foreground"
               >
                 {[25, 50, 100].map((size) => (
                   <option key={size} value={size}>{size}</option>
@@ -972,7 +972,7 @@ export default function Designation() {
               type="button"
               onClick={() => setPage(page - 1)}
               disabled={page <= 1 || loading}
-              className="rounded-lg border border-slate-300 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-[#293a33] dark:hover:bg-[#14221b]"
+              className="rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-3 py-1 font-medium disabled:opacity-50"
             >
               Previous
             </button>
@@ -981,7 +981,7 @@ export default function Designation() {
               type="button"
               onClick={() => setPage(page + 1)}
               disabled={page >= Math.ceil(total / pageSize) || loading}
-              className="rounded-lg border border-slate-300 px-3 py-1 font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-[#293a33] dark:hover:bg-[#14221b]"
+              className="rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-3 py-1 font-medium disabled:opacity-50"
             >
               Next
             </button>
@@ -999,7 +999,7 @@ export default function Designation() {
                 type="button"
                 onClick={closeForm}
                 disabled={saving}
-                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-100 dark:border-[#293a33] dark:hover:bg-[#18251e]"
+                className="rounded-xl border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-4 py-2.5 text-sm font-medium"
               >
                 Cancel
               </button>
@@ -1172,14 +1172,14 @@ export default function Designation() {
               type="button"
               onClick={closeBulk}
               disabled={bulkUploading}
-              className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-[#293a33] dark:hover:bg-[#18251e]"
+              className="rounded-xl border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-4 py-2.5 text-sm font-medium disabled:opacity-50"
             >
               Close
             </button>
           }
         >
           <div className="space-y-4">
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-[#25332c]">
+            <div className="rounded-xl border border-border p-4">
               <p className="text-sm font-semibold">1. Get the template</p>
               <p className={`mt-1 text-sm ${mutedClass}`}>
                 Download the Excel template — headers are ready, just fill in your rows.
@@ -1187,14 +1187,14 @@ export default function Designation() {
               <button
                 type="button"
                 onClick={downloadTemplate}
-                className="mt-3 inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium hover:bg-slate-100 dark:border-[#293a33] dark:bg-[#101a15] dark:hover:bg-[#14221b]"
+                className="mt-3 inline-flex items-center gap-2 rounded-xl border border-border bg-background text-foreground transition-colors hover:bg-primary/10 hover:text-primary px-4 py-2.5 text-sm font-medium"
               >
                 <FileSpreadsheet size={16} />
                 Export Template
               </button>
             </div>
 
-            <div className="rounded-xl border border-slate-200 p-4 dark:border-[#25332c]">
+            <div className="rounded-xl border border-border p-4">
               <p className="text-sm font-semibold">2. Upload the filled Excel</p>
               <p className={`mt-1 text-sm ${mutedClass}`}>
                 Valid rows are added to the table; invalid rows are skipped and listed below.
@@ -1224,7 +1224,7 @@ export default function Designation() {
             {bulkResult && (
               <div className="space-y-2 text-sm">
                 {bulkResult.created > 0 && (
-                  <p className="font-medium text-emerald-700 dark:text-emerald-400">
+                  <p className="font-medium text-primary">
                     {bulkResult.created} designation(s) added successfully.
                   </p>
                 )}
@@ -1254,7 +1254,7 @@ export default function Designation() {
           <div className={`flex items-center gap-3 ${mutedClass}`}>
             <LoaderCircle
               size={20}
-              className="animate-spin text-emerald-500"
+              className="animate-spin text-primary"
             />
             Loading designation details...
           </div>
