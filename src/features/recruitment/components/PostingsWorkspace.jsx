@@ -17,6 +17,7 @@ import {
   PowerOff,
   ExternalLink,
   ClipboardList,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,8 +39,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
-import { apiErrorText, jdField, statusField } from "@/features/recruitment/data/job_posting_adapter";
 import {
+  apiErrorText,
+  jdField,
+  statusField,
+} from "@/features/recruitment/data/job_posting_adapter";
+import {
+  applyPageOf,
   copyApplyLink,
   deleteJob,
   downloadJd,
@@ -56,9 +62,14 @@ import {
   range,
   ViewJobDialog,
 } from "@/features/recruitment/components/JobDialogs";
-import { useApplicants, useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
+import {
+  companyKeyOf,
+  useApplicants,
+  useScopedJobPosts,
+} from "@/features/recruitment/data/recruitment-engine";
+import { careersPagePath } from "@/features/recruitment/data/careers_adapter";
+import { useSessionStore } from "@/features/auth/data/session-store";
 import Link, { useRouter } from "@/lib/router";
-import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import { cn } from "@/lib/utils";
 
 const POST_STATUSES = ["Open", "On Hold", "Closed"];
@@ -174,6 +185,7 @@ export function PostingsWorkspace() {
   const countOf = (st) =>
     st === "all" ? rows.length : rows.filter((p) => (p.status ?? "Open") === st).length;
   const applicantsOf = (id) => applicants.filter((a) => a.jobId === id && a.stage !== "Rejected");
+  const company = useSessionStore(companyKeyOf);
 
   function download(p) {
     const blob = new Blob([applicationFormHtml(p)], { type: "text/html" });
@@ -186,10 +198,10 @@ export function PostingsWorkspace() {
     toast.success("Application form downloaded");
   }
 
-  async function copyLink(p) {
+  async function copyLink(p, form) {
     try {
-      await copyApplyLink(p.id);
-      toast.success("Apply link copied");
+      await copyApplyLink(p.id, form);
+      toast.success(form ? "Google Form apply link copied" : "Career page apply link copied");
     } catch (err) {
       toast.error(err.message);
     }
@@ -220,6 +232,16 @@ export function PostingsWorkspace() {
               className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
+          {/* The public page that lists every open job; candidates open a job there and apply. */}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!company}
+            title="Open the public career page: every open job, each with its apply page"
+            onClick={() => window.open(careersPagePath(company), "_blank", "noopener")}
+          >
+            <Globe className="h-4 w-4" /> Career page
+          </Button>
           <div className="flex flex-wrap gap-1">
             {["all", ...POST_STATUSES].map((st) => (
               <Button
@@ -387,9 +409,7 @@ export function PostingsWorkspace() {
                           label={`Application form of ${p.code}`}
                           title="Application form"
                         >
-                          <Link
-                            href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}
-                          >
+                          <Link href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}>
                             <ClipboardList className="h-4 w-4" />
                           </Link>
                         </IconButton>
@@ -447,11 +467,14 @@ export function PostingsWorkspace() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => copyLink(p)}>
-                              <Link2 className="h-4 w-4" /> Copy apply link
+                            <DropdownMenuItem onSelect={() => copyLink(p, false)}>
+                              <Link2 className="h-4 w-4" /> Copy career page apply link
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => copyLink(p, true)}>
+                              <Link2 className="h-4 w-4" /> Copy Google Form apply link
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onSelect={() => window.open(careerLink(p.id), "_blank", "noopener")}
+                              onSelect={() => window.open(applyPageOf(p), "_blank", "noopener")}
                             >
                               <ExternalLink className="h-4 w-4" /> Open apply page
                             </DropdownMenuItem>

@@ -330,6 +330,9 @@ export function toShareLink(applyLink, jobId) {
   return url.href;
 }
 
+/** The career page link of a job -> the link of its form in the Google Forms style (the same job, the other page). */
+export const toFormLink = (shareLink) => shareLink.replace("/careers/apply/", "/careers/form/");
+
 /**
  * The job an application link (/careers/apply/<job-title>/JOB-001) belongs to, or null. Two companies can have the same
  * path, so the domain decides between them.

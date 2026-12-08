@@ -107,14 +107,8 @@ export function RecruitmentMasters({ gateByScreen = false } = {}) {
   const activeOrgId = useActiveOrgId();
   // Stable adapters, re-created only when the organization changes
   const jobTypeApi = useMemo(() => createJobTypeApi(activeOrgId), [activeOrgId]);
-  const candidateSourceApi = useMemo(
-    () => createCandidateSourceApi(activeOrgId),
-    [activeOrgId],
-  );
-  const interviewTypeApi = useMemo(
-    () => createInterviewTypeApi(activeOrgId),
-    [activeOrgId],
-  );
+  const candidateSourceApi = useMemo(() => createCandidateSourceApi(activeOrgId), [activeOrgId]);
+  const interviewTypeApi = useMemo(() => createInterviewTypeApi(activeOrgId), [activeOrgId]);
   const onboardingChecklistApi = useMemo(
     () => createOnboardingChecklistApi(activeOrgId),
     [activeOrgId],
@@ -131,18 +125,26 @@ export function RecruitmentMasters({ gateByScreen = false } = {}) {
 
       <Tabs key={tabs.values.join("|")} defaultValue={tabs.first ?? "job-type"}>
         <ScrollTabsList>
-          {tabs.has("job-type") && <TabsTrigger value="job-type">
-            <Briefcase className="h-4 w-4" /> Job Type
-          </TabsTrigger>}
-          {tabs.has("sources") && <TabsTrigger value="sources">
-            <Users className="h-4 w-4" /> Candidate Sources
-          </TabsTrigger>}
-          {tabs.has("interview-types") && <TabsTrigger value="interview-types">
-            <MessagesSquare className="h-4 w-4" /> Interview Types
-          </TabsTrigger>}
-          {tabs.has("checklists") && <TabsTrigger value="checklists">
-            <ListChecks className="h-4 w-4" /> Onboarding Checklists
-          </TabsTrigger>}
+          {tabs.has("job-type") && (
+            <TabsTrigger value="job-type">
+              <Briefcase className="h-4 w-4" /> Job Type
+            </TabsTrigger>
+          )}
+          {tabs.has("sources") && (
+            <TabsTrigger value="sources">
+              <Users className="h-4 w-4" /> Candidate Sources
+            </TabsTrigger>
+          )}
+          {tabs.has("interview-types") && (
+            <TabsTrigger value="interview-types">
+              <MessagesSquare className="h-4 w-4" /> Interview Types
+            </TabsTrigger>
+          )}
+          {tabs.has("checklists") && (
+            <TabsTrigger value="checklists">
+              <ListChecks className="h-4 w-4" /> Onboarding Checklists
+            </TabsTrigger>
+          )}
           {/* <TabsTrigger value="brand">
             <Palette className="h-4 w-4" /> Brand Settings
           </TabsTrigger> */}
@@ -150,105 +152,115 @@ export function RecruitmentMasters({ gateByScreen = false } = {}) {
           <TabsTrigger value="about">
             <Building className="h-4 w-4" /> About Company
           </TabsTrigger> */}
-          {tabs.has("offer") && <TabsTrigger value="offer">
-            <FileSignature className="h-4 w-4" /> Offer Letter Template
-          </TabsTrigger>}
+          {tabs.has("offer") && (
+            <TabsTrigger value="offer">
+              <FileSignature className="h-4 w-4" /> Offer Letter Template
+            </TabsTrigger>
+          )}
         </ScrollTabsList>
 
-        {tabs.has("job-type") && <TabsContent value="job-type" className="mt-6">
-          <CrudSection
-            screen={screenOf("job-type")}
-            icon={Briefcase}
-            title="Job Type"
-            desc="Employment types used across job postings."
-            addLabel="Add Job Type"
-            idPrefix="JT"
-            fields={nameDescStatus}
-            seed={JOB_TYPES.map((n, i) => ({
-              id: `JT-00${i + 1}`,
-              name: n,
-              description: `${n} engagement`,
-              status: "Active",
-            }))}
-            api={jobTypeApi}
-          />
-        </TabsContent>}
-
-        {tabs.has("sources") && <TabsContent value="sources" className="mt-6">
-          <CrudSection
-            screen={screenOf("sources")}
-            icon={Users}
-            title="Candidate Sources"
-            desc="Where your applicants come from."
-            addLabel="Add Source"
-            idPrefix="CS"
-            fields={nameDescStatus}
-            seed={SOURCE_MASTER_SEED}
-            api={candidateSourceApi}
-          />
-        </TabsContent>}
-
-        {tabs.has("interview-types") && <TabsContent value="interview-types" className="mt-6">
-          <CrudSection
-            screen={screenOf("interview-types")}
-            icon={MessagesSquare}
-            title="Interview Types"
-            desc="Modes in which interviews are conducted."
-            addLabel="Add Interview Type"
-            idPrefix="IT"
-            fields={nameDescStatus}
-            seed={INTERVIEW_TYPE_MASTER_SEED}
-            api={interviewTypeApi}
-          />
-        </TabsContent>}
-
-        {tabs.has("checklists") && <TabsContent value="checklists" className="mt-6">
-          <CrudSection
-            screen={screenOf("checklists")}
-            icon={ListChecks}
-            title="Onboarding Checklists"
-            desc="Tasks completed before a candidate becomes an employee."
-            addLabel="Add Checklist"
-            idPrefix="OC"
-            fields={[
-              { key: "name", label: "Checklist Name", required: true },
-              {
-                key: "items",
-                label: "Items (comma separated)",
-                type: "textarea",
-                full: true,
-                required: true,
-                placeholder: "Offer signed, BGV, Asset allocation",
-              },
-              {
-                key: "status",
-                label: "Status",
-                type: "select",
-                options: STATUSES,
-                required: true,
-                badge: true,
-              },
-              { key: "description", label: "Description", type: "textarea", full: true },
-            ]}
-            seed={[
-              {
-                id: "OC-001",
-                name: "Day 0 Documentation",
-                items: "Offer signed, ID proofs, BGV initiated",
+        {tabs.has("job-type") && (
+          <TabsContent value="job-type" className="mt-6">
+            <CrudSection
+              screen={screenOf("job-type")}
+              icon={Briefcase}
+              title="Job Type"
+              desc="Employment types used across job postings."
+              addLabel="Add Job Type"
+              idPrefix="JT"
+              fields={nameDescStatus}
+              seed={JOB_TYPES.map((n, i) => ({
+                id: `JT-00${i + 1}`,
+                name: n,
+                description: `${n} engagement`,
                 status: "Active",
-                description: "Completed before joining date.",
-              },
-              {
-                id: "OC-002",
-                name: "Day 1 Setup",
-                items: "Laptop, Email ID, Access cards",
-                status: "Active",
-                description: "IT and admin provisioning.",
-              },
-            ]}
-            api={onboardingChecklistApi}
-          />
-        </TabsContent>}
+              }))}
+              api={jobTypeApi}
+            />
+          </TabsContent>
+        )}
+
+        {tabs.has("sources") && (
+          <TabsContent value="sources" className="mt-6">
+            <CrudSection
+              screen={screenOf("sources")}
+              icon={Users}
+              title="Candidate Sources"
+              desc="Where your applicants come from."
+              addLabel="Add Source"
+              idPrefix="CS"
+              fields={nameDescStatus}
+              seed={SOURCE_MASTER_SEED}
+              api={candidateSourceApi}
+            />
+          </TabsContent>
+        )}
+
+        {tabs.has("interview-types") && (
+          <TabsContent value="interview-types" className="mt-6">
+            <CrudSection
+              screen={screenOf("interview-types")}
+              icon={MessagesSquare}
+              title="Interview Types"
+              desc="Modes in which interviews are conducted."
+              addLabel="Add Interview Type"
+              idPrefix="IT"
+              fields={nameDescStatus}
+              seed={INTERVIEW_TYPE_MASTER_SEED}
+              api={interviewTypeApi}
+            />
+          </TabsContent>
+        )}
+
+        {tabs.has("checklists") && (
+          <TabsContent value="checklists" className="mt-6">
+            <CrudSection
+              screen={screenOf("checklists")}
+              icon={ListChecks}
+              title="Onboarding Checklists"
+              desc="Tasks completed before a candidate becomes an employee."
+              addLabel="Add Checklist"
+              idPrefix="OC"
+              fields={[
+                { key: "name", label: "Checklist Name", required: true },
+                {
+                  key: "items",
+                  label: "Items (comma separated)",
+                  type: "textarea",
+                  full: true,
+                  required: true,
+                  placeholder: "Offer signed, BGV, Asset allocation",
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  type: "select",
+                  options: STATUSES,
+                  required: true,
+                  badge: true,
+                },
+                { key: "description", label: "Description", type: "textarea", full: true },
+              ]}
+              seed={[
+                {
+                  id: "OC-001",
+                  name: "Day 0 Documentation",
+                  items: "Offer signed, ID proofs, BGV initiated",
+                  status: "Active",
+                  description: "Completed before joining date.",
+                },
+                {
+                  id: "OC-002",
+                  name: "Day 1 Setup",
+                  items: "Laptop, Email ID, Access cards",
+                  status: "Active",
+                  description: "IT and admin provisioning.",
+                },
+              ]}
+              api={onboardingChecklistApi}
+            />
+          </TabsContent>
+        )}
 
         {/* <TabsContent value="brand" className="mt-6">
           <BrandSettings />
@@ -257,9 +269,11 @@ export function RecruitmentMasters({ gateByScreen = false } = {}) {
         <TabsContent value="about" className="mt-6">
           <AboutCompany />
         </TabsContent> */}
-        {tabs.has("offer") && <TabsContent value="offer" className="mt-6">
-          <OfferTemplate screen={screenOf("offer")} />
-        </TabsContent>}
+        {tabs.has("offer") && (
+          <TabsContent value="offer" className="mt-6">
+            <OfferTemplate screen={screenOf("offer")} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );
@@ -327,8 +341,7 @@ function AboutCompany() {
   // GET /recruitment/about-company — load the saved record for this organization.
   useEffect(() => {
     let alive = true;
-    SuperAdmin_aboutCompany
-      .get(orgId)
+    SuperAdmin_aboutCompany.get(orgId)
       .then((record) => {
         if (!alive || !record) return;
         setMission(record.mission ?? "");
@@ -366,7 +379,10 @@ function AboutCompany() {
       const detail = error?.response?.data?.detail;
       toast.error(
         (Array.isArray(detail)
-          ? detail.map((d) => d?.msg).filter(Boolean).join(", ")
+          ? detail
+              .map((d) => d?.msg)
+              .filter(Boolean)
+              .join(", ")
           : detail) ||
           error?.response?.data?.message ||
           "Unable to save About Company. Please try again.",
@@ -394,11 +410,7 @@ function AboutCompany() {
             <Input value={industry} onChange={(e) => setIndustry(e.target.value)} />
           </div>
         </div>
-        <Button
-          className="bg-gradient-emerald text-white"
-          disabled={saving}
-          onClick={handleSave}
-        >
+        <Button className="bg-gradient-emerald text-white" disabled={saving} onClick={handleSave}>
           Save
         </Button>
       </CardContent>

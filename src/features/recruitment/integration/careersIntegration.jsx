@@ -6,17 +6,35 @@ import {
   fromApi,
   saveBlob,
   toApplicationFormData,
+  toCareerJobs,
   toCareersError,
   toDetailsFormData,
   toMyOffer,
   toOfferError,
 } from "@/features/recruitment/data/careers_adapter";
+import { hasText } from "@/features/recruitment/data/jd_text";
 import { jobPostStore } from "@/features/recruitment/data/recruitment-engine";
 
 /** Job id of an application link. A link without ?job= can be looked up in HR's browser only. */
 export const jobIdOfLink = () =>
   new URLSearchParams(window.location.search).get("job") ||
   (findByApplyLink(jobPostStore.get(), window.location)?.id ?? "");
+
+/* ========================================================================== */
+/* Career page: the open jobs of a company (public)                           */
+/* ========================================================================== */
+/** { company, jobs }. Error codes: "not_found" (no such company, or no id in the link), "failed". */
+export async function getCareerJobs(companyId) {
+  if (!companyId) throw new CareersError("not_found", "This career page is not valid.");
+  try {
+    return toCareerJobs(bodyOf(await careersApi.listJobs(companyId)));
+  } catch (err) {
+    const e = toCareersError(err);
+    // 422 here is an id that is not a UUID.
+    if (e.code === "invalid") e.code = "not_found";
+    throw e;
+  }
+}
 
 /* ========================================================================== */
 /* Candidate application form (public)                                        */
@@ -37,6 +55,29 @@ export async function getPublicJob(jobId) {
     e.code = { conflict: "closed", invalid: "not_found" }[e.code] ?? e.code;
     throw e;
   }
+}
+
+/**
+ * The job description document, read for the page: { blocks } is its text (see jd_text.js). A PDF without text, such
+ * as a scan, is { url }: an address the page can show it from, which the caller revokes. { failed } otherwise.
+ */
+export async function getJdContent(job) {
+  let data;
+  try {
+    ({ data } = await careersApi.getJdFile(job.id));
+  } catch {
+    return { failed: true };
+  }
+  try {
+    const { readJd } = await import("@/features/recruitment/integration/jdDocument");
+    const blocks = await readJd(await data.arrayBuffer(), job.jd.isPdf, job.title);
+    if (hasText(blocks)) return { blocks };
+  } catch {
+    // shown as the file itself, below
+  }
+  if (!job.jd.isPdf) return { failed: true };
+  // The type is set here, not taken from the upload: the file can only ever open as a PDF.
+  return { url: URL.createObjectURL(new Blob([data], { type: "application/pdf" })) };
 }
 
 /** `form`: the standard fields; `answers`: { [question id]: string }. */

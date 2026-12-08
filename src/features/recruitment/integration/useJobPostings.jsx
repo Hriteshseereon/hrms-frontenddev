@@ -9,7 +9,7 @@ import jobPostingApi, {
 } from "@/api/jobPostingApi";
 import { formOf } from "@/features/recruitment/data/application-form";
 import { createStore } from "@/lib/store";
-import { saveBlob } from "@/features/recruitment/data/careers_adapter";
+import { careerLink, saveBlob } from "@/features/recruitment/data/careers_adapter";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { activeOrgStore } from "@/features/organization/data/group-data";
 import {
@@ -37,6 +37,7 @@ import {
   toFormUpdate,
   toInterviewBody,
   toRow,
+  toFormLink,
   toShareLink,
   toShortlistBody,
   toShortlistingBody,
@@ -310,6 +311,9 @@ export function useApplicationForm(jobId) {
 // The backend builds it from the branch (or company), the title and the Job ID, so it is asked for each time: editing
 // the job can change it. The last one is kept on the row for the apply page.
 
+/** The page "Open apply page" shows: the job's page on the career portal. */
+export const applyPageOf = (job) => careerLink(job.id);
+
 async function fetchApplyLink(jobId) {
   let link;
   try {
@@ -323,9 +327,12 @@ async function fetchApplyLink(jobId) {
   return toShareLink(link, jobId);
 }
 
-/** Copies the link. Throws an Error with a readable message. */
-export async function copyApplyLink(jobId) {
-  const link = fetchApplyLink(jobId);
+/**
+ * Copies the job's apply link: its career page, or with `form` its form in the Google Forms style. Throws an Error with
+ * a readable message.
+ */
+export async function copyApplyLink(jobId, form = false) {
+  const link = fetchApplyLink(jobId).then((l) => (form ? toFormLink(l) : l));
   const copied = window.ClipboardItem
     ? // Given the pending link, the browser still counts this as part of the click (Safari refuses a later write).
       navigator.clipboard?.write([

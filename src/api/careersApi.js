@@ -27,6 +27,9 @@ const http = axios.create({ baseURL: apiBase(), timeout: 60000 });
 const BASE = "/recruitment/candidate-applications";
 
 const careersApi = {
+  // GET /recruitment/candidate-applications/careers/jobs?company_id= — the open jobs of a company
+  listJobs: (companyId) => http.get(`${BASE}/careers/jobs`, { params: { company_id: companyId } }),
+
   // GET /recruitment/candidate-applications/form/{job_posting_id}
   getForm: (jobId) => http.get(`${BASE}/form/${encodeURIComponent(jobId)}`),
 
@@ -35,6 +38,13 @@ const careersApi = {
     http.getUri({
       url: `${BASE}/form/${encodeURIComponent(jobId)}/jd-file`,
       params: inline ? { inline: true } : undefined,
+    }),
+
+  // The same file as bytes: the apply page reads its text
+  getJdFile: (jobId) =>
+    http.get(`${BASE}/form/${encodeURIComponent(jobId)}/jd-file`, {
+      params: { inline: true },
+      responseType: "blob",
     }),
 
   // POST /recruitment/candidate-applications (multipart)

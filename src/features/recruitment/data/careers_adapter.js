@@ -6,6 +6,40 @@ import { APPLICANT_FIELD, typeOf } from "@/features/recruitment/data/job_posting
 export const careerLink = (jobId) =>
   `${window.location.origin}/careers/${encodeURIComponent(jobId)}`;
 
+/** The company's career page: its open jobs, each leading to its apply page. */
+export const careersPagePath = (companyId) => `/careers?company=${encodeURIComponent(companyId)}`;
+
+const slugOf = (title) =>
+  title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "job";
+
+/** The apply page of a job listed on the career page, named after the job; `company` leads back to the list. */
+export const jobPagePath = (job, companyId) =>
+  `/careers/apply/${slugOf(job.title)}/${encodeURIComponent(job.code || "job")}` +
+  `?job=${encodeURIComponent(job.id)}&company=${encodeURIComponent(companyId)}`;
+
+/** GET careers/jobs -> the career page. */
+export const toCareerJobs = (r) => ({
+  company: r.company_name ?? "",
+  jobs: (r.items ?? []).map((j) => ({
+    id: j.job_posting_id,
+    code: j.job_id ?? "",
+    title: j.job_title,
+    summary: j.job_summary ?? "",
+    deadline: j.application_deadline ?? "",
+    postedOn: j.posted_on ?? "",
+    branch: j.branch_name ?? "",
+    location: j.location ?? "",
+    department: j.department_name ?? "",
+    jobType: j.job_type ?? "",
+    positions: j.number_of_positions ?? "",
+    experience: j.experience ?? "",
+    skills: j.required_skills ?? [],
+  })),
+});
+
 export class CareersError extends Error {
   constructor(code, message) {
     super(message);

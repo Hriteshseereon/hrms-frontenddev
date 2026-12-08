@@ -24,6 +24,7 @@ import {
 import {
   apiErrorText,
   formOfJob,
+  toFormLink,
   jdField,
   locationField,
   removeJdField,
@@ -366,7 +367,12 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
     ["Created", job.createdOn],
     ["Required skills", job.skills, true],
     ["Job summary", job.description, true],
-    ["Apply link", apply.link || apply.error || "Loading…", true],
+    ["Career page apply link", apply.link || apply.error || "Loading…", true],
+    [
+      "Google Form apply link",
+      apply.link ? toFormLink(apply.link) : apply.error || "Loading…",
+      true,
+    ],
   ];
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
