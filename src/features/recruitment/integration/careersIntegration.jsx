@@ -4,7 +4,6 @@ import { bodyOf, findByApplyLink } from "@/features/recruitment/data/job_posting
 import {
   CareersError,
   fromApi,
-  saveBlob,
   toApplicationFormData,
   toCareerJobs,
   toCareersError,
@@ -102,22 +101,7 @@ async function offerRequest(call) {
 }
 
 export const getMyOffer = (token) => offerRequest(() => candidateOfferApi.get(token));
-export const answerMyOffer = (token, decision, { signature, reason }) =>
+export const saveMyDetails = (token, { values, previous, educations, files }, submit) =>
   offerRequest(() =>
-    candidateOfferApi.respond(token, {
-      decision,
-      signature: signature?.trim() || null,
-      reason: reason?.trim() || null,
-    }),
+    candidateOfferApi.saveDetails(token, toDetailsFormData(values, previous, educations, files), submit),
   );
-export const saveMyDetails = (token, { values, previous, files }, submit) =>
-  offerRequest(() =>
-    candidateOfferApi.saveDetails(token, toDetailsFormData(values, previous, files), submit),
-  );
-export async function downloadMyLetter(token, reference) {
-  try {
-    saveBlob((await candidateOfferApi.getLetter(token)).data, `Offer-letter-${reference}.pdf`);
-  } catch (err) {
-    throw toOfferError(err);
-  }
-}

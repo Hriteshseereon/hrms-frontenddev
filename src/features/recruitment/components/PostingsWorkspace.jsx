@@ -41,9 +41,18 @@ import {
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import {
   apiErrorText,
+  isoDay,
   jdField,
   statusField,
 } from "@/features/recruitment/data/job_posting_adapter";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   applyPageOf,
   copyApplyLink,
@@ -143,19 +152,21 @@ export function PostingsWorkspace() {
   const openFull = (p, show) =>
     run(p, async () => show(await fetchJob(p.id)), "Could not open the job.");
 
-  const setStatusOf = (p, next) =>
+  const [extending, setExtending] = useState(null); // job to activate whose deadline is over
+  const save = (p, fields) =>
     run(
       p,
       async () => {
-        const row = await updateJob(p.id, statusField(next));
-        if (next === "Open" && row.deadline && row.deadline < new Date().toISOString().slice(0, 10))
-          toast.warning(
-            `${row.code} is open, but its deadline has passed. Edit it to accept applications.`,
-          );
-        else toast.success(`${row.title} is now ${row.status.toLowerCase()}`);
+        const row = await updateJob(p.id, fields);
+        toast.success(`${row.title} is now ${row.status.toLowerCase()}`);
       },
       "The status could not be changed.",
     );
+  const setStatusOf = (p, next) => {
+    // Activating after the deadline asks for a new one first.
+    if (next === "Open" && p.deadline && p.deadline < isoDay()) return setExtending(p);
+    return save(p, statusField(next));
+  };
 
   const confirmDelete = (p) =>
     run(
@@ -579,6 +590,17 @@ export function PostingsWorkspace() {
           setDeleting(null);
         }}
       />
+      {extending && (
+        <ExtendDeadlineDialog
+          key={extending.id}
+          job={extending}
+          onClose={() => setExtending(null)}
+          onActivate={(deadline) => {
+            save(extending, { ...statusField("Open"), application_deadline: deadline });
+            setExtending(null);
+          }}
+        />
+      )}
       <ConfirmDeleteDialog
         open={Boolean(deactivating)}
         onOpenChange={(o) => !o && setDeactivating(null)}
@@ -591,6 +613,52 @@ export function PostingsWorkspace() {
         }}
       />
     </div>
+  );
+}
+
+function ExtendDeadlineDialog({ job, onClose, onActivate }) {
+  const [deadline, setDeadline] = useState("");
+  const future = deadline >= isoDay(1);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            Activate {job.code} · {job.title}
+          </DialogTitle>
+          <DialogDescription>
+            Please extend the application deadline. It ended on {job.deadline}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1">
+          <label htmlFor="new-deadline" className="text-xs font-medium">
+            New application deadline
+          </label>
+          <Input
+            id="new-deadline"
+            type="date"
+            min={isoDay(1)}
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+          />
+          {deadline && !future && (
+            <p className="text-destructive text-xs">Choose a future date.</p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="bg-gradient-emerald text-white"
+            disabled={!future}
+            onClick={() => onActivate(deadline)}
+          >
+            <Power className="h-4 w-4" /> Activate
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

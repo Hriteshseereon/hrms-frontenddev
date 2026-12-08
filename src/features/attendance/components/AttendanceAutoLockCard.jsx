@@ -46,13 +46,22 @@ export function AttendanceAutoLockCard({ canLock }) {
     };
   }, []);
 
+  // The lock day is picked on a calendar: the month the next lock falls in (the month after the one being locked).
+  // Only the day of the month is saved, and it repeats every month, so the calendar stops at the 28th.
+  const lockMonth = (() => {
+    const next = saved?.next_lock_at ? String(saved.next_lock_at).slice(0, 7) : "";
+    if (/^\d{4}-\d{2}$/.test(next)) return next;
+    const now = new Date();
+    const following = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return `${following.getFullYear()}-${String(following.getMonth() + 1).padStart(2, "0")}`;
+  })();
   const dayNumber = Number(day);
   const validDay = Number.isInteger(dayNumber) && dayNumber >= 1 && dayNumber <= 28;
   const changed = saved && (enabled !== Boolean(saved.enabled) || dayNumber !== saved.day);
 
   const save = async () => {
     if (!validDay) {
-      toast.error("The lock day must be between 1 and 28");
+      toast.error("Choose a lock date between the 1st and the 28th");
       return;
     }
     setBusy(true);
@@ -91,16 +100,19 @@ export function AttendanceAutoLockCard({ canLock }) {
               {enabled ? "On" : "Off"}
             </label>
             <label className="flex items-center gap-2 text-sm">
-              Lock day
+              Lock date
               <Input
-                type="number"
-                min={1}
-                max={28}
-                value={day}
-                onChange={(e) => setDay(e.target.value)}
+                type="date"
+                min={`${lockMonth}-01`}
+                max={`${lockMonth}-28`}
+                value={validDay ? `${lockMonth}-${String(dayNumber).padStart(2, "0")}` : ""}
+                onChange={(e) => {
+                  const picked = Number(String(e.target.value).slice(8, 10));
+                  if (picked) setDay(String(Math.min(picked, 28)));
+                }}
                 disabled={!canLock || !saved}
-                className="h-9 w-[80px]"
-                aria-label="Day of the month on which the previous month is locked"
+                className="h-9 w-[170px]"
+                aria-label="Date on which the previous month is locked; the same day repeats every month"
               />
             </label>
             {canLock && (

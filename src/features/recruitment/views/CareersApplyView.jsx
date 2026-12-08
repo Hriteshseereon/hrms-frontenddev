@@ -24,6 +24,7 @@ import {
   EMAIL_MAX,
   emailError,
   FORM_FIELDS,
+  groupDigits,
   NAME_MAX,
   PHONE_DIGITS,
   nameError,
@@ -324,7 +325,7 @@ function CareersApply({ jobId }) {
                             long={f.long}
                             required={job.form.fields[f.key] === "required"}
                             error={errors[f.key]}
-                            value={form[f.key]}
+                            value={f.money ? groupDigits(form[f.key]) : form[f.key]}
                             onChange={set}
                             onBlur={() => check(f.key)}
                             maxLength={f.maxLength}
@@ -764,7 +765,8 @@ function Field({ name, label, help, required, error, children, group, full }) {
 }
 
 const BOX =
-  "block w-full rounded-md border bg-white px-3 py-2.5 text-base sm:text-sm outline-none placeholder:text-[#8a94a6] focus:border-[var(--t)] focus:ring-0 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--t)_18%,transparent)]";
+  // The autofill rules keep Chrome's blue fill off a remembered answer, so every box looks the same.
+  "block w-full rounded-md border bg-white px-3 py-2.5 text-base sm:text-sm outline-none placeholder:text-[#8a94a6] focus:border-[var(--t)] focus:ring-0 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--t)_18%,transparent)] [&:-webkit-autofill]:[-webkit-box-shadow:0_0_0_1000px_white_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#202124]";
 const boxOf = (error) => cn(BOX, error ? "border-[#c62828]" : "border-[#cdd4df]");
 
 function TextField({ name, label, help, required, error, value, onChange, long, full, ...input }) {
@@ -789,6 +791,7 @@ function Box({ name, long, value, onChange, error, ...input }) {
     onChange: (e) => onChange(e.target.value),
     "aria-invalid": Boolean(error),
     className: cn(boxOf(error), long && "resize-y"),
+    autoComplete: "off",
   };
   return long ? (
     <textarea

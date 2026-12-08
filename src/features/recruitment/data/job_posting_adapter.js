@@ -548,7 +548,7 @@ export function toDecidedRow(r, known, companyId, by, remark) {
       {
         at: on,
         by,
-        action: [shortlisted ? "Passed screening" : "Rejected", note].filter(Boolean).join(" — "),
+        action: [shortlisted ? "Moved to Screening" : "Rejected", note].filter(Boolean).join(" — "),
       },
     ],
   };
@@ -608,20 +608,26 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
   const middle = shortlisted
     ? [
         `Thank you for applying for ${position}${code ? ` (reference ${code})` : ""}.`,
-        "We are pleased to inform you that you have passed the screening of your application. Our HR team will share your interview schedule with you.",
+        "We are pleased to inform you that, after a careful review of your application, your profile has been shortlisted for the next stage of our selection process.",
+        "Our Talent Acquisition team will shortly share the interview schedule and related details with you. In the meantime, we request you to keep an eye on your inbox and keep an updated copy of your resume ready.",
+        "We appreciate your interest in building your career with us and wish you the very best.",
       ]
     : [
         `Thank you for your interest in ${position}${code ? ` (reference ${code})` : ""} and for the time you spent applying.`,
-        "After careful review, we have decided not to move forward with your application. We wish you the very best in your job search.",
+        "We have carefully reviewed your profile against the requirements of the role. After due consideration, we regret to inform you that we will not be taking your application forward at this time.",
+        "This decision does not take away from your skills and achievements. We received a number of strong applications, and we will keep your profile on record for suitable opportunities in the future.",
+        "We sincerely appreciate your interest in joining us and wish you every success in your career.",
       ];
   return {
     subject: shortlisted
-      ? `You have passed screening for ${jobTitle}`
+      ? `Application Shortlisted - ${jobTitle}${company ? ` | ${company}` : ""}`
       : `Update on your application for ${jobTitle}`,
     message: [
       `Dear ${name},`,
       ...middle,
-      ["Best regards,", sender, company].filter(Boolean).join("\n"),
+      ["Best regards,", sender, "Talent Acquisition Team", company]
+        .filter(Boolean)
+        .join("\n"),
     ].join("\n\n"),
   };
 }
@@ -731,6 +737,23 @@ export const declinedOffer = (a) =>
 export const hasOffer = (a) =>
   Boolean(a.api && (["Offered", "Onboarding", "Onboarded"].includes(a.stage) || declinedOffer(a)));
 
+const inrPlain = (n) => `₹ ${Number(n).toLocaleString("en-IN")}`;
+
+/** Master data pay grade row -> { code, band, min, max }, the CTC range an offer must lie in. */
+export const toDesignation = (d) => ({
+  id: d.id,
+  name: d.designation_name ?? "",
+  departmentId: d.department_id ?? "",
+  department: d.department_name ?? "",
+});
+
+export const toGrade = (g) => ({
+  code: g.grade_code,
+  band: g.band ?? "",
+  min: Number(g.minimum_ctc),
+  max: Number(g.maximum_ctc),
+});
+
 export const isoDay = (daysAhead = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + daysAhead);
@@ -741,9 +764,13 @@ export const toOffer = (r) => ({
   status: r.status,
   stage: r.stage,
   designation: r.designation,
-  role: r.role,
+  designationId: r.designation_id ?? "",
+  departmentId: r.department_id ?? "",
   company: r.company_name,
   ctc: r.annual_ctc,
+  grade: r.grade_code ?? "",
+  structure: r.salary_structure_name ?? "",
+  breakup: r.salary_breakup ?? [],
   joining: r.joining_date,
   location: r.work_location,
   validUntil: r.valid_until,
@@ -756,10 +783,14 @@ export const toOffer = (r) => ({
   reviewNote: r.review_note ?? "",
   verifiedOn: r.verified_at ? localDate(r.verified_at) : "",
   verifiedBy: r.verified_by ?? "",
-  fields: Object.entries(r.field_labels)
-    .filter(([key]) => r.fields[key] != null && r.fields[key] !== "")
-    .map(([key, label]) => ({ key, label, value: String(r.fields[key]) })),
+  // Every box of the candidate's form, blank ones too, so HR sees what was left empty.
+  fields: Object.entries(r.field_labels).map(([key, label]) => ({
+    key,
+    label,
+    value: String(r.fields[key] ?? ""),
+  })),
   previous: r.previous_employments,
+  educations: r.educations ?? [],
   documents: r.documents.map((d) => ({
     key: d.doc_key,
     label: d.label,
@@ -775,8 +806,11 @@ export const offerForm = (a, job, companyName, offer) =>
   offer
     ? {
         designation: offer.designation,
-        role: offer.role,
+        departmentId: offer.departmentId || (job?.departmentId ?? ""),
+        designationId: offer.designationId,
         company: offer.company,
+        grade: offer.grade,
+        structureId: "",
         ctc: String(offer.ctc),
         joining: offer.joining,
         location: offer.location,
@@ -784,21 +818,29 @@ export const offerForm = (a, job, companyName, offer) =>
       }
     : {
         designation: job?.title ?? a.jobTitle,
-        role: job?.department || a.jobTitle,
+        departmentId: job?.departmentId ?? "",
+        designationId: "",
         company: companyName ?? "",
+        grade: job?.grade ?? "",
+        structureId: "",
         ctc: a.expectedCtc ? String(a.expectedCtc) : "",
         joining: isoDay(30),
-        location: job?.location || job?.branch || "",
+        location: job?.branch || job?.location || "",
         validUntil: isoDay(7),
       };
 
 /** The first problem of each box of the offer form (the server checks the same). */
-export function offerErrors(f) {
+export function offerErrors(f, grade) {
   const e = {};
-  for (const key of ["designation", "role", "company", "location"])
-    if (f[key].trim().length < 2) e[key] = "Required";
+  for (const key of ["company", "location"]) if (f[key].trim().length < 2) e[key] = "Required";
+  if (!f.departmentId) e.departmentId = "Select the department";
+  if (!f.designationId) e.designationId = "Select the designation";
+  if (!f.grade) e.grade = "Select the pay grade";
+  if (!f.structureId) e.structureId = "Select the salary structure";
   if (!/^\d{1,12}(\.\d{1,2})?$/.test(f.ctc.trim()) || !(Number(f.ctc) > 0))
     e.ctc = "Enter the yearly amount in rupees";
+  else if (grade && (Number(f.ctc) < grade.min || Number(f.ctc) > grade.max))
+    e.ctc = `For ${grade.code} the annual CTC must be between ${inrPlain(grade.min)} and ${inrPlain(grade.max)}`;
   if (!f.validUntil) e.validUntil = "Required";
   else if (f.validUntil < isoDay()) e.validUntil = "Cannot be in the past";
   else if (f.validUntil > isoDay(90)) e.validUntil = "At most 90 days from today";
@@ -811,9 +853,9 @@ export function offerErrors(f) {
 }
 
 export const toOfferBody = (f) => ({
-  designation: f.designation.trim(),
-  role: f.role.trim(),
-  company_name: f.company.trim(),
+  designation_id: f.designationId,
+  grade_code: f.grade,
+  salary_structure_id: f.structureId,
   annual_ctc: f.ctc.trim(),
   joining_date: f.joining,
   work_location: f.location.trim(),
@@ -886,7 +928,7 @@ const EMPLOYEE_CHOICE = {
  * What the employee onboarding form starts with: the candidate's details, the joining date and CTC of the offer and
  * the job's company / branch. `documents` is [{ key, file }]; previous employments are numbered 1, 2, … as the form does.
  */
-export function toOnboardingPrefill(offer, job, documents) {
+export function toOnboardingPrefill(offer, job, documents, post) {
   const sent = offer.fields ?? {};
   const previous = offer.previous_employments ?? [];
   const position = new Map(previous.map((p, i) => [`prev${p.index}`, `prev${i + 1}`]));
@@ -896,6 +938,10 @@ export function toOnboardingPrefill(offer, job, documents) {
       Object.entries(EMPLOYEE_CHOICE).map(([box, k]) => [box, sent[k] ? text(sent[k]) : undefined]),
     ),
     doj: offer.joining_date ?? "",
+    // The offered designation: the form shows it and does not let it be changed.
+    departmentId: post?.departmentId ?? "",
+    designationId: post?.designationId ?? "",
+    lockedDesignation: Boolean(post),
     ctc: offer.annual_ctc ? String(Math.round(offer.annual_ctc)) : "",
     experience: previous.map((p) => ({
       company: text(p.company),
@@ -906,8 +952,9 @@ export function toOnboardingPrefill(offer, job, documents) {
       reason: text(p.reason),
     })),
   };
+  // The employee form holds one education: certificates of the added ones stay with the offer.
   const files = Object.fromEntries(
-    documents.map(({ key, file }) => {
+    documents.filter(({ key }) => !/^edu\d/.test(key)).map(({ key, file }) => {
       const [block, ...rest] = key.split("_");
       return [position.has(block) ? `${position.get(block)}_${rest.join("_")}` : key, file];
     }),

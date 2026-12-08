@@ -7,6 +7,9 @@ import jobPostingApi, {
   applicationLinkApi,
   candidateApplicationApi,
 } from "@/api/jobPostingApi";
+import jobFormOptionsApi from "@/api/jobFormOptionsApi";
+import designationApi from "@/api/designationApi";
+import { getSalaryConfigurations } from "@/api/salaryConfigurationApi";
 import { formOf } from "@/features/recruitment/data/application-form";
 import { createStore } from "@/lib/store";
 import { careerLink, saveBlob } from "@/features/recruitment/data/careers_adapter";
@@ -17,6 +20,7 @@ import {
   applicationPageParams,
   bodyOf,
   branchParams,
+  branchesOf,
   formIdIn,
   formOfJobParams,
   localPart,
@@ -41,6 +45,8 @@ import {
   toShareLink,
   toShortlistBody,
   toShortlistingBody,
+  toDesignation,
+  toGrade,
   toOffer,
   toOfferBody,
   toReviewBody,
@@ -471,6 +477,29 @@ async function fetchCandidate(id) {
     applicantStore.set((l) => l.map((a) => (a.id === id ? toApplicantRow(record, a, company) : a)));
 }
 
+/**
+ * Reads one candidate's full record (GET candidate-applications/{id}) while their details are shown, so the answers
+ * and interview results are the backend's current ones. `id` null = nothing is open. { loading, error } is returned.
+ */
+export function useCandidateDetails(id) {
+  const [state, setState] = useState({ loading: false });
+  useEffect(() => {
+    if (!id) return undefined;
+    let live = true;
+    setState({ loading: true });
+    fetchCandidate(id).then(
+      () => live && setState({ loading: false }),
+      (err) =>
+        live &&
+        setState({ loading: false, error: apiErrorText(err, "Could not load the details.") }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return state;
+}
+
 /** { url, isPdf, error } of a candidate's CV, read while it is shown. Also refreshes the candidate's details. */
 export function useCandidateCv(a) {
   const [state, setState] = useState({});
@@ -525,7 +554,7 @@ export const shortlistCandidate = async (id, by, mail) =>
       id,
       (applicationId) => candidateApplicationApi.shortlist(applicationId, toShortlistBody(mail)),
       by,
-      "The candidate could not pass screening.",
+      "The candidate could not be moved to Screening.",
     ),
   );
 /** With `mail`, the backend e-mails the candidate. Returns { queued, to } of that e-mail. */
@@ -734,6 +763,115 @@ export const sendCandidateOffer = (id, form, by) =>
     () => candidateApplicationApi.sendOffer(id, toOfferBody(form)),
     "The offer could not be sent.",
   );
+/** The letter as it would be sent: a PDF blob URL to show, nothing is saved or e-mailed. The caller revokes the URL. */
+export async function previewCandidateOffer(id, form) {
+  try {
+    const { data } = await candidateApplicationApi.previewOffer(id, toOfferBody(form));
+    return URL.createObjectURL(new Blob([data], { type: "application/pdf" }));
+  } catch (err) {
+    // An error answer of a blob request is a blob too: read the message out of it.
+    let error = err;
+    try {
+      const body = JSON.parse(await err.response.data.text());
+      error = { response: { ...err.response, data: body } };
+    } catch {
+      /* not JSON: keep the original error */
+    }
+    throw new Error(apiErrorText(error, "The preview could not be made."));
+  }
+}
+
+/** Active designations of the company that belong to a department (onboarding needs the pair). */
+async function listDesignations(search) {
+  const { scopeCompanyId, companyId } = useSessionStore.getState();
+  const company = scopeCompanyId || companyId;
+  const res = await designationApi.getDesignations({
+    page_size: 200,
+    is_active: true,
+    ...(company ? { company_id: company } : {}),
+    ...(search ? { search } : {}),
+  });
+  return pageOf(res)
+    .items.map(toDesignation)
+    .filter((d) => d.departmentId);
+}
+
+/** What an offer was made for, as ids. An offer made before designations were picked has only the name: it is
+ *  matched exactly, and left open when nothing (or more than one) matches. */
+async function offeredPost(offer) {
+  if (offer.designation_id && offer.department_id)
+    return { designationId: offer.designation_id, departmentId: offer.department_id };
+  const name = String(offer.designation ?? "").trim().toLowerCase();
+  if (!name) return null;
+  const found = (await listDesignations(offer.designation).catch(() => [])).filter(
+    (d) => d.name.trim().toLowerCase() === name,
+  );
+  return found.length === 1
+    ? { designationId: found[0].id, departmentId: found[0].departmentId }
+    : null;
+}
+
+/** What an offer is chosen from: the company's active pay grades (with their CTC range), salary structures and branches. */
+export function useOfferOptions(companyId) {
+  const [state, setState] = useState({
+    loading: true,
+    departments: [],
+    designations: [],
+    grades: [],
+    structures: [],
+    branches: [],
+    error: "",
+  });
+  useEffect(() => {
+    let live = true;
+    Promise.allSettled([
+      jobFormOptionsApi.getPayGrades({ page_size: 100, status: "Active" }),
+      getSalaryConfigurations({ page_size: 100, is_active: true }),
+      jobFormOptionsApi.getBranches(),
+      listDesignations(),
+      jobFormOptionsApi.getDepartments({ page_size: 100 }),
+    ]).then(([grades, structures, branches, designations, departments]) => {
+      if (!live) return;
+      const active = (r) => !r.status || String(r.status).toLowerCase() === "active";
+      setState({
+        loading: false,
+        designations: designations.status === "fulfilled" ? designations.value : [],
+        departments:
+          departments.status === "fulfilled"
+            ? pageOf(departments.value)
+                .items.filter(
+                  (d) =>
+                    d.is_active !== false &&
+                    (!companyId || !d.company_id || d.company_id === companyId),
+                )
+                .map((d) => ({ id: d.id, name: d.department_name }))
+            : [],
+        grades: grades.status === "fulfilled" ? pageOf(grades.value).items.filter(active).map(toGrade) : [],
+        structures:
+          structures.status === "fulfilled"
+            ? pageOf(structures.value)
+                .items.filter((r) => r.is_active !== false)
+                .map((r) => ({ id: r.id, name: r.name, grade: r.grade_code }))
+            : [],
+        branches:
+          branches.status === "fulfilled"
+            ? branchesOf(branches.value).filter(
+                (b) => active(b) && (!companyId || !b.company_id || b.company_id === companyId),
+              )
+            : [],
+        error:
+          [grades, structures, designations, departments].some((r) => r.status === "rejected")
+            ? "The departments, designations, pay grades or salary structures could not be loaded."
+            : "",
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [companyId]);
+  return state;
+}
+
 export const resendOfferLink = (id, by) =>
   offerCall(
     id,
@@ -800,7 +938,7 @@ export async function fetchOnboarding(id) {
     return {
       name: offer.candidate_name,
       documents: documents.length,
-      prefill: toOnboardingPrefill(offer, job, documents),
+      prefill: toOnboardingPrefill(offer, job, documents, await offeredPost(offer)),
     };
   } catch (err) {
     if (!err.isAxiosError && err.message) throw err;

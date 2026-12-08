@@ -241,7 +241,17 @@ export const FIELD_RULES = {
   },
   ifsc_code: {
     keep: code(11),
-    check: matches(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks like ABCD0123456"),
+    // Says what is wrong: most mistakes are a missing character or a letter O typed for the zero.
+    check: (v) =>
+      /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v)
+        ? ""
+        : v.length !== 11
+          ? `IFSC is 11 characters, you entered ${v.length} (e.g. HDFC0001234)`
+          : !/^[A-Z]{4}/.test(v)
+            ? "IFSC starts with the 4-letter bank code, e.g. HDFC0001234"
+            : v[4] !== "0"
+              ? "The 5th character of IFSC is always zero (0), e.g. HDFC0001234"
+              : "Enter the IFSC printed on your cheque or passbook, e.g. HDFC0001234",
   },
   passport_number: {
     keep: code(8),
@@ -402,6 +412,24 @@ export const PREVIOUS_DOCUMENTS = [
 ];
 export const MAX_PREVIOUS = 5;
 
+/** Educations added after the first one: [field of the API, label]. */
+export const EDUCATION_FIELDS = [
+  ["qualification", "Qualification"],
+  ["institution", "Institution"],
+  ["year_of_passing", "Year of passing"],
+  ["education_score", "Score / grade"],
+];
+export const MAX_EDUCATIONS = 4;
+
+/** { key: problem } of one added education. */
+export function educationProblems(row) {
+  const found = {};
+  if (!row.qualification.trim()) found.qualification = "Enter the qualification, or remove";
+  const year = fieldProblem("year_of_passing", row.year_of_passing);
+  if (year) found.year_of_passing = year;
+  return found;
+}
+
 export const IMAGE_DOCUMENTS = ["photo", "e_signature"];
 export const acceptOf = (key) =>
   IMAGE_DOCUMENTS.includes(key) ? ".jpg,.jpeg,.png,.webp" : ".pdf,.jpg,.jpeg,.png";
@@ -439,6 +467,7 @@ export const toMyOffer = (r) => ({
   labels: r.field_labels,
   required: r.required_fields,
   previous: r.previous_employments,
+  educations: r.educations ?? [],
   documentLabels: r.document_labels,
   requiredDocuments: r.required_documents,
   documents: Object.fromEntries(
@@ -460,8 +489,14 @@ export const toPreviousRows = (offer) =>
     ...Object.fromEntries(PREVIOUS_FIELDS.map(([k]) => [k, String(p[k] ?? "")])),
   }));
 
+export const toEducationRows = (offer) =>
+  offer.educations.map((e) => ({
+    index: e.index,
+    ...Object.fromEntries(EDUCATION_FIELDS.map(([k]) => [k, String(e[k] ?? "")])),
+  }));
+
 /** The multipart body of Save / Submit: every box, the previous employments and the newly chosen files. */
-export function toDetailsFormData(values, previous, files) {
+export function toDetailsFormData(values, previous, educations, files) {
   const fd = new FormData();
   // A box left empty clears the saved value, except for the hidden numbers, which are then kept.
   DETAIL_NAMES.forEach((name) => fd.append(name, values[name].trim()));
@@ -469,9 +504,16 @@ export function toDetailsFormData(values, previous, files) {
   previous.forEach((row) =>
     PREVIOUS_FIELDS.forEach(([k]) => fd.append(`prev${row.index}_${k}`, row[k].trim())),
   );
-  const kept = new Set(previous.map((row) => `prev${row.index}`));
+  fd.append("educations_sent", "true");
+  educations.forEach((row) =>
+    EDUCATION_FIELDS.forEach(([k]) => fd.append(`edu${row.index}_${k}`, row[k].trim())),
+  );
+  const kept = new Set([
+    ...previous.map((row) => `prev${row.index}`),
+    ...educations.map((row) => `edu${row.index}`),
+  ]);
   Object.entries(files)
-    .filter(([key, file]) => file && (!key.startsWith("prev") || kept.has(key.split("_")[0])))
+    .filter(([key, file]) => file && (!/^(prev|edu)\d/.test(key) || kept.has(key.split("_")[0])))
     .forEach(([key, file]) => fd.append(key, file));
   return fd;
 }

@@ -232,7 +232,7 @@ export const RBAC_MODULES = [
       key: "finance",
       name: "Payroll, Payslips & Loans",
       screens: [
-        { key: "payroll-run", name: "Payroll", actions: ["Create", "View", "Edit", "Approve", "Reject", "Process", "Salary Processed", "Mark as Paid", "Publish", "Export", "Bulk Upload"] },
+        { key: "payroll-run", name: "Payroll", actions: ["Create", "View", "Edit", "Approve", "Reject", "Reopen", "Process", "Salary Processed", "Mark as Paid", "Publish", "Export", "Bulk Upload"] },
         { key: "payslips", name: "Payslips", actions: ["View", "Edit", "Export"] },
         { key: "loan-requests", name: "Employee Loans", actions: ["Create", "View", "Edit", "Approve", "Reject", "Process", "Export"] },
         { key: "wage-statutory-policy", name: "Wage & Statutory Policy", actions: ["View", "Edit"] },

@@ -32,6 +32,30 @@ const EMPTY = {
   errors: {},
 };
 
+/** The Job ID a new posting with this title would get, "" until known. Asked shortly after typing stops. */
+export function useNextJobId(title, branchId) {
+  const [found, setFound] = useState({ key: "", id: "" });
+  const clean = title.trim();
+  const key = clean ? `${clean}|${branchId}` : "";
+  useEffect(() => {
+    if (!key) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      jobPostingApi
+        .getNextJobId({ job_title: clean, ...(branchId ? { branch_id: branchId } : {}) })
+        .then(
+          (res) => live && setFound({ key, id: bodyOf(res).job_id ?? "" }),
+          () => {}, // the box keeps its hint: the ID is still assigned on save
+        );
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [key, clean, branchId]);
+  return found.key === key ? found.id : "";
+}
+
 /** Reloaded each time the form opens, so a master added a moment ago is listed. */
 export function useJobFormOptions(open) {
   const companyId = useSessionStore((s) => s.scopeCompanyId || s.companyId);
