@@ -282,7 +282,7 @@ function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged 
             {canEdit && (
               <div className="border-border space-y-3 rounded-md border p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-semibold uppercase">Inclusions and exclusions for this month</div>
+                  <div className="text-xs font-semibold uppercase">Salary Adjustments</div>
                   {!editing && (
                     <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                       <Pencil className="h-3.5 w-3.5" /> Edit
@@ -722,7 +722,7 @@ function RunDetail({ runId, onBack, onChanged }) {
           <span className="text-muted-foreground text-xs">Waiting for Finance to confirm the salary is processed</span>
         )}
         {s === "Processed" && run.salary_processed && canSalaryProcessed && !canMarkPaid && (
-          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to mark the run paid</span>
+          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to generate the payslips</span>
         )}
         {/* HR: mark paid — this generates every employee's salary slip */}
         {canMarkPaid && s === "Processed" && run.salary_processed && (
@@ -731,15 +731,15 @@ function RunDetail({ runId, onBack, onChanged }) {
             disabled={busy}
             onClick={() =>
               setPrompt({
-                title: "Mark as paid",
+                title: "Payslip Generate",
                 label: "Payment reference (optional)",
                 required: false,
-                confirmLabel: "Mark paid",
-                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Marked as paid — salary slips generated"),
+                confirmLabel: "Payslip Generate",
+                run: (text) => act(() => payrollRunApi.pay(run.id, text), "Payslips generated — run marked as paid"),
               })
             }
           >
-            <Check className="h-4 w-4" /> Mark paid
+            <Check className="h-4 w-4" /> Payslip Generate
           </Button>
         )}
         {/* Rejected by an approver: run it again (reopen + fresh checks), then it can be submitted once more */}
@@ -941,8 +941,8 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-right">Gross</th>
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
-                  <th className="p-3 text-right">Payslip</th>
                   <th className="p-3 text-right">Action</th>
+                  <th className="p-3 text-right">Payslip</th>
                 </tr>
               </thead>
               <tbody className="divide-border divide-y">
@@ -967,6 +967,11 @@ function RunDetail({ runId, onBack, onChanged }) {
                     <td className="p-3 text-right tabular-nums">{money(l.total_deductions)}</td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(l.net)}</td>
                     <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
+                      <Button size="sm" variant="outline" onClick={() => setLineId(l.employee_id)}>
+                        <Eye className="h-3.5 w-3.5" /> View
+                      </Button>
+                    </td>
+                    <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
                       {slipsAvailable ? (
                         <Button
                           size="sm"
@@ -980,11 +985,6 @@ function RunDetail({ runId, onBack, onChanged }) {
                       ) : (
                         <span className="text-muted-foreground text-xs">Not published</span>
                       )}
-                    </td>
-                    <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
-                      <Button size="sm" variant="outline" onClick={() => setLineId(l.employee_id)}>
-                        <Eye className="h-3.5 w-3.5" /> View
-                      </Button>
                     </td>
                   </tr>
                 ))}

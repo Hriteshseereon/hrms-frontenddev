@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { exportCsv } from "@/lib/export-utils";
-import { attendanceSheetApi } from "@/api/attendanceApi";
+import { attendanceSheetApi, attendanceApi, employeeAttendanceApi } from "@/api/attendanceApi";
 import { DAY_STATUS, displayDate, hoursLabel } from "@/features/attendance/data/punch-sheet";
 
 const PERIODS = [
@@ -118,6 +118,45 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
     };
   }, [employee?.id, from, to]);
 
+  // Month wise also shows the month's present / absent totals: the same counts as the Attendance Lock screen
+  // (weekly offs, holidays and leave are not absences, which this dialog cannot tell from its own rows).
+  const [monthTotals, setMonthTotals] = useState(null);
+  const month = period === "month" ? from.slice(0, 7) : "";
+  useEffect(() => {
+    setMonthTotals(null);
+    if (!employee?.id || !month) return undefined;
+    let alive = true;
+    attendanceApi
+      .getLockSummary(month, { suppressAccessError: true })
+      .then((res) => {
+        const mine = (res?.employees ?? []).find((e) => String(e.employee_id) === String(employee.id));
+        if (alive && mine) setMonthTotals({ present: mine.present, absent: mine.absent });
+      })
+      .catch(() => {}); // the cards then show a dash
+    return () => {
+      alive = false;
+    };
+  }, [employee?.id, month]);
+
+  // The employee's weekly offs in the period (from the attendance calendar): they are not days on which
+  // attendance was expected, so "Days with attendance" leaves them out of its total.
+  const [weekOffs, setWeekOffs] = useState([]);
+  useEffect(() => {
+    setWeekOffs([]);
+    if (!employee?.id) return undefined;
+    let alive = true;
+    employeeAttendanceApi
+      .employee(employee.id, { start_date: from, end_date: to })
+      .then((res) => {
+        if (!alive) return;
+        setWeekOffs((res?.days ?? []).filter((d) => d.status === "WO").map((d) => String(d.date).slice(0, 10)));
+      })
+      .catch(() => {}); // the total then counts every day of the period
+    return () => {
+      alive = false;
+    };
+  }, [employee?.id, from, to]);
+
   const rows = useMemo(() => (data?.[view] ?? []).map(toRow), [data, view]);
   // Every date of the period gets a line, so the days without attendance are visible too.
   const lines = useMemo(() => {
@@ -130,7 +169,8 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
     return out;
   }, [rows, from, to]);
   const present = new Set(rows.map((r) => r.date)).size;
-  const dayCount = new Set(lines.map((r) => r.date)).size;
+  // every day of the period, less the weekly offs nobody worked on
+  const dayCount = new Set(lines.filter((r) => !(r.none && weekOffs.includes(r.date))).map((r) => r.date)).size;
   const total = rows.reduce((t, r) => t + (r.worked ?? 0), 0);
   const missingOut = rows.filter((r) => r.status === DAY_STATUS.noOut).length;
   const edited = rows.filter((r) => r.edited).length;
@@ -139,7 +179,7 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
   const download = () =>
     exportCsv(
       `attendance-${employee.code}-${from}-to-${to}-${view}`,
-      ["Emp code", "Employee", "Date", "Day", "First in", "Last out", "Hours", "All punches", "Location", "Status", "Edited", "Reason"],
+      ["Emp code", "Employee", "Date", "Day", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status", "Edited", "Reason"],
       lines.map((r) => [
         employee.code,
         who?.name ?? "",
@@ -200,12 +240,19 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className={cn("grid grid-cols-2 gap-3", period === "month" ? "sm:grid-cols-3 lg:grid-cols-6" : view === "original" ? "sm:grid-cols-3" : "sm:grid-cols-4")}>
           {[
             ["Days with attendance", `${present} of ${dayCount}`],
+            ...(period === "month"
+              ? [
+                  ["Total present", monthTotals?.present ?? "—"],
+                  ["Total absent", monthTotals?.absent ?? "—"],
+                ]
+              : []),
             ["Total hours", hoursLabel(total)],
             ["Missing out", missingOut],
-            ["Edited", edited],
+            // edits exist only on the updated data; the original data is never edited
+            ...(view === "original" ? [] : [["Edited", edited]]),
           ].map(([label, value]) => (
             <div key={label} className="rounded-lg border p-3">
               <div className="text-muted-foreground text-[11px] tracking-wider uppercase">{label}</div>
@@ -218,7 +265,7 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
               <tr>
-                {["Date", "Day", "First in", "Last out", "Hours", "All punches", "Location", "Status"].map((h) => (
+                {["Date", "Day", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status"].map((h) => (
                   <th key={h} className="p-2.5 text-left whitespace-nowrap">
                     {h}
                   </th>
