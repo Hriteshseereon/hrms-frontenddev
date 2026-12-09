@@ -50,16 +50,14 @@ export default function CareersShell({ company = "", theme = "#1a73e8", home, ch
   );
 }
 
+/** The dark navy-to-theme gradient of the band, shared with the buttons that should match it. */
+export const BAND_BACKGROUND =
+  "linear-gradient(115deg, #0a1424 0%, #11264a 62%, color-mix(in srgb, var(--t) 45%, #11264a) 100%)";
+
 /** The dark band under the header. */
 export function CareersBand({ children }) {
   return (
-    <section
-      className="text-white"
-      style={{
-        background:
-          "linear-gradient(115deg, #0a1424 0%, #11264a 62%, color-mix(in srgb, var(--t) 45%, #11264a) 100%)",
-      }}
-    >
+    <section className="text-white" style={{ background: BAND_BACKGROUND }}>
       <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 lg:py-11">{children}</div>
     </section>
   );

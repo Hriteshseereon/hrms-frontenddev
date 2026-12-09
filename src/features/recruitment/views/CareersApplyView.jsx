@@ -9,7 +9,6 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
-  Download,
   ExternalLink,
   FileText,
   MapPin,
@@ -38,7 +37,7 @@ import {
   getPublicJob,
   jobIdOfLink,
 } from "@/features/recruitment/integration/careersIntegration";
-import CareersShell, { CareersBand } from "@/features/recruitment/components/CareersShell";
+import CareersShell, { BAND_BACKGROUND, CareersBand } from "@/features/recruitment/components/CareersShell";
 import { careersPagePath } from "@/features/recruitment/data/careers_adapter";
 import { cn } from "@/lib/utils";
 
@@ -453,7 +452,8 @@ function CareersApply({ jobId }) {
                       <button
                         type="submit"
                         disabled={busy}
-                        className="flex-1 rounded-md bg-[var(--t)] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                        className="flex-1 rounded-md px-6 py-3 text-sm font-semibold text-white shadow-sm hover:brightness-125 disabled:opacity-60"
+                        style={{ background: BAND_BACKGROUND }}
                       >
                         {busy ? "Submitting…" : "Submit application"}
                       </button>
@@ -628,9 +628,6 @@ function JobDocument({ jd, view }) {
             <ExternalLink className="h-4 w-4" /> Open
           </a>
         )}
-        <a className={action} href={jd.downloadUrl} title={jd.name}>
-          <Download className="h-4 w-4" /> Download
-        </a>
       </div>
       {view.blocks ? (
         <div className="px-6 py-6 sm:px-8">
@@ -646,9 +643,17 @@ function JobDocument({ jd, view }) {
         />
       ) : (
         <p className="px-6 py-6 text-sm text-[#55607a] sm:px-8">
-          {view.failed
-            ? "The job description could not be shown here. Download the document to read it."
-            : "Loading the job description…"}
+          {view.failed ? (
+            <>
+              The job description could not be shown here.{" "}
+              <a className="font-medium text-[var(--t)] underline" href={jd.downloadUrl}>
+                Download the document
+              </a>{" "}
+              to read it.
+            </>
+          ) : (
+            "Loading the job description…"
+          )}
         </p>
       )}
     </section>
