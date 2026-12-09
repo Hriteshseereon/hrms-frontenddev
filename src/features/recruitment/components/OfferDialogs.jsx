@@ -171,6 +171,8 @@ function OfferForm({ a, offer, onCancel, onSent }) {
   const structures = options.structures.filter((x) => x.grade === f.grade);
   const errors = offerErrors(f, grade);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
+  // The CTC is checked against the pay grade as it is typed, not only on Send.
+  const ctcError = (tried || f.ctc.trim() !== "") && errors.ctc;
   const designations = options.designations.filter((d) => d.departmentId === f.departmentId);
   // A designation of the department named like the offer (or the job title) is picked for HR.
   useEffect(() => {
@@ -334,12 +336,13 @@ function OfferForm({ a, offer, onCancel, onSent }) {
             ))}
           </select>
         </Box>
-        <Box id="ctc" label="Annual CTC (₹)" error={tried && errors.ctc}>
+        <Box id="ctc" label="Annual CTC (₹)" error={ctcError}>
           <Input
             id="offer-ctc"
             inputMode="decimal"
             value={groupDigits(f.ctc)}
-            aria-invalid={Boolean(tried && errors.ctc)}
+            aria-invalid={Boolean(ctcError)}
+            className={ctcError ? "border-destructive focus-visible:ring-destructive" : undefined}
             onChange={(e) => set({ ctc: amountTyped(e.target.value) })}
           />
           {grade && (

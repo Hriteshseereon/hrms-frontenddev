@@ -171,12 +171,17 @@ export const latestBirthDate = () => {
   return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// `bad` / `only`: a typed character the box drops, and what to tell the person who typed it.
 const NAME = {
   keep: letters,
+  bad: /[^\p{L} .'-]/u,
+  only: "Use letters only",
   check: matches(/^\p{L}[\p{L} .'-]*$/u, "Use letters only"),
 };
 const PHONE = {
   keep: phoneKeys,
+  bad: /[^\d+\s-]/,
+  only: "Use digits only",
   check: matches(/^\+?\d{10,15}$/, "Enter a number of 10 to 15 digits"),
   mode: "tel",
 };
@@ -196,6 +201,8 @@ const WEB = {
 };
 const numberOf = (min, max, message) => ({
   keep: digits(max),
+  bad: /\D/,
+  only: "Use digits only",
   check: matches(new RegExp(`^\\d{${min},${max}}$`), message),
   mode: "numeric",
 });
@@ -224,6 +231,8 @@ export const FIELD_RULES = {
   },
   year_of_passing: {
     keep: digits(4),
+    bad: /\D/,
+    only: "Use digits only",
     check: (v) =>
       /^\d{4}$/.test(v) && v >= 1950 && v <= new Date().getFullYear()
         ? ""
@@ -234,7 +243,7 @@ export const FIELD_RULES = {
   uan_number: numberOf(12, 12, "UAN is 12 digits"),
   esic_number: numberOf(10, 10, "ESI number is 10 digits"),
   bank_account_number: numberOf(9, 18, "Account number is 9 to 18 digits"),
-  bank_account_number_again: { keep: digits(18), mode: "numeric" },
+  bank_account_number_again: { keep: digits(18), bad: /\D/, only: "Use digits only", mode: "numeric" },
   pan_number: {
     keep: code(10),
     check: matches(/^[A-Z]{5}\d{4}[A-Z]$/, "PAN looks like ABCDE1234F"),
@@ -274,6 +283,9 @@ export const fieldProblem = (name, value) =>
   value.trim() ? (FIELD_RULES[name]?.check?.(value.trim()) ?? "") : "";
 
 export const typed = (name, value) => FIELD_RULES[name]?.keep?.(value) ?? value;
+/** What to say when a character just typed was dropped from the box, or "". */
+export const droppedProblem = (name, raw) =>
+  FIELD_RULES[name]?.bad?.test(raw) ? FIELD_RULES[name].only : "";
 export const typedPrevious = (key, value) => (key === "ctc" ? amount(value) : value);
 
 /** { key: problem } of one previous employment. */
