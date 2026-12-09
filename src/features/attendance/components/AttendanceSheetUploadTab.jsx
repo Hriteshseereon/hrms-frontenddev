@@ -37,6 +37,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { cn } from "@/lib/utils";
 import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
+import { FLOW_STEP, usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
 import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
@@ -157,9 +158,12 @@ const ddmmyyyy = (iso) => iso.split("-").reverse().join("/");
 
 export function AttendanceSheetUploadTab() {
   const access = useScreenAccess("attendance.daily.attendance-upload");
-  const canUpload = access.can("Bulk Upload");
+  // Uploading and correcting the sheet is the first step of the payroll flow (Master Data → Payroll flow);
+  // without a saved flow the grants on this screen decide.
+  const flow = usePayrollFlow();
+  const canUpload = flow.can(FLOW_STEP.ATTENDANCE_UPLOAD, access.can("Bulk Upload"));
   const canExport = access.can("Export");
-  const canEdit = access.can("Edit");
+  const canEdit = flow.can(FLOW_STEP.ATTENDANCE_UPLOAD, access.can("Edit"));
   const [stored] = useState(readStore);
   const inputRef = useRef(null);
   const [files, setFiles] = useState(() => stored?.files ?? []); // [{ name, format, punches, rejected }]
