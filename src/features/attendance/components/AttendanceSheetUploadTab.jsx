@@ -39,6 +39,7 @@ import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
+import { UpdatedAttendanceDrill } from "@/features/attendance/components/UpdatedAttendanceDrill";
 import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
 import {
   DAY_STATUS,
@@ -179,6 +180,8 @@ export function AttendanceSheetUploadTab() {
   // Attendance is uploaded one day at a time: only punches of this date are reviewed.
   const [day, setDay] = useState(() => stored?.day ?? todayIso());
   const [status, setStatus] = useState("all");
+  // Updated data is opened month first: "months" (list of months) -> "dates" (dates of drill.month) -> "day" (day table)
+  const [drill, setDrill] = useState({ level: "months", month: "" });
   const [page, setPage] = useState(1);
 
   // "server" once the database endpoints answer; "local" (this browser only) otherwise.
@@ -672,6 +675,36 @@ export function AttendanceSheetUploadTab() {
             </div>
           )}
 
+          {updatedView && drill.level !== "day" ? (
+            <UpdatedAttendanceDrill
+              days={days}
+              month={drill.level === "dates" ? drill.month : ""}
+              reloadKey={reload}
+              onOpenMonth={(m) => setDrill({ level: "dates", month: m })}
+              onOpenDate={(d) => {
+                setDay(d);
+                setPage(1);
+                setDrill({ level: "day", month: d.slice(0, 7) });
+              }}
+              onBack={() => setDrill({ level: "months", month: "" })}
+            />
+          ) : (
+          <>
+          {updatedView && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setDrill({ level: "months", month: "" })}>
+                <ChevronLeft className="h-4 w-4" /> All months
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDrill({ level: "dates", month: (day || todayIso()).slice(0, 7) })}
+              >
+                <ChevronLeft className="h-4 w-4" /> Dates of this month
+              </Button>
+              <span className="text-sm font-semibold">{displayDate(day)}</span>
+            </div>
+          )}
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="border-border bg-muted/40 flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border px-3">
@@ -888,6 +921,8 @@ export function AttendanceSheetUploadTab() {
               </Button>
             </div>
           </div>
+          </>
+          )}
 
           {rejected.length > 0 && (
             <Card className="shadow-card border-destructive/30">
