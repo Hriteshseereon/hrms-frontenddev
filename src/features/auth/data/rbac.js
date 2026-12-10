@@ -54,6 +54,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "timesheet-formats": "timesheet",
   "holiday-calendars": "holidays",
   "leave-master-policy": "leavemaster",
+  "leave-flow": "leaveflow",
   "pay-grades-bands": "paygrade",
   "salary-configuration": "salaryconfig",
   "statutory-configuration": "statutory",
@@ -139,6 +140,7 @@ export const RBAC_MODULES = [
       ] },
       { key: "leave", name: "Leave", screens: [
         { key: "leave-master-policy", name: "Leave Master & Leave Policy", actions: ["Create", "View", "Edit", "Delete", "Bulk Upload"] },
+        { key: "leave-flow", name: "Leave Approval Flow — Steps by Role", actions: ["View", "Edit"] },
       ] },
       { key: "payroll-statutory", name: "Payroll & Statutory", screens: [
         { key: "pay-grades-bands", name: "Pay Grades & Bands", actions: ["Create", "View", "Edit", "Delete", "Export", "Bulk Upload"] },
