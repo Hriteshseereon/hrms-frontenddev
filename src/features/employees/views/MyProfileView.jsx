@@ -1,14 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Camera,
-  UserCircle,
-  KeyRound,
-  ShieldAlert,
-  Trash2,
-  IdCard,
-  Loader2,
-  Pencil,
-} from "lucide-react";
+import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Loader2, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -27,7 +18,6 @@ import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollTabsList } from "@/components/common/ScrollTabs";
 import {
   changeMyPassword,
-  deleteMyPhoto,
   downloadMyIdCard,
   getLoginHistory,
   getMe,
@@ -114,19 +104,6 @@ function EmpProfile() {
     } catch (err) {
       const { fields, general } = parseApiError(err);
       toast.error(fields.photo || general);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onRemove() {
-    setBusy(true);
-    try {
-      await deleteMyPhoto();
-      await reloadProfile();
-      toast.success("Profile picture removed");
-    } catch (err) {
-      toast.error(parseApiError(err).general);
     } finally {
       setBusy(false);
     }
@@ -233,11 +210,6 @@ function EmpProfile() {
               >
                 <Camera className="h-4 w-4" /> Change photo
               </Button>
-              {photo && (
-                <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>
-                  <Trash2 className="h-4 w-4" /> Remove
-                </Button>
-              )}
             </div>
           )}
         </CardContent>
