@@ -44,6 +44,7 @@ import {
   isUuid,
   listOf,
   staffName,
+  useDepartmentStaff,
   useEmployeeJobOptions,
 } from "@/features/employees/data/useEmployeeJobOptions";
 import {
@@ -151,7 +152,16 @@ import { EmployeeLeaveSheet } from "@/features/leave/components/LeavePieces";
 import { HireEmployeeDialog } from "@/features/employees/components/HireEmployeeDialog";
 import { useScope, useScopeMatch } from "@/features/organization/data/tenancy";
 import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkEmployeeImportDialog";
-import { applyInputRule, findInputError, formatAmount, plainAmount } from "@/features/employees/data/onboardingInputRules";
+import {
+  FIRST_JOB_DATE,
+  applyInputRule,
+  findInputError,
+  formatAmount,
+  lastJobDate,
+  liveInputError,
+  plainAmount,
+  trimInput,
+} from "@/features/employees/data/onboardingInputRules";
 
 function Employees() {
   const { id: presetId, onboard } = useSearch(validateSearch);
@@ -1009,8 +1019,6 @@ const FORM_TO_API = {
   github: "github_url",
   twitter: "twitter_url",
   website: "website_url",
-  yearOfPassing: "year_of_passing",
-  eduScore: "education_score",
   aadhaar: "aadhaar_number",
   pan: "pan_number",
   uan: "uan_number",
@@ -1066,11 +1074,21 @@ const LEGAL_KEYS = new Set([
   "aadhaar_card", "pan_card", "driving_license", "passport", "resume", "offer_letter", "appointment_letter",
   "educational_certificate", "address_proof", "photo", "e_signature", "employer_signature",
 ]);
-const EDUCATION_KEYS = new Set(["qualification", "institution", "year_of_passing", "education_score"]);
+
+/** An older record holds a month only: shown as the first day of a From, the last day (not past yesterday) of a To. */
+function toJobDate(value, end) {
+  if (!/^\d{4}-\d{2}$/.test(value ?? "")) return value ?? "";
+  if (!end) return `${value}-01`;
+  const [y, m] = value.split("-").map(Number);
+  const last = `${value}-${new Date(y, m, 0).getDate()}`;
+  return last > lastJobDate() ? lastJobDate() : last;
+}
+
+const EDUCATION_PARTS = ["qualification", "institution", "year", "score"];
 
 /** Which tab of the form holds an API field — used to jump to the first field the server rejected. */
 function tabOfField(key) {
-  if (/^prev\d+_/.test(key) || EDUCATION_KEYS.has(key)) return "previous";
+  if (/^(prev|edu)\d+_/.test(key)) return "previous";
   if (PERSONAL_KEYS.has(key)) return "personal";
   if (LEGAL_KEYS.has(key)) return "legal";
   if (/^bank_|^ifsc_code$|^payment_mode$|^passbook$/.test(key)) return "bank";
@@ -1107,6 +1125,64 @@ function Field({ label, children, required, field }) {
 
 
 /** `name` is the multipart field name sent to the backend (see POST /employees/form). */
+/** One row of Job & Role: a department filter and the person picked from that department. */
+function DepartmentPersonRow({
+  label,
+  field,
+  departmentLabel,
+  departments,
+  departmentId,
+  onDepartmentChange,
+  value,
+  onChange,
+  options,
+  ready,
+  noneLabel,
+  hint,
+  emptyHint,
+}) {
+  return (
+    <FieldRow>
+      <Field label={departmentLabel}>
+        <Select
+          value={departmentId || "none"}
+          onValueChange={(val) => onDepartmentChange(val === "none" ? "" : val)}
+        >
+          <SelectTrigger aria-label={departmentLabel}>
+            <SelectValue placeholder="Select department" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Select department</SelectItem>
+            {departments.map((d) => (
+              <SelectItem key={d.id} value={String(d.id)}>
+                {d.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      <Field label={label} field={field}>
+        <Select value={value || "none"} onValueChange={(val) => onChange(val === "none" ? "" : val)}>
+          <SelectTrigger aria-label={label}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{noneLabel}</SelectItem>
+            {options.map((e) => (
+              <SelectItem key={e.id} value={e.id}>
+                {staffName(e)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-muted-foreground mt-1 text-xs">
+          {!departmentId ? "Select department first." : !ready ? "Loading…" : options.length ? hint : emptyHint}
+        </p>
+      </Field>
+    </FieldRow>
+  );
+}
+
 function FileUpload({ label, hint, name, file, onSelect, onRemove, existing, onPreviewExisting }) {
   const inputRef = useRef(null);
   // The box (<label>) points at its file input explicitly: without it the label "clicks" its first button, so a box
@@ -1249,6 +1325,49 @@ function SectionTitle({ icon: Icon, title, desc }) {
   );
 }
 
+function EducationBlock({ index, number, init, onRemove }) {
+  return (
+    <Card className="shadow-card">
+      <CardContent className="space-y-4 p-4">
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-semibold">Education #{number}</div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-destructive"
+            disabled={!onRemove}
+            onClick={onRemove}
+          >
+            <Trash2 className="h-4 w-4" /> Remove
+          </Button>
+        </div>
+        <FieldRow>
+          <Field label="Qualification">
+            <Input
+              name={`edu${index}_qualification`}
+              defaultValue={init.qualification}
+              maxLength={120}
+              placeholder="B.Tech — Computer Science"
+            />
+          </Field>
+          <Field label="Institution">
+            <Input name={`edu${index}_institution`} defaultValue={init.institution} maxLength={120} placeholder="IIT Bombay" />
+          </Field>
+        </FieldRow>
+        <FieldRow>
+          <Field label="Year of Passing">
+            <Input name={`edu${index}_year`} defaultValue={init.year} inputMode="numeric" placeholder="2019" />
+          </Field>
+          <Field label="Grade / CGPA">
+            <Input name={`edu${index}_score`} defaultValue={init.score} maxLength={20} placeholder="8.4" />
+          </Field>
+        </FieldRow>
+      </CardContent>
+    </Card>
+  );
+}
+
 function PrevEmploymentBlock({ index, onRemove, init, docFiles, onSelect, onRemoveFile, onPreviewExisting }) {
   return (
     <Card className="shadow-card">
@@ -1276,10 +1395,22 @@ function PrevEmploymentBlock({ index, onRemove, init, docFiles, onSelect, onRemo
         </FieldRow>
         <FieldRow>
           <Field label="From">
-            <Input name={`prev${index}_from`} type="month" defaultValue={init?.from} />
+            <Input
+              name={`prev${index}_from`}
+              type="date"
+              min={FIRST_JOB_DATE}
+              max={lastJobDate()}
+              defaultValue={init?.from}
+            />
           </Field>
           <Field label="To">
-            <Input name={`prev${index}_to`} type="month" defaultValue={init?.to} />
+            <Input
+              name={`prev${index}_to`}
+              type="date"
+              min={FIRST_JOB_DATE}
+              max={lastJobDate()}
+              defaultValue={init?.to}
+            />
           </Field>
         </FieldRow>
         <FieldRow>
@@ -1365,9 +1496,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
   // Values the uncontrolled inputs start with when editing — the full record from GET /employees/{id}.
   const [init] = useState(() => {
-    if (!employee) return prefill?.init ?? {};
+    if (!employee) {
+      const start = prefill?.init ?? {};
+      const experience = start.experience?.map((x) => ({ ...x, from: toJobDate(x.from), to: toJobDate(x.to, true) }));
+      return { ...start, experience };
+    }
     const e = employee;
-    const edu = e.education?.[0] ?? {};
     return {
       firstName: e.first_name ?? "",
       lastName: e.last_name ?? "",
@@ -1390,10 +1524,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       github: e.github_url ?? "",
       twitter: e.twitter_url ?? "",
       website: e.website_url ?? "",
-      qualification: edu.qualification ?? "",
-      institution: edu.institution ?? "",
-      yearOfPassing: edu.year_of_passing != null ? String(edu.year_of_passing) : "",
-      eduScore: edu.score ?? "",
+      education: (e.education ?? []).map((x) => ({
+        qualification: x.qualification ?? "",
+        institution: x.institution ?? "",
+        year: x.year_of_passing != null ? String(x.year_of_passing) : "",
+        score: x.score ?? "",
+      })),
       aadhaar: e.aadhaar_number ?? "",
       pan: e.pan_number ?? "",
       uan: e.uan_number ?? "",
@@ -1436,8 +1572,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       experience: (e.previous_employments ?? []).map((x) => ({
         company: x.company_name ?? "",
         role: x.designation ?? "",
-        from: x.from_month ?? "",
-        to: x.to_month ?? "",
+        from: toJobDate(x.from_month),
+        to: toJobDate(x.to_month, true),
         ctc: x.ctc != null ? String(x.ctc) : "",
         reason: x.reason_for_leaving ?? "",
         documents: x.documents ?? [],
@@ -1449,6 +1585,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [tab, setTab] = useState("personal");
   const [prevJobs, setPrevJobs] = useState(() =>
     Array.from({ length: Math.max(1, init.experience?.length ?? 0) }, (_, i) => i + 1),
+  );
+  const [eduRows, setEduRows] = useState(() =>
+    (init.education?.length ? init.education : [{}]).map((row, i) => ({ id: i + 1, init: row })),
   );
   const formRef = useRef(null);
   const submittingRef = useRef(false);
@@ -1470,6 +1609,25 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [docFiles, setDocFiles] = useState(() => prefill?.files ?? {});
   const [existingDocs, setExistingDocs] = useState({});
   const [formErrors, setFormErrors] = useState({});
+  // Messages raised while a box is filled or left (a number in a name, a short phone number), keyed like `formErrors`.
+  const [liveErrors, setLiveErrors] = useState({});
+  const showLiveError = (input, leaving) => {
+    if (leaving) trimInput(input);
+    // A new From date can make the To date right or wrong; so can a new account number its re-entry.
+    const dependent = /^prev\d+_from$/.test(input.name)
+      ? input.name.replace(/from$/, "to")
+      : input.name === "accountNo" && "accountNo2";
+    const other = dependent && input.form?.elements.namedItem(dependent);
+    if (other?.value) showLiveError(other, true);
+    const message = liveInputError(input, leaving);
+    if (message === undefined) return;
+    const key = FORM_TO_API[input.name] ?? input.name;
+    setLiveErrors((prev) => ((prev[key] ?? "") === message ? prev : { ...prev, [key]: message }));
+  };
+  const shownErrors = { ...formErrors };
+  Object.entries(liveErrors).forEach(([key, message]) => {
+    if (message) shownErrors[key] = message;
+  });
   // Work email is generated from the organisation + employee name (locked); a duplicate bumps `emailAttempt`.
   const localOrgName = useOrgs().find((o) => o.id === orgId)?.name;
   const [apiOrgName, setApiOrgName] = useState("");
@@ -1479,7 +1637,10 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   // A saved name counts as typed, so editing an employee never overwrites it; clearing the box resumes auto-fill.
   const [bankHolderVal, setBankHolderVal] = useState(init.bankHolder ?? "");
   const [bankHolderTyped, setBankHolderTyped] = useState(!!init.bankHolder);
-  const bankHolderShown = bankHolderTyped ? bankHolderVal : `${firstNameVal} ${lastNameVal}`.trim();
+  // The holder takes letters and spaces only, so a name like O'Brien or K. Rao is filled in without the marks.
+  const bankHolderShown = bankHolderTyped
+    ? bankHolderVal
+    : `${firstNameVal} ${lastNameVal}`.replace(/[^\p{L} ]/gu, "").replace(/ +/g, " ").trim();
   const [emailAttempt, setEmailAttempt] = useState(0);
   useEffect(() => {
     if (isEdit) return undefined;
@@ -1659,34 +1820,57 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     roles: apiRoles,
     shifts,
     staff,
-    managers: deptManagers,
-    hrs: deptHrs,
-    hods: deptHods,
   } = useEmployeeJobOptions({
     deptId,
     companyId: isUuid(companyScope) ? companyScope : "",
     orgId: sessionOrgId,
   });
 
-  // Reporting Manager / HR / HOD follow the department. On edit the saved person stays listed even
-  // when they sit outside that filter, so opening or saving the form never silently drops them.
-  const pickerOptions = (rows, savedId) => {
+  // Reporting Manager / HR / HOD each have their own department filter, independent of the employee's
+  // department. null = not touched yet: an edit then opens on the saved person's department.
+  const [managerDeptPick, setManagerDeptPick] = useState(null);
+  const [hrDeptPick, setHrDeptPick] = useState(null);
+  const [hodDeptPick, setHodDeptPick] = useState(null);
+  const departmentOf = (personId) => {
+    const person = personId && staff.find((e) => e.id === personId);
+    if (!person) return "";
+    const match = departments.find(
+      (d) => String(d.id) === String(person.department_id) || d.name === person.department,
+    );
+    return match ? String(match.id) : "";
+  };
+  const managerDeptId = managerDeptPick ?? departmentOf(employee?.manager_id);
+  const hrDeptId = hrDeptPick ?? departmentOf(employee?.hr_partner_id);
+  const hodDeptId = hodDeptPick ?? departmentOf(employee?.hod_id);
+  const pickerCompanyId = isUuid(companyScope) ? companyScope : "";
+  const managerStaff = useDepartmentStaff({ deptId: managerDeptId, companyId: pickerCompanyId });
+  const hrStaff = useDepartmentStaff({ deptId: hrDeptId, companyId: pickerCompanyId, designationType: "hr" });
+  const hodStaff = useDepartmentStaff({ deptId: hodDeptId, companyId: pickerCompanyId, designationType: "hod" });
+
+  // On edit the saved person stays listed until the filter is changed, even when they are outside it,
+  // so opening or saving the form never silently drops them.
+  const pickerOptions = (rows, savedId, untouched) => {
     const list = rows.filter((e) => e.id !== employee?.id);
-    const saved = savedId && !list.some((e) => e.id === savedId) && staff.find((e) => e.id === savedId);
+    const saved =
+      untouched && savedId && !list.some((e) => e.id === savedId) && staff.find((e) => e.id === savedId);
     return saved ? [saved, ...list] : list;
   };
-  const managerOptions = pickerOptions(deptManagers, employee?.manager_id);
-  const hrOptions = pickerOptions(deptHrs, employee?.hr_partner_id);
-  const hodOptions = pickerOptions(deptHods, employee?.hod_id);
+  const managerOptions = pickerOptions(managerStaff.rows, employee?.manager_id, managerDeptPick === null);
+  const hrOptions = pickerOptions(hrStaff.rows, employee?.hr_partner_id, hrDeptPick === null);
+  const hodOptions = pickerOptions(hodStaff.rows, employee?.hod_id, hodDeptPick === null);
 
-  // A pick that no longer belongs to the chosen department is cleared.
+  // Another company has other departments and people: start the three pickers over.
+  const pickerCompanyRef = useRef(pickerCompanyId);
   useEffect(() => {
-    const keep = (rows, savedId) => (id) =>
-      !id || id === savedId || rows.some((e) => e.id === id) ? id : "";
-    setManagerId(keep(deptManagers, employee?.manager_id));
-    setHrId(keep(deptHrs, employee?.hr_partner_id));
-    setHodId(keep(deptHods, employee?.hod_id));
-  }, [deptManagers, deptHrs, deptHods, employee]);
+    if (pickerCompanyRef.current === pickerCompanyId) return;
+    pickerCompanyRef.current = pickerCompanyId;
+    setManagerDeptPick(null);
+    setHrDeptPick(null);
+    setHodDeptPick(null);
+    setManagerId(employee?.manager_id ?? "");
+    setHrId(employee?.hr_partner_id ?? "");
+    setHodId(employee?.hod_id ?? "");
+  }, [pickerCompanyId, employee]);
 
   // Default access role: the one whose name starts with "Employee".
   useEffect(() => {
@@ -1862,13 +2046,36 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       return;
     }
 
-    const fail = (msg, t) => {
+    // `name` is the box at fault: the message then shows under it as well.
+    const fail = (msg, t, name) => {
       toast.error(msg);
       setTab(t);
+      if (name) setLiveErrors((prev) => ({ ...prev, [FORM_TO_API[name] ?? name]: msg }));
     };
 
-    const inputError = findInputError(v, isEdit ? init : null);
-    if (inputError) return fail(inputError.message, inputError.tab);
+    // What the numbered boxes held when the record was opened, so an untouched one is not checked again.
+    const savedRows = {};
+    (init.experience ?? []).forEach((x, i) => {
+      savedRows[`prev${i + 1}_from`] = x.from;
+      savedRows[`prev${i + 1}_to`] = x.to;
+    });
+    (init.education ?? []).forEach((x, i) =>
+      EDUCATION_PARTS.forEach((part) => {
+        savedRows[`edu${i + 1}_${part}`] = x[part];
+      }),
+    );
+    const inputError = findInputError(v, isEdit ? { ...init, ...savedRows } : null);
+    if (inputError) return fail(inputError.message, inputError.tab, inputError.name);
+    const badDate = [...formRef.current.querySelectorAll('input[type="date"]')].find((el) => el.validity.badInput);
+    if (badDate) return fail("Enter a valid date", tabOfField(FORM_TO_API[badDate.name] ?? badDate.name));
+
+    const eduBlocks = eduRows
+      .map(({ id }) =>
+        Object.fromEntries(EDUCATION_PARTS.map((part) => [part, (v[`edu${id}_${part}`] ?? "").trim()])),
+      )
+      .filter((b) => EDUCATION_PARTS.some((part) => b[part]));
+    if (eduBlocks.some((b) => !b.qualification))
+      return fail("Education: enter the qualification for each entry you fill in", "previous");
 
     // An existing employee whose CTC and grade are both untouched is not re-checked, so an old out-of-band
     // record can still have its other details edited.
@@ -1883,16 +2090,16 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     const acct = (v.accountNo ?? "").replace(/\s+/g, "");
     const ifsc = (v.ifsc ?? "").trim().toUpperCase();
 
-    if (aadhaar && aadhaar !== employee?.aadhaar_number && !/^\d{12}$/.test(aadhaar)) return fail("Aadhaar number must be 12 digits", "legal");
+    if (aadhaar && aadhaar !== employee?.aadhaar_number && !/^[2-9]\d{11}$/.test(aadhaar)) return fail("Aadhaar number must be 12 digits and cannot start with 0 or 1", "legal");
     if (pan && pan !== employee?.pan_number && !/^[A-Z]{5}\d{4}[A-Z]$/.test(pan))
       return fail("PAN must be in the format ABCDE1234F", "legal");
     if (uan && uan !== employee?.uan_number && !/^\d{12}$/.test(uan)) return fail("UAN must be 12 digits", "legal");
     const esic = (v.esiNo ?? "").replace(/\s+/g, "");
     if (esic && esic !== employee?.esic_number && !/^\d{10}$/.test(esic)) return fail("ESIC number must be 10 digits", "legal");
-    if (acct && acct !== employee?.bank_account_number && !/^\d{9,18}$/.test(acct)) return fail("Account number must be 9–18 digits", "bank");
+    if (acct && acct !== employee?.bank_account_number && !/^\d{6,18}$/.test(acct)) return fail("Account number must be 6 to 18 digits", "bank", "accountNo");
     if (acct && acct !== (v.accountNo2 ?? "").replace(/\s+/g, ""))
-      return fail("The re-entered account number does not match", "bank");
-    if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return fail("IFSC must look like HDFC0001234", "bank");
+      return fail("The re-entered account number does not match", "bank", "accountNo2");
+    if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return fail("IFSC must look like HDFC0001234", "bank", "ifsc");
 
     let workEmail = v.workEmail?.trim() || v.personalEmail.trim();
     if (!workEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail)) {
@@ -2014,11 +2221,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       github_url: v.github || undefined,
       twitter_url: v.twitter || undefined,
       website_url: v.website || undefined,
-      qualification: v.qualification || undefined,
-      institution: v.institution || undefined,
-      year_of_passing: v.yearOfPassing || undefined,
-      education_score: v.eduScore || undefined,
-      driving_license_number: v.drivingLicence || undefined,
+      driving_license_number: v.drivingLicence?.trim() || undefined,
       passport_number: (v.passport ?? "").trim().toUpperCase() || undefined,
       bank_account_holder_name: v.bankHolder || undefined,
       bank_branch: v.bankBranch || undefined,
@@ -2066,6 +2269,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       });
     };
 
+    const addEduBlocks = (fd) =>
+      eduBlocks.forEach((b, i) =>
+        EDUCATION_PARTS.forEach((part) => b[part] && fd.append(`edu${i + 1}_${part}`, b[part])),
+      );
+
     // Append valid UUIDs only; a branch is never sent without its company.
     if (effectiveOrgId) apiFields.organization_id = effectiveOrgId;
     if (effectiveCompanyId) {
@@ -2085,26 +2293,18 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
         "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
-        "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url", "qualification", "institution",
-        "year_of_passing", "education_score", "driving_license_number", "passport_number",
+        "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url",
+        "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
         "department", "department_id", "designation", "designation_id", // department / designation are optional
       ]);
-      const edu = employee.education?.[0] ?? {};
-      const eduPrev = {
-        qualification: edu.qualification,
-        institution: edu.institution,
-        year_of_passing: edu.year_of_passing,
-        education_score: edu.score,
-      };
-      const prevValue = (key) => (key in eduPrev ? eduPrev[key] : employee[key]);
 
       Object.keys(apiFields)
         .concat([...clearable].filter((k) => !(k in apiFields)))
         .forEach((key) => {
           if (locked.has(key)) return;
           const next = String(apiFields[key] ?? "").trim();
-          const prev = String(prevValue(key) ?? "").trim();
+          const prev = String(employee[key] ?? "").trim();
           if (next === prev) return;
           // "5" and "5.0" are the same amount, but a service book number is text: "0100" is not "100".
           if (key !== "service_book_number" && key !== "biometric_code" && next !== "" && prev !== "" && !isNaN(next) && !isNaN(prev) && Number(next) === Number(prev)) return;
@@ -2165,6 +2365,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       if (prevFiles.length || (prevBlocks.length && JSON.stringify(initSig) !== JSON.stringify(nowSig))) {
         addPrevBlocks(formData);
       }
+      // Education: the same, and "null" empties the list when every entry was removed.
+      const eduSig = (rows) => JSON.stringify(rows.map((x) => EDUCATION_PARTS.map((part) => x[part] ?? "")));
+      if (eduSig(init.education ?? []) !== eduSig(eduBlocks)) {
+        if (eduBlocks.length) addEduBlocks(formData);
+        else formData.append("edu1_qualification", "null");
+      }
     } else {
       Object.entries(apiFields).forEach(([key, value]) => {
         if (value !== undefined && value !== null && String(value).trim() !== "") {
@@ -2175,6 +2381,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
         .filter((k) => k.startsWith("pc_") && tv(k) !== "")
         .forEach((k) => formData.append(k, tv(k)));
       addPrevBlocks(formData);
+      addEduBlocks(formData);
     }
 
     Object.entries(docFiles).forEach(([name, file]) => {
@@ -2303,16 +2510,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
             ? `${shiftObj.name}${shiftObj.start ? ` (${shiftObj.start} – ${shiftObj.end})` : ""}`
             : "",
         },
-        education: t("qualification")
-          ? [
-              {
-                degree: t("qualification"),
-                institute: t("institution"),
-                year: t("yearOfPassing"),
-                score: t("eduScore"),
-              },
-            ]
-          : [],
+        education: eduBlocks.map((b) => ({
+          degree: b.qualification,
+          institute: b.institution,
+          year: b.year,
+          score: b.score,
+        })),
         experience,
         other: Object.fromEntries(
           [
@@ -2398,11 +2601,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
   return (
     <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col overflow-hidden p-0">
-      <FormErrorsContext.Provider value={formErrors}>
+      <FormErrorsContext.Provider value={shownErrors}>
       <form
         ref={formRef}
         className="contents"
-        onInputCapture={applyInputRule}
+        onInputCapture={(e) => {
+          showLiveError(e.target);
+          applyInputRule(e);
+        }}
+        onBlur={(e) => showLiveError(e.target, true)}
         onSubmit={(e) => {
           e.preventDefault();
           create();
@@ -2668,7 +2875,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setPrevJobs([...prevJobs, prevJobs.length + 1])}
+                  onClick={() => setPrevJobs([...prevJobs, Math.max(0, ...prevJobs) + 1])}
                 >
                   <Plus className="h-4 w-4" /> Add Employer
                 </Button>
@@ -2705,28 +2912,39 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                 ))}
               </div>
               <Separator />
-              <SectionTitle
-                icon={GraduationCap}
-                title="Education"
-                desc="Highest qualification and certifications"
-              />
-
-              <FieldRow>
-                <Field label="Highest Qualification">
-                  <Input name="qualification" defaultValue={init.qualification} placeholder="B.Tech — Computer Science" />
-                </Field>
-                <Field label="Institution">
-                  <Input name="institution" defaultValue={init.institution} placeholder="IIT Bombay" />
-                </Field>
-              </FieldRow>
-              <FieldRow>
-                <Field label="Year of Passing">
-                  <Input name="yearOfPassing" defaultValue={init.yearOfPassing} placeholder="2019" />
-                </Field>
-                <Field label="Grade / CGPA">
-                  <Input name="eduScore" defaultValue={init.eduScore} placeholder="8.4" />
-                </Field>
-              </FieldRow>
+              <div className="flex items-center justify-between">
+                <SectionTitle icon={GraduationCap} title="Education" desc="Add the highest qualification first" />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setEduRows((rows) => [...rows, { id: Math.max(0, ...rows.map((r) => r.id)) + 1, init: {} }])
+                  }
+                >
+                  <Plus className="h-4 w-4" /> Add Education
+                </Button>
+              </div>
+              <div className="space-y-4">
+                {eduRows.map((row, i) => (
+                  <EducationBlock
+                    key={row.id}
+                    index={row.id}
+                    number={i + 1}
+                    init={row.init}
+                    onRemove={
+                      eduRows.length > 1 || isEdit
+                        ? () =>
+                            setEduRows((rows) => {
+                              const left = rows.filter((r) => r.id !== row.id);
+                              // The last one removed leaves an empty entry to type into.
+                              return left.length ? left : [{ id: row.id + 1, init: {} }];
+                            })
+                        : undefined
+                    }
+                  />
+                ))}
+              </div>
 
               <div className="flex flex-wrap justify-between pt-2">
                 <Button type="button" variant="outline" onClick={() => setTab("personal")}>
@@ -3359,83 +3577,60 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   </Select>
                 </Field>
               </FieldRow>
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <Field label="Reporting Manager (Optional)">
-                  <Select
-                    value={managerId || "none"}
-                    onValueChange={(val) => setManagerId(val === "none" ? "" : val)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select reporting manager" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No reporting manager</SelectItem>
-                      {managerOptions.map((e) => (
-                        <SelectItem key={e.id} value={e.id}>
-                          {staffName(e)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {!deptId
-                      ? "Select department first."
-                      : managerOptions.length
-                        ? "Employees of this department."
-                        : "No employees in this department."}
-                  </p>
-                </Field>
-                <Field label="Assign HR (Optional)">
-                  <Select
-                    value={hrId || "none"}
-                    onValueChange={(val) => setHrId(val === "none" ? "" : val)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select HR" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No HR assigned</SelectItem>
-                      {hrOptions.map((e) => (
-                        <SelectItem key={e.id} value={e.id}>
-                          {staffName(e)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {!deptId
-                      ? "Select department first."
-                      : hrOptions.length
-                        ? "All HR approvals raised by this employee route to their HR."
-                        : "No HR in this department."}
-                  </p>
-                </Field>
-                <Field label="HOD (Optional)">
-                  <Select
-                    value={hodId || "none"}
-                    onValueChange={(val) => setHodId(val === "none" ? "" : val)}
-                  >
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select HOD" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">No HOD assigned</SelectItem>
-                      {hodOptions.map((e) => (
-                        <SelectItem key={e.id} value={e.id}>
-                          {staffName(e)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-muted-foreground mt-1 text-xs">
-                    {!deptId
-                      ? "Select department first."
-                      : hodOptions.length
-                        ? "Head of the selected department."
-                        : "No HOD in this department."}
-                  </p>
-                </Field>
-              </div>
+              <DepartmentPersonRow
+                label="Reporting Manager (Optional)"
+                field="manager_id"
+                departmentLabel="Reporting Manager Department"
+                departments={departments}
+                departmentId={managerDeptId}
+                onDepartmentChange={(val) => {
+                  setManagerDeptPick(val);
+                  setManagerId("");
+                }}
+                value={managerId}
+                onChange={setManagerId}
+                options={managerOptions}
+                ready={managerStaff.ready}
+                noneLabel="No reporting manager"
+                hint="Employees of the selected department."
+                emptyHint="No employees in this department."
+              />
+              <DepartmentPersonRow
+                label="Assign HR (Optional)"
+                field="hr_partner_id"
+                departmentLabel="HR Department"
+                departments={departments}
+                departmentId={hrDeptId}
+                onDepartmentChange={(val) => {
+                  setHrDeptPick(val);
+                  setHrId("");
+                }}
+                value={hrId}
+                onChange={setHrId}
+                options={hrOptions}
+                ready={hrStaff.ready}
+                noneLabel="No HR assigned"
+                hint="All HR approvals raised by this employee route to their HR."
+                emptyHint="No HR in this department."
+              />
+              <DepartmentPersonRow
+                label="HOD (Optional)"
+                field="hod_id"
+                departmentLabel="HOD Department"
+                departments={departments}
+                departmentId={hodDeptId}
+                onDepartmentChange={(val) => {
+                  setHodDeptPick(val);
+                  setHodId("");
+                }}
+                value={hodId}
+                onChange={setHodId}
+                options={hodOptions}
+                ready={hodStaff.ready}
+                noneLabel="No HOD assigned"
+                hint="Head of the selected department."
+                emptyHint="No HOD in this department."
+              />
               <FieldRow>
                 <Field label="Notice Period">
                   <Select name="noticeDays" defaultValue={init.noticeDays ?? "60"}>

@@ -953,7 +953,16 @@ export function toOnboardingPrefill(offer, job, documents, post) {
       reason: text(p.reason),
     })),
   };
-  // The employee form holds one education: certificates of the added ones stay with the offer.
+  // The main education first, then the ones the candidate added.
+  init.education = [sent, ...(offer.educations ?? [])]
+    .map((e) => ({
+      qualification: text(e.qualification),
+      institution: text(e.institution),
+      year: text(e.year_of_passing),
+      score: text(e.education_score),
+    }))
+    .filter((e) => Object.values(e).some(Boolean));
+  // The employee form takes no certificate per education: those of the added ones stay with the offer.
   const files = Object.fromEntries(
     documents.filter(({ key }) => !/^edu\d/.test(key)).map(({ key, file }) => {
       const [block, ...rest] = key.split("_");
