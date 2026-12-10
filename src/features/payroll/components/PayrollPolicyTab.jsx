@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { payrollRunApi, detailText } from "@/api/payrollRunApi";
 import { useScreenActions } from "@/features/auth/data/module-access";
+import { usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 
 const inr = (n) => `₹${Number(n ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const str = (v) => (v === null || v === undefined ? "" : String(v));
@@ -83,6 +84,7 @@ const TH = "p-3 text-left";
 export function PayrollPolicyTab() {
   const policyAccess = useScreenActions("payroll.finance.wage-statutory-policy");
   const canEditPolicy = policyAccess.can("Edit");
+  const flowConfigured = usePayrollFlow().configured;
   const [policy, setPolicy] = useState(null);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState(null); // { kind: "wage" | "statutory" | "pt", ... }
@@ -142,6 +144,13 @@ export function PayrollPolicyTab() {
     <div className="space-y-5">
       {!canEditPolicy && (
         <div className="text-muted-foreground rounded-md border p-3 text-xs">You can view the policy. Your role does not have edit permission.</div>
+      )}
+
+      {flowConfigured && (
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          This company has a payroll flow (Master Data → Payroll flow). Approval is the flow's Approval step, done
+          by the roles it is given to; the approval levels and maker-checker below are not used.
+        </div>
       )}
 
       <SectionCard

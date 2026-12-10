@@ -3,10 +3,24 @@
 // (feature catalog) and tests/route-matrix.mjs (verification).
 export const PAGES = [
   {
+    // ?company=<company id>: the open jobs of that company.
+    path: "/careers",
+    shell: "bare",
+    title: "Careers",
+    load: () => import("@/features/recruitment/views/CareersListView"),
+  },
+  {
     path: "/careers/:jobId",
     shell: "bare",
     title: "Apply for a job",
     load: () => import("@/features/recruitment/views/CareersApplyView"),
+  },
+  {
+    // The same job's form in the Google Forms style.
+    path: "/careers/form/:slug/:reference",
+    shell: "bare",
+    title: "Apply for a job",
+    load: () => import("@/features/recruitment/views/ApplyFormView"),
   },
   {
     path: "/careers/apply/:slug/:reference",

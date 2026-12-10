@@ -78,6 +78,7 @@ Please change or confirm:
 | `GET /recruitment/candidate-applications/form/{job_posting_id}` | Loads the form and the job's public details (company, branch, location, department, job type, openings, experience, skills) |
 | `GET /recruitment/candidate-applications/form/{job_posting_id}/jd-file` | View or download the job description document |
 | `POST /recruitment/candidate-applications` | Submits the application with the CV |
+| `GET /recruitment/candidate-applications/careers/jobs?company_id=` | Career page (`/careers?company=<id>`): the company's jobs that are open and not past their deadline, newest first |
 
 Please change or confirm:
 
