@@ -35,23 +35,45 @@ async function getAllEmployees(params) {
   }
 }
 
-/**
- * Dropdown data for the employee Add / Edit forms, all from the backend masters.
- * `departments` is the full company list; `designations` are those of the selected department. Employees are scoped to `companyId` when given:
- *   managers — everyone in the selected department, any designation
- *   hrs      — HR-type employees of the selected department
- *   hods     — HODs of the selected department
- */
 const NO_ROWS = [];
 
+/** Active employees of one department, optionally only the HR / HOD designation holders. */
+export function useDepartmentStaff({ deptId, companyId, designationType }) {
+  const company_id = isUuid(companyId) ? companyId : "";
+  const key = `${company_id}|${deptId}`;
+  const [found, setFound] = useState({ key: "", rows: NO_ROWS });
+  useEffect(() => {
+    if (!deptId) return undefined;
+    let alive = true;
+    getAllEmployees({
+      company_id,
+      department_id: String(deptId),
+      ...(designationType ? { designation_type: designationType } : {}),
+    })
+      .then((rows) => alive && setFound({ key, rows: rows.filter((e) => e.is_active !== false) }))
+      .catch((err) => {
+        console.warn("Employee list load failed:", err);
+        if (alive) setFound({ key, rows: NO_ROWS });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [company_id, deptId, designationType, key]);
+  // Until the new department's list has arrived, nothing of the previous one is shown.
+  const ready = Boolean(deptId) && found.key === key;
+  return { rows: ready ? found.rows : NO_ROWS, ready };
+}
+
+/**
+ * Dropdown data for the employee Add / Edit forms, all from the backend masters.
+ * `departments` is the full company list; `designations` are those of the selected department.
+ * `staff` is everyone in `companyId` (the whole organisation when none is given).
+ */
 export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
   const [departments, setDepartments] = useState([]);
   const [roles, setRoles] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [staff, setStaff] = useState([]);
-  const [managers, setManagers] = useState([]);
-  const [hrs, setHrs] = useState([]);
-  const [hods, setHods] = useState([]);
   // Departments, designations and roles are per company: follow the company chosen on the form.
   const companyParams = isUuid(companyId) ? { company_id: companyId } : {};
 
@@ -126,30 +148,19 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
   const designationsReady = Boolean(deptId) && found.deptId === deptId;
   const designations = designationsReady ? found.rows : NO_ROWS;
 
+  // The whole company: to show the saved manager / HR / HOD on edit, and which department each sits in.
   useEffect(() => {
     let alive = true;
-    const load = (params, set) =>
-      getAllEmployees({ company_id: isUuid(companyId) ? companyId : "", ...params })
-        .then((rows) => alive && set(rows.filter((e) => e.is_active !== false)))
-        .catch((err) => {
-          console.warn("Employee list load failed:", err);
-          if (alive) set([]);
-        });
-    // The whole company: only to show the saved manager / HR / HOD on edit when outside the department.
-    load({}, setStaff);
-    setManagers([]);
-    setHrs([]);
-    setHods([]);
-    if (deptId) {
-      const department_id = String(deptId);
-      load({ department_id }, setManagers);
-      load({ department_id, designation_type: "hr" }, setHrs);
-      load({ department_id, designation_type: "hod" }, setHods);
-    }
+    getAllEmployees({ company_id: isUuid(companyId) ? companyId : "" })
+      .then((rows) => alive && setStaff(rows.filter((e) => e.is_active !== false)))
+      .catch((err) => {
+        console.warn("Employee list load failed:", err);
+        if (alive) setStaff([]);
+      });
     return () => {
       alive = false;
     };
-  }, [companyId, deptId]);
+  }, [companyId]);
 
-  return { departments, designations, designationsReady, roles, shifts, staff, managers, hrs, hods };
+  return { departments, designations, designationsReady, roles, shifts, staff };
 }
