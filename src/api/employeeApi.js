@@ -147,11 +147,13 @@ export async function blobErrorMessage(error, fallback) {
  * GET: Fetch complete employee profile by employee profile ID
  * Endpoint: /employees/{employeeId}
  * Note: employeeId is employee.id, NOT employee.user_id.
+ * `config`: extra axios options, e.g. { suppressAccessError: true } when the caller shows a 403 itself.
  */
-export async function getEmployeeById(employeeId) {
+export async function getEmployeeById(employeeId, config) {
   if (!employeeId) throw new Error("Employee profile ID is required.");
   const response = await SuperAdmin_axios.get(
     `/employees/${encodeURIComponent(employeeId)}`,
+    config,
   );
   return response.data;
 }
@@ -216,6 +218,23 @@ export async function patchEmployeeForm(id, formData) {
 }
 
 /**
+ * PUT: Save the employee form (fields and files) in one multipart call
+ * Endpoint: /employees/{id}/form — same rules as patchEmployeeForm: only what is sent changes, "null" clears.
+ * HR needs "employee.edit". An employee may send their own id (My Profile → Edit profile): then only the
+ * self-service fields are accepted (422 "Only HR can change this" for job, pay and HR-assigned numbers).
+ * `config`: extra axios options, e.g. { suppressAccessError: true } when the caller shows a 403 itself.
+ */
+export async function putEmployeeForm(id, formData, config) {
+  if (!id) throw new Error("Employee profile ID is required.");
+  const response = await SuperAdmin_axios.put(
+    `/employees/${encodeURIComponent(id)}/form`,
+    formData,
+    config,
+  );
+  return response.data;
+}
+
+/**
  * DELETE: Permanently delete an employee and their sign-in account
  * Endpoint: /employees/{id}
  * Admin accounts only (403 for an employee). 404 outside your scope, 400 for your own record, 409 for an admin account.
@@ -251,9 +270,10 @@ export function resolveApiUrl(url) {
  * GET: Fetch an employee's documents
  * Endpoint: /employees/{id}/documents
  */
-export async function getEmployeeDocuments(id) {
+export async function getEmployeeDocuments(id, config) {
   const response = await SuperAdmin_axios.get(
     `/employees/${encodeURIComponent(id)}/documents`,
+    config,
   );
   return response.data;
 }

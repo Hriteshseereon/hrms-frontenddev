@@ -4,12 +4,7 @@ import {
   findEmployee,
   directoryEmployees,
 } from "@/features/employees/data/employee-directory";
-import { useCurrentUser, getCurrentUser } from "@/features/auth/data/auth-session";
-import {
-  resolveAvatar,
-  setUserPrefs,
-  useUserPrefs,
-} from "@/features/administration/data/appearance";
+import { useCurrentUser } from "@/features/auth/data/auth-session";
 
 const KEY = "seereon.emp.session";
 
@@ -30,12 +25,6 @@ export function signInEmployee(email) {
   if (typeof window !== "undefined") window.localStorage.setItem(KEY, empId);
   emit();
   return empId;
-}
-
-/** Profile photo lives in the signed-in user's personalisation prefs (per user, persisted). */
-export function setEmployeeAvatar(dataUrl) {
-  setUserPrefs(getCurrentUser().id, { avatar: dataUrl, avatarStyle: "photo" });
-  emit();
 }
 
 const snapshot = () => empId;
@@ -72,8 +61,7 @@ export function useCurrentEmployee() {
   return useMemo(() => own ?? fromUser(user), [own, user]);
 }
 
+/** Picture for the top bar and dashboard: none, so they show the initials (there is no avatar personalisation). */
 export function useEmployeeAvatar() {
-  const user = useCurrentUser();
-  const prefs = useUserPrefs(user.id);
-  return resolveAvatar(user.name, prefs);
+  return null;
 }

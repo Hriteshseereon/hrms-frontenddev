@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, UserCircle, KeyRound, ShieldAlert, Trash2, Monitor, History, IdCard, Loader2 } from "lucide-react";
+import {
+  Camera,
+  UserCircle,
+  KeyRound,
+  ShieldAlert,
+  Trash2,
+  IdCard,
+  Loader2,
+  Pencil,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -10,13 +19,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { MyRecord } from "@/features/employees/components/MyRecord";
+import { EditProfileDialog } from "@/features/employees/components/EditProfileDialog";
 import { DataTable } from "@/features/employees/components/EmployeeDetail";
 import { initials } from "@/features/employees/data/employee-directory";
 import { useCurrentEmployee } from "@/features/auth/data/emp-session";
-import { PersonalisationPanel } from "@/features/profile/components/Personalisation";
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollTabsList } from "@/components/common/ScrollTabs";
-import { Palette } from "lucide-react";
 import {
   changeMyPassword,
   deleteMyPhoto,
@@ -70,6 +78,9 @@ function EmpProfile() {
   const localMustReset = usePasswordResetPending(user.id);
   const mustReset = profile ? !!profile.must_change_password : localMustReset;
   const [busy, setBusy] = useState(false);
+  // Edit profile: saving remounts My record (recordKey) so it shows the new values.
+  const [editing, setEditing] = useState(null); // the Edit profile tab to open, null = closed
+  const [recordKey, setRecordKey] = useState(0);
   // Login redirects "must change password" users here — open the Sign-in & security tab for them.
   const [tab, setTab] = useState("record");
   useEffect(() => {
@@ -78,6 +89,9 @@ function EmpProfile() {
 
   const name = profile?.full_name || fallback.name;
   const photo = resolveApiUrl(profile?.profile_photo_url);
+  // GET /me answers employee_id: null for a login with no employee record. Edit, ID card and photo all write to that
+  // record, so they are hidden (My record explains why). Until /me answers they stay, as before.
+  const linked = !profile || !!profile.employee_id;
 
   async function onPick(e) {
     const file = e.target.files?.[0];
@@ -144,34 +158,34 @@ function EmpProfile() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <UserCircle className="text-primary h-6 w-6" /> My Profile
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">My Profile</h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Your record as maintained by HR, plus your own personalisation — photo or avatar, font,
-          light / dark and background. Other record changes go through your HR team.
+          Your record and sign-in settings. You can update everything except your job details, which
+          HR keeps.
         </p>
       </div>
 
       <Card className="shadow-card">
         <CardContent className="flex flex-wrap items-center gap-5 p-5">
           <div className="relative">
-            <Avatar className="border-gold/40 h-20 w-20 border-2">
+            <Avatar className="border-border h-20 w-20 border">
               {photo && (
                 <AvatarImage src={photo} alt={name} onLoadingStatusChange={onPhotoStatus} />
               )}
-              <AvatarFallback className="bg-gradient-emerald text-xl font-semibold text-white">
+              <AvatarFallback className="bg-muted text-foreground text-xl font-semibold">
                 {initials(name)}
               </AvatarFallback>
             </Avatar>
-            <button
-              onClick={() => fileRef.current?.click()}
-              disabled={busy}
-              className="bg-gradient-emerald shadow-premium absolute -right-1 -bottom-1 grid h-8 w-8 place-items-center rounded-full text-white"
-              aria-label="Change profile picture"
-            >
-              <Camera className="h-4 w-4" />
-            </button>
+            {linked && (
+              <button
+                onClick={() => fileRef.current?.click()}
+                disabled={busy}
+                className="bg-background border-border text-foreground hover:bg-muted absolute -right-1 -bottom-1 grid h-8 w-8 place-items-center rounded-full border shadow-sm"
+                aria-label="Change profile picture"
+              >
+                <Camera className="h-4 w-4" />
+              </button>
+            )}
             <input
               ref={fileRef}
               type="file"
@@ -198,19 +212,34 @@ function EmpProfile() {
               {profile?.employee_code ? ` · ${profile.employee_code}` : ""}
             </div>
           </div>
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
-              {cardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <IdCard className="h-4 w-4" />} Download ID card
-            </Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
-              <Camera className="h-4 w-4" /> Change photo
-            </Button>
-            {photo && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>
-                <Trash2 className="h-4 w-4" /> Remove
+          {linked && (
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => setEditing("personal")}>
+                <Pencil className="h-4 w-4" /> Edit profile
               </Button>
-            )}
-          </div>
+              <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
+                {cardBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <IdCard className="h-4 w-4" />
+                )}{" "}
+                Download ID card
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => fileRef.current?.click()}
+              >
+                <Camera className="h-4 w-4" /> Change photo
+              </Button>
+              {photo && (
+                <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>
+                  <Trash2 className="h-4 w-4" /> Remove
+                </Button>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -219,27 +248,35 @@ function EmpProfile() {
           <TabsTrigger value="record">
             <UserCircle className="h-4 w-4" /> My record
           </TabsTrigger>
-          <TabsTrigger value="personalise">
-            <Palette className="h-4 w-4" /> Personalisation
-          </TabsTrigger>
           <TabsTrigger value="security">
             <KeyRound className="h-4 w-4" /> Sign-in & security
             {mustReset && (
-              <span className="bg-gold ml-1 h-2 w-2 rounded-full" aria-label="action required" />
+              <span
+                className="bg-destructive ml-1 h-2 w-2 rounded-full"
+                aria-label="action required"
+              />
             )}
           </TabsTrigger>
         </ScrollTabsList>
         <TabsContent value="record" className="pt-4">
-          <MyRecord />
-        </TabsContent>
-        <TabsContent value="personalise" className="pt-4">
-          <PersonalisationPanel />
+          <MyRecord key={recordKey} />
         </TabsContent>
         <TabsContent value="security" className="space-y-4 pt-4">
           <SecurityCard mustReset={mustReset} onChanged={reloadProfile} />
           <SessionsCard />
         </TabsContent>
       </Tabs>
+
+      <EditProfileDialog
+        open={!!editing}
+        employeeId={profile?.employee_id}
+        tab={editing ?? "personal"}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          reloadProfile();
+          setRecordKey((k) => k + 1);
+        }}
+      />
     </div>
   );
 }
@@ -299,7 +336,8 @@ function SecurityCard({ mustReset = false, onChanged }) {
   }, []);
 
   const liveNew = policyError(policy, next);
-  const liveConfirm = confirm && next !== confirm ? "New password and confirmation do not match." : "";
+  const liveConfirm =
+    confirm && next !== confirm ? "New password and confirmation do not match." : "";
 
   const submit = async () => {
     const local = {
@@ -343,11 +381,11 @@ function SecurityCard({ mustReset = false, onChanged }) {
   };
 
   return (
-    <Card className={`shadow-card ${mustReset ? "border-gold/50" : ""}`}>
+    <Card className="shadow-card">
       <CardContent className="space-y-3 p-5">
         {mustReset && (
-          <div className="border-gold/40 bg-gold/10 flex items-start gap-2 rounded-lg border p-3 text-xs">
-            <ShieldAlert className="text-gold h-4 w-4 shrink-0" />
+          <div className="border-border bg-muted/50 flex items-start gap-2 rounded-lg border p-3 text-xs">
+            <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>
               You signed in with a temporary password. Enter it as the current password and set a
               new one now — the reminder clears as soon as the change is saved.
@@ -361,9 +399,7 @@ function SecurityCard({ mustReset = false, onChanged }) {
         )}
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-[220px]">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <KeyRound className="text-primary h-4 w-4" /> Sign-in &amp; security
-            </div>
+            <h3 className="text-sm font-semibold">Change password</h3>
             <div className="text-muted-foreground mt-1 text-xs">
               Login {user.email} · {user.role}. {policyHint(policy)}
             </div>
@@ -391,7 +427,7 @@ function SecurityCard({ mustReset = false, onChanged }) {
               disabled={!!locked}
             />
             <Button
-              className="bg-gradient-emerald mt-5 h-9 text-white"
+              className="mt-5 h-9"
               disabled={!cur || !next || !confirm || saving || !!locked}
               onClick={submit}
             >
@@ -413,7 +449,8 @@ function SessionsCard() {
   const load = useCallback(async () => {
     const [s, h] = await Promise.allSettled([getMySecurity(), getLoginHistory(10)]);
     if (s.status === "fulfilled") setSec(s.value);
-    if (h.status === "fulfilled") setHistory(Array.isArray(h.value) ? h.value : (h.value?.items ?? []));
+    if (h.status === "fulfilled")
+      setHistory(Array.isArray(h.value) ? h.value : (h.value?.items ?? []));
   }, []);
   useEffect(() => {
     load();
@@ -461,11 +498,17 @@ function SessionsCard() {
               {[
                 ["Login email", sec.login_email],
                 ["Password last changed", fmtDateTime(sec.password_last_changed_at)],
-                ["Password expires", sec.password_expires_at ? fmtDateTime(sec.password_expires_at) : "Never"],
-                ["Last sign-in", `${fmtDateTime(sec.last_login_at)}${sec.last_login_ip ? ` · ${sec.last_login_ip}` : ""}`],
+                [
+                  "Password expires",
+                  sec.password_expires_at ? fmtDateTime(sec.password_expires_at) : "Never",
+                ],
+                [
+                  "Last sign-in",
+                  `${fmtDateTime(sec.last_login_at)}${sec.last_login_ip ? ` · ${sec.last_login_ip}` : ""}`,
+                ],
               ].map(([k, v]) => (
                 <div key={k}>
-                  <div className="text-muted-foreground text-[11px] tracking-wider uppercase">{k}</div>
+                  <div className="text-muted-foreground text-xs">{k}</div>
                   <div className="mt-0.5 font-medium break-words">{v || "—"}</div>
                 </div>
               ))}
@@ -477,9 +520,7 @@ function SessionsCard() {
             )}
             <div>
               <div className="mb-2 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <Monitor className="text-primary h-4 w-4" /> Active sessions
-                </div>
+                <h3 className="text-sm font-semibold">Active sessions</h3>
                 {sessions.some((s) => !s.current) && (
                   <Button
                     variant="outline"
@@ -497,7 +538,7 @@ function SessionsCard() {
                   <span key="d">
                     {s.device || "—"}
                     {s.current && (
-                      <span className="bg-primary/10 text-primary ml-2 rounded px-1.5 py-0.5 text-[10px]">
+                      <span className="bg-muted text-muted-foreground ml-2 rounded px-1.5 py-0.5 text-[10px]">
                         This device
                       </span>
                     )}
@@ -525,9 +566,7 @@ function SessionsCard() {
       {history.length > 0 && (
         <Card className="shadow-card">
           <CardContent className="space-y-3 p-5">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <History className="text-primary h-4 w-4" /> Recent sign-in activity
-            </div>
+            <h3 className="text-sm font-semibold">Recent sign-in activity</h3>
             <DataTable
               head={["When", "IP", "Device", "Result"]}
               rows={history.map((h) => [
@@ -536,7 +575,7 @@ function SessionsCard() {
                 h.device || "—",
                 <span
                   key="s"
-                  className={h.status === "success" ? "text-primary" : "text-destructive"}
+                  className={h.status === "success" ? "text-muted-foreground" : "text-destructive"}
                 >
                   {h.status === "success" ? "Success" : "Failed"}
                 </span>,
