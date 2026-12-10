@@ -330,6 +330,9 @@ export function toShareLink(applyLink, jobId) {
   return url.href;
 }
 
+/** The career page link of a job -> the link of its form in the Google Forms style (the same job, the other page). */
+export const toFormLink = (shareLink) => shareLink.replace("/careers/apply/", "/careers/form/");
+
 /**
  * The job an application link (/careers/apply/<job-title>/JOB-001) belongs to, or null. Two companies can have the same
  * path, so the domain decides between them.
@@ -834,10 +837,11 @@ export function offerErrors(f, grade) {
   if (!f.designationId) e.designationId = "Select the designation";
   if (!f.grade) e.grade = "Select the pay grade";
   if (!f.structureId) e.structureId = "Select the salary structure";
-  if (!/^\d{1,12}(\.\d{1,2})?$/.test(f.ctc.trim()) || !(Number(f.ctc) > 0))
-    e.ctc = "Enter the yearly amount in rupees";
+  // The grade's range comes first: an amount far above it gets the range message, not a format one.
+  if (!(Number(f.ctc) > 0)) e.ctc = "Enter the yearly amount in rupees";
   else if (grade && (Number(f.ctc) < grade.min || Number(f.ctc) > grade.max))
     e.ctc = `For ${grade.code} the annual CTC must be between ${inrPlain(grade.min)} and ${inrPlain(grade.max)}`;
+  else if (!/^\d{1,12}(\.\d{1,2})?$/.test(f.ctc.trim())) e.ctc = "Enter the yearly amount in rupees";
   if (!f.validUntil) e.validUntil = "Required";
   else if (f.validUntil < isoDay()) e.validUntil = "Cannot be in the past";
   else if (f.validUntil > isoDay(90)) e.validUntil = "At most 90 days from today";

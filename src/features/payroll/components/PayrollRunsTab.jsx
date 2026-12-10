@@ -1,7 +1,7 @@
 // Payroll runs on the real API: the server calculates, checks and approves; this screen only shows its numbers
 // and offers the actions the permissions / next_action allow.
 import Link from "@/lib/router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as XLSX from "xlsx";
 import {
   ArrowLeft,
@@ -39,6 +39,7 @@ import {
 import { cn } from "@/lib/utils";
 import { payrollRunApi, detailText } from "@/api/payrollRunApi";
 import { useScreenActions } from "@/features/auth/data/module-access";
+import { FLOW_STEP, usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 
 const STATUS_TONE = {
   Draft: "bg-muted text-muted-foreground border-border",
@@ -425,10 +426,10 @@ function Stepper({ run, showDecisionMessages = false, financeNote = null }) {
                   {remarks}
                 </div>
               )}
-              {/* Finance's "Process Salary" note to HR sits in the same box, under the approval remark */}
+              {/* the "salary processed" note sits in the same box, under the approval remark */}
               {financeNote && i === levels.length - 1 && (
                 <div className="mt-1 max-w-56 whitespace-normal border-t border-current/15 pt-1 text-[11px]">
-                  <div className="font-semibold">Salary processed by {financeNote.by || "Finance"}</div>
+                  <div className="font-semibold">Salary processed{financeNote.by ? ` by ${financeNote.by}` : ""}</div>
                   {financeNote.remark}
                 </div>
               )}
@@ -440,8 +441,57 @@ function Stepper({ run, showDecisionMessages = false, financeNote = null }) {
   );
 }
 
+/** The step of the payroll flow a run is waiting at (null once it is paid: every step is done). */
+function currentFlowStep(run) {
+  const s = run.status;
+  if (s === "Paid") return null;
+  if (s === "Pending Approval") return FLOW_STEP.APPROVAL;
+  if (s === "Approved") return FLOW_STEP.PAYROLL_PROCESS;
+  if (s === "Processed") return run.salary_processed ? FLOW_STEP.SALARY_SLIP : FLOW_STEP.PAYROLL_PROCESS;
+  return FLOW_STEP.PAYROLL_CREATE; // Draft, checks, or rejected and to be run again
+}
+
+/** The company's payroll flow (Master Data → Payroll flow) with this run's position in it and who does each step. */
+function FlowProgress({ run, flow }) {
+  if (!flow.steps.length) return null;
+  const current = currentFlowStep(run);
+  const currentIndex = current ? flow.steps.findIndex((step) => step.key === current) : flow.steps.length;
+  return (
+    <div className="flex flex-wrap items-stretch gap-1.5">
+      {flow.steps.map((step, i) => {
+        const done = i < currentIndex;
+        const active = i === currentIndex;
+        const roles = step.roles.map((role) => role.name).join(", ");
+        return (
+          <Fragment key={step.key}>
+            {i > 0 && <ChevronRight className="text-muted-foreground h-4 w-4 shrink-0 self-center" />}
+            <div
+              className={cn(
+                "min-w-[130px] flex-1 rounded-md border px-2.5 py-1.5 text-xs",
+                done && "border-emerald-300 bg-emerald-50 text-emerald-700",
+                active && "border-amber-300 bg-amber-50 text-amber-800",
+                !done && !active && "text-muted-foreground",
+              )}
+            >
+              <div className="flex items-center gap-1 font-semibold">
+                {done && <Check className="h-3.5 w-3.5" />}
+                {step.order}. {step.label}
+              </div>
+              <div className="text-[11px]">
+                {roles || "Admin"}
+                {active && flow.mySteps && (flow.mySteps.includes(step.key) ? " · your turn" : " · waiting")}
+              </div>
+            </div>
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function RunDetail({ runId, onBack, onChanged }) {
   const payrollAccess = useScreenActions("payroll.finance.payroll-run");
+  const flow = usePayrollFlow();
   const [run, setRun] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -604,16 +654,32 @@ function RunDetail({ runId, onBack, onChanged }) {
   if (!run) return <Skeleton className="h-64 w-full" />;
 
   const s = run.status;
-  const canEditPayroll = payrollAccess.can("Edit");
-  const canApproveP = payrollAccess.can("Approve");
-  const canRejectPayroll = payrollAccess.can("Reject");
-  const canReopen = payrollAccess.can("Reopen");
-  const canProcess = payrollAccess.can("Process");
-  // Finance tells HR the salary is processed; HR then marks the run paid (two actions of the Payroll screen)
-  const canSalaryProcessed = payrollAccess.can("Salary Processed");
-  const canMarkPaid = payrollAccess.can("Mark as Paid");
-  const canPublishPayslips = payrollAccess.can("Publish");
+  // Each button belongs to a step of the payroll flow (Master Data → Payroll flow): the flow says who may do it,
+  // whatever the role is called. Until the company saves a flow, the action ticked on the Payroll screen of the
+  // role decides, as before.
+  const canEditPayroll = flow.can(FLOW_STEP.PAYROLL_CREATE, payrollAccess.can("Edit"));
+  const canApproveP = flow.can(FLOW_STEP.APPROVAL, payrollAccess.can("Approve"));
+  const canRejectPayroll = flow.can(FLOW_STEP.APPROVAL, payrollAccess.can("Reject"));
+  const canReopen = flow.can(FLOW_STEP.PAYROLL_CREATE, payrollAccess.can("Reopen"));
+  const canProcess = flow.can(FLOW_STEP.PAYROLL_PROCESS, payrollAccess.can("Process"));
+  // Only without a saved flow: the processing side confirms the salary is processed before the slips are generated
+  const canSalaryProcessed = flow.can(FLOW_STEP.PAYROLL_PROCESS, payrollAccess.can("Salary Processed"));
+  const canMarkPaid = flow.can(FLOW_STEP.SALARY_SLIP, payrollAccess.can("Mark as Paid"));
+  const canPublishPayslips = flow.can(FLOW_STEP.SALARY_SLIP, payrollAccess.can("Publish"));
   const next = run.next_action ?? {};
+  // The step the run is waiting at, and whether it is the signed-in user's to do; otherwise the screen says
+  // which role it is waiting for (by the flow's own role names).
+  const waitingStep = currentFlowStep(run);
+  const myTurn = {
+    [FLOW_STEP.PAYROLL_CREATE]: s === "Rejected" ? canReopen : canEditPayroll,
+    [FLOW_STEP.APPROVAL]: Boolean(next.can_act) && (canApproveP || canRejectPayroll),
+    [FLOW_STEP.PAYROLL_PROCESS]: s === "Approved" ? canProcess : canSalaryProcessed,
+    [FLOW_STEP.SALARY_SLIP]: canMarkPaid,
+  }[waitingStep];
+  const waitingFor = waitingStep && !myTurn
+    ? `Waiting for ${flow.rolesOf(waitingStep) || "the role assigned to this step"}${flow.labelOf(waitingStep) ? ` — ${flow.labelOf(waitingStep)}` : ""}`
+    : "";
+  const slipRoles = flow.rolesOf(FLOW_STEP.SALARY_SLIP);
   // Checks that already passed are not run again (that would drop the overrides); otherwise they run first and
   // the run is submitted only when none of them blocks it.
   const submitForApproval = () =>
@@ -629,8 +695,7 @@ function RunDetail({ runId, onBack, onChanged }) {
       return payrollRunApi.submit(run.id);
     }, "Submitted for approval");
   const t = run.totals ?? {};
-  // The history entry Finance writes when it informs HR that the salary is processed (latest one); it is shown
-  // inside the approval box, which only HR sees.
+  // The history entry written when the salary is confirmed processed (latest one); shown inside the approval box.
   const financeNote = (run.history ?? []).filter((h) => h.action === "Salary processed").at(-1);
 
   return (
@@ -645,6 +710,8 @@ function RunDetail({ runId, onBack, onChanged }) {
           Pay date {run.pay_date} · prepared by {run.prepared_by?.name ?? "—"}
         </span>
       </div>
+
+      <FlowProgress run={run} flow={flow} />
 
       {!run.attendance_locked && (
         <div className="flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -700,7 +767,7 @@ function RunDetail({ runId, onBack, onChanged }) {
             <Check className="h-4 w-4" /> Process payroll
           </Button>
         )}
-        {/* Finance: tell HR the salary is processed (the note shows in History) */}
+        {/* Without a saved flow: confirm the salary is processed (the note shows in History) */}
         {canSalaryProcessed && s === "Processed" && !run.salary_processed && (
           <Button
             size="sm"
@@ -708,23 +775,19 @@ function RunDetail({ runId, onBack, onChanged }) {
             onClick={() =>
               setPrompt({
                 title: "Process Salary",
-                label: "Note for HR",
+                label: slipRoles ? `Note for ${slipRoles}` : "Note",
                 required: true,
-                confirmLabel: "Inform HR",
-                run: (text) => act(() => payrollRunApi.salaryProcessed(run.id, text), "HR informed — salary processed"),
+                confirmLabel: "Confirm",
+                run: (text) => act(() => payrollRunApi.salaryProcessed(run.id, text), "Salary processed — the payslips can now be generated"),
               })
             }
           >
             <Send className="h-4 w-4" /> Process Salary
           </Button>
         )}
-        {s === "Processed" && !run.salary_processed && canMarkPaid && !canSalaryProcessed && (
-          <span className="text-muted-foreground text-xs">Waiting for Finance to confirm the salary is processed</span>
-        )}
-        {s === "Processed" && run.salary_processed && canSalaryProcessed && !canMarkPaid && (
-          <span className="text-muted-foreground text-xs">HR informed — waiting for HR to generate the payslips</span>
-        )}
-        {/* HR: mark paid — this generates every employee's salary slip */}
+        {/* not this user's step: say which role the run is waiting for */}
+        {waitingFor && <span className="text-muted-foreground self-center text-xs">{waitingFor}</span>}
+        {/* Salary slip step: mark paid — this generates every employee's salary slip */}
         {canMarkPaid && s === "Processed" && run.salary_processed && (
           <Button
             size="sm"
@@ -806,9 +869,8 @@ function RunDetail({ runId, onBack, onChanged }) {
               {slipsPublished ? "Salary slips generated" : "Generate salary slips"}
             </Button>
           )}
-          {/* the approval box is for HR; the Finance portal does not show it */}
-          {/* and only once the run is submitted: before that nothing is pending with an approver */}
-          {!(canSalaryProcessed && !canMarkPaid) && !EDITABLE.includes(s) && (
+          {/* the approval box, once the run is submitted: before that nothing is pending with an approver */}
+          {!EDITABLE.includes(s) && (
             <Stepper run={run} showDecisionMessages financeNote={financeNote} />
           )}
           {["Processed", "Paid"].includes(s) && payrollAccess.can("Export") && (
@@ -1142,7 +1204,8 @@ function RunDetail({ runId, onBack, onChanged }) {
 
 export function PayrollRunsTab() {
   const payrollAccess = useScreenActions("payroll.finance.payroll-run");
-  const canCreatePayroll = payrollAccess.can("Create");
+  const flow = usePayrollFlow();
+  const canCreatePayroll = flow.can(FLOW_STEP.PAYROLL_CREATE, payrollAccess.can("Create"));
   const [status, setStatus] = useState("");
   const [period, setPeriod] = useState("");
   const [defaultPeriodLoaded, setDefaultPeriodLoaded] = useState(false);

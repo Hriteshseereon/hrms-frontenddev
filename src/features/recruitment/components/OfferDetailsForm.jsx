@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import {
   acceptOf,
   DETAIL_SECTIONS,
+  droppedProblem,
   FIELD_RULES,
   fieldProblem,
   fileProblem,
@@ -161,16 +162,43 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  const change = (name, value) => {
+  /** The re-entered account number: while it is typed only a wrong digit counts, afterwards the whole number. */
+  const accountAgain = (all, whole) => {
+    const account = all.bank_account_number.trim();
+    const again = all.bank_account_number_again.trim();
+    const wrong = account && again && (whole ? again !== account : !account.startsWith(again));
+    return { bank_account_number_again: wrong ? "The account numbers do not match" : undefined };
+  };
+  // Every box is checked as it is typed: the message under it appears and goes with each key.
+  const change = (name, raw) => {
+    const value = typed(name, raw);
+    const all = { ...values, [name]: value };
+    const emptied = offer.required.includes(name) && !value.trim() && !offer.masked[name];
     setDirty(true);
-    setValues((v) => ({ ...v, [name]: value }));
-    setErrors((e) => ({ ...e, [name]: undefined }));
+    setValues(all);
+    setErrors((e) => ({
+      ...e,
+      [name]:
+        fieldProblem(name, value) ||
+        (emptied ? "This is required" : "") ||
+        droppedProblem(name, raw) ||
+        undefined,
+      ...(name === "bank_account_number" && accountAgain(all, true)),
+      ...(name === "bank_account_number_again" &&
+        !droppedProblem(name, raw) &&
+        accountAgain(all, false)),
+    }));
   };
   const changeRow = (index, key, text) => {
     setDirty(true);
     const value = typedPrevious(key, text);
-    setPrevious((rows) => rows.map((r) => (r.index === index ? { ...r, [key]: value } : r)));
-    setErrors((e) => ({ ...e, [`prev${index}_${key}`]: undefined }));
+    const rows = previous.map((r) => (r.index === index ? { ...r, [key]: value } : r));
+    const found = previousProblems(rows.find((r) => r.index === index));
+    setPrevious(rows);
+    setErrors((e) => ({
+      ...e,
+      ...Object.fromEntries(PREVIOUS_FIELDS.map(([k]) => [`prev${index}_${k}`, found[k]])),
+    }));
   };
   const pick = (key, file, input) => {
     const problem = file ? fileProblem(key, file) : "";
@@ -193,8 +221,14 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
   const changeEducation = (index, key, text) => {
     setDirty(true);
     const value = typed(key, text);
-    setEducations((rows) => rows.map((r) => (r.index === index ? { ...r, [key]: value } : r)));
-    setErrors((e) => ({ ...e, [`edu${index}_${key}`]: undefined }));
+    const rows = educations.map((r) => (r.index === index ? { ...r, [key]: value } : r));
+    const found = educationProblems(rows.find((r) => r.index === index));
+    setEducations(rows);
+    setErrors((e) => ({
+      ...e,
+      ...Object.fromEntries(EDUCATION_FIELDS.map(([k]) => [`edu${index}_${k}`, found[k]])),
+      ...(!found[key] && { [`edu${index}_${key}`]: droppedProblem(key, text) || undefined }),
+    }));
   };
   const addEducation = () => {
     setDirty(true);
@@ -288,11 +322,15 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
       id: name,
       value: values[name],
       "aria-invalid": Boolean(errors[name]),
-      onChange: (e) => change(name, typed(name, e.target.value)),
-      onBlur: () => {
-        const problem = fieldProblem(name, values[name]);
-        if (problem) setErrors((e) => ({ ...e, [name]: problem }));
-      },
+      onChange: (e) => change(name, e.target.value),
+      onBlur: () =>
+        setErrors((e) => {
+          const problem = fieldProblem(name, values[name]);
+          if (problem) return { ...e, [name]: problem };
+          if (name === "bank_account_number_again") return { ...e, ...accountAgain(values, true) };
+          // "Use letters only" was about a key that is no longer in the box.
+          return e[name] && e[name] === FIELD_RULES[name]?.only ? { ...e, [name]: undefined } : e;
+        }),
     };
     return (
       <div key={name} className={cn("space-y-1", type === "area" && "sm:col-span-2")}>

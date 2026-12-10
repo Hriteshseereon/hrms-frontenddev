@@ -7,6 +7,7 @@ import { useScreenActions } from "@/features/auth/data/module-access";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
 import { PayrollAttendanceLockPanel } from "@/features/payroll/components/PayrollAttendanceLockPanel";
+import { FLOW_STEP, usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 import { AttendanceAutoLockCard } from "@/features/attendance/components/AttendanceAutoLockCard";
 
 const allEmployeeRows = (response) => {
@@ -32,7 +33,8 @@ export function AttendancePayrollLockTab() {
   const [period, setPeriod] = useState(currentPeriod);
   const [employees, setEmployees] = useState([]);
   const [employeeError, setEmployeeError] = useState("");
-  const canLock = lockAccess.can("Lock");
+  // Locking is a step of the payroll flow (Master Data → Payroll flow); without a saved flow the Lock grant decides
+  const canLock = usePayrollFlow().can(FLOW_STEP.ATTENDANCE_LOCK, lockAccess.can("Lock"));
 
   useEffect(() => {
     let cancelled = false;

@@ -100,6 +100,7 @@ import {
   StatePolicyTab,
   StatutoryConfigTab,
 } from "@/features/payroll/components/PolicyTabs";
+import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1898,17 +1899,23 @@ const GROUPS = [
       //   icon: Coins,
       //   perm: "payroll.manage",
       // },
+      // {
+      //   key: "statutory",
+      //   label: "Statutory configuration — PF methods, ESI, TDS",
+      //   icon: ShieldCheck,
+      //   perm: "statutory.configure",
+      // },
+      // {
+      //   key: "states",
+      //   label: "State policies — PT, LWF, minimum wage",
+      //   icon: MapPinned,
+      //   perm: "statutory.configure",
+      // },
       {
-        key: "statutory",
-        label: "Statutory configuration — PF methods, ESI, TDS",
-        icon: ShieldCheck,
-        perm: "statutory.configure",
-      },
-      {
-        key: "states",
-        label: "State policies — PT, LWF, minimum wage",
-        icon: MapPinned,
-        perm: "statutory.configure",
+        key: "payrollflow",
+        label: "Payroll flow — steps by role",
+        icon: GitBranch,
+        perm: "payroll.manage",
       },
       // HIDDEN (go-live): Insurance & benefit plans
       // { key: "insurance", label: "Insurance & benefit plans", icon: ShieldPlus },
@@ -2430,6 +2437,8 @@ function Masters() {
           {tab === "statutory" && <StatutoryConfigTab />}
 
           {tab === "states" && <StatePolicyTab />}
+
+          {tab === "payrollflow" && <PayrollFlowTab />}
 
           {/* HIDDEN (go-live): Insurance & benefit plans
           {tab === "insurance" && (
