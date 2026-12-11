@@ -32,6 +32,9 @@ export const deleteMyPhoto = async () => (await SuperAdmin_axios.delete("/me/pho
 /** The signed-in employee's own ID card (PDF, front + back). Returns the axios response (blob + headers). */
 export const downloadMyIdCard = async () => SuperAdmin_axios.get("/me/id-card", { responseType: "blob" });
 
+/** The signed-in employee's own visiting card (PDF, front + back). Employee portal only; there is no admin route. */
+export const downloadMyVisitingCard = async () => SuperAdmin_axios.get("/me/visiting-card", { responseType: "blob" });
+
 export const getPasswordPolicy = async () => (await SuperAdmin_axios.get("/auth/password-policy")).data;
 
 export const changeMyPassword = async (body) =>

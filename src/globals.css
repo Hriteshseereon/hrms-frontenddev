@@ -260,6 +260,14 @@ body {
   overflow-x: clip;
   max-width: 100%;
 }
+/* No sideways jump: the scrollbar's space is always kept (short tabs have none to show), and an open dialog or
+   dropdown must not add that width again as a margin (Radix's scroll lock does). */
+html {
+  scrollbar-gutter: stable;
+}
+html body[data-scroll-locked] {
+  margin-right: 0 !important;
+}
 main {
   min-width: 0;
 }

@@ -7,6 +7,7 @@ import { useScreenActions } from "@/features/auth/data/module-access";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
 import { PayrollAttendanceLockPanel } from "@/features/payroll/components/PayrollAttendanceLockPanel";
+import { FLOW_STEP, usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 import { AttendanceAutoLockCard } from "@/features/attendance/components/AttendanceAutoLockCard";
 
 const allEmployeeRows = (response) => {
@@ -32,7 +33,8 @@ export function AttendancePayrollLockTab() {
   const [period, setPeriod] = useState(currentPeriod);
   const [employees, setEmployees] = useState([]);
   const [employeeError, setEmployeeError] = useState("");
-  const canLock = lockAccess.can("Lock");
+  // Locking is a step of the payroll flow (Master Data → Payroll flow); without a saved flow the Lock grant decides
+  const canLock = usePayrollFlow().can(FLOW_STEP.ATTENDANCE_LOCK, lockAccess.can("Lock"));
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +59,9 @@ export function AttendancePayrollLockTab() {
         }
         if (!cancelled) setEmployees(all);
       } catch (error) {
-        if (!cancelled)
+        // The employee list is optional here: the attendance summary already carries the employees of the month.
+        // A role without the Employees screen is refused (403); that is not an error of the lock.
+        if (!cancelled && error?.response?.status !== 403)
           setEmployeeError(
             error?.response?.data?.detail ??
               error?.message ??
@@ -90,10 +94,7 @@ export function AttendancePayrollLockTab() {
               aria-label="Attendance month for payroll lock"
             />
           </div>
-          <div className="text-muted-foreground text-xs">
-            {employees.length} employee(s) loaded from the employee API
-            {employeeError && <div className="text-destructive mt-1">{employeeError}</div>}
-          </div>
+          {employeeError && <div className="text-destructive text-xs">{employeeError}</div>}
         </CardContent>
       </Card>
       <PayrollAttendanceLockPanel

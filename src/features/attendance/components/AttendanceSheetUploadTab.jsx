@@ -14,7 +14,6 @@ import {
   Search,
   Download,
   AlertTriangle,
-  Pencil,
   Check,
   RotateCcw,
   History,
@@ -39,6 +38,7 @@ import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
+import { UpdatedAttendanceDrill } from "@/features/attendance/components/UpdatedAttendanceDrill";
 import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
 import {
   DAY_STATUS,
@@ -90,6 +90,7 @@ const fromServerRow = (o) => {
     // The row has the same id in attendance_records (original) and attendance_sheet_updated (modified).
     key: o.key ?? `${o.emp_code}|${date}`,
     code: String(o.emp_code ?? ""),
+    name: String(o.employee_name ?? ""),
     employeeId: o.employee_id ?? null,
     date,
     punches,
@@ -161,6 +162,7 @@ export function AttendanceSheetUploadTab() {
   const canEdit = access.can("Edit");
   const [stored] = useState(readStore);
   const inputRef = useRef(null);
+  const dayInputRef = useRef(null); // file picker of "Upload Excel for this day" (updated data)
   const [files, setFiles] = useState(() => stored?.files ?? []); // [{ name, format, punches, rejected }]
   // Revisions on top of the sheet, oldest first: row key ("code|date") -> [{ inTime, outTime, reason, by, at, reverted }].
   const [corrections, setCorrections] = useState(() => stored?.corrections ?? {});
@@ -170,6 +172,7 @@ export function AttendanceSheetUploadTab() {
   const [person, setPerson] = useState(null); // employee whose day / week / month window is open: { id, code }
   const userName = useSessionStore((s) => s.fullName) || "You";
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(""); // month (YYYY-MM) or day whose updated data is being overwritten by a file
   const [uploadPeriod, setUploadPeriod] = useState(""); // "day" | "week" | "month": chosen before the file
   const [uploadDate, setUploadDate] = useState(todayIso); // the day, the week's from date, or a date in the month
   const [uploadTo, setUploadTo] = useState(() => addDays(todayIso(), 6)); // week wise: the to date
@@ -178,6 +181,8 @@ export function AttendanceSheetUploadTab() {
   // Attendance is uploaded one day at a time: only punches of this date are reviewed.
   const [day, setDay] = useState(() => stored?.day ?? todayIso());
   const [status, setStatus] = useState("all");
+  // Updated data is opened month first: "months" (list of months) -> "dates" (dates of drill.month) -> "day" (day table)
+  const [drill, setDrill] = useState({ level: "months", month: "" });
   const [page, setPage] = useState(1);
 
   // "server" once the database endpoints answer; "local" (this browser only) otherwise.
@@ -276,7 +281,7 @@ export function AttendanceSheetUploadTab() {
         (r) =>
           (status === "all" ||
             (status === "extra" ? r.extra : status === "corrected" ? r.corrected : r.status === status)) &&
-          (!q || r.code.toLowerCase().includes(q.trim().toLowerCase())),
+          (!q || `${r.code} ${r.name ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())),
       ),
     [viewRows, status, q],
   );
@@ -382,6 +387,28 @@ export function AttendanceSheetUploadTab() {
     }
   }
 
+  // Upload Excel on the Updated data table: the file overwrites the updated data of that month, or of that day only.
+  // Original data stays as uploaded; every changed row gets an entry in its history.
+  async function uploadUpdated(file, period, date) {
+    const label = period === "month" ? date.slice(0, 7) : date;
+    setUpdating(label);
+    try {
+      const res = await attendanceSheetApi.uploadUpdated(file, period, date);
+      setServerRejected((res.rejected ?? []).map((line) => ({ ...line, file: file.name })));
+      setReload((n) => n + 1);
+      const where = period === "month" ? "this month" : displayDate(date);
+      toast.success(
+        `${res.updated ?? 0} row(s) of ${where} overwritten from ${file.name}` +
+          (res.unchanged ? `, ${res.unchanged} already the same` : ""),
+      );
+      if (res.skipped) toast.warning(`${res.skipped} row(s) of the file were not used. See the list below the table.`);
+    } catch (error) {
+      toast.error(`${file.name}: ${errorText(error)}`);
+    } finally {
+      setUpdating("");
+    }
+  }
+
   // Adds one revision to a row (never replaces an earlier one). `reverted` puts the original sheet times back in force.
   const addRevision = async (key, { inTime = "", outTime = "", reason, reverted = false }) => {
     const revision = { inTime, outTime, reason, reverted, by: userName, at: new Date().toISOString() };
@@ -438,9 +465,10 @@ export function AttendanceSheetUploadTab() {
   const downloadAttendance = () =>
     exportCsv(
       `attendance-${day}`,
-      ["Emp code", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
+      ["Emp code", "Employee", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
       rows.map((r) => [
         r.code,
+        r.name ?? "",
         displayDate(r.date),
         (r.corrected ? r.sheetIn : r.inTime) ?? "",
         (r.corrected ? r.sheetOut : r.outTime) ?? "",
@@ -670,6 +698,64 @@ export function AttendanceSheetUploadTab() {
             </div>
           )}
 
+          {updatedView && drill.level !== "day" ? (
+            <UpdatedAttendanceDrill
+              days={days}
+              month={drill.level === "dates" ? drill.month : ""}
+              reloadKey={reload}
+              canUpload={server && canEdit}
+              onUpload={uploadUpdated}
+              uploading={updating}
+              onOpenMonth={(m) => setDrill({ level: "dates", month: m })}
+              onOpenDate={(d) => {
+                setDay(d);
+                setPage(1);
+                setDrill({ level: "day", month: d.slice(0, 7) });
+              }}
+              onBack={() => setDrill({ level: "months", month: "" })}
+            />
+          ) : (
+          <>
+          {updatedView && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setDrill({ level: "months", month: "" })}>
+                <ChevronLeft className="h-4 w-4" /> All months
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDrill({ level: "dates", month: (day || todayIso()).slice(0, 7) })}
+              >
+                <ChevronLeft className="h-4 w-4" /> Dates of this month
+              </Button>
+              <span className="text-sm font-semibold">{displayDate(day)}</span>
+              {server && mayEdit && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    title="Upload an Excel for this day: it overwrites the updated data of this day only"
+                    disabled={Boolean(updating)}
+                    onClick={() => dayInputRef.current?.click()}
+                  >
+                    <UploadCloud className="h-4 w-4" /> {updating === day ? "Uploading…" : "Upload Excel for this day"}
+                  </Button>
+                  <input
+                    ref={dayInputRef}
+                    type="file"
+                    accept=".xlsx,.csv,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) uploadUpdated(file, "day", day);
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          )}
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="border-border bg-muted/40 flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border px-3">
@@ -680,7 +766,7 @@ export function AttendanceSheetUploadTab() {
                     setQ(e.target.value);
                     setPage(1);
                   }}
-                  placeholder="Search employee code…"
+                  placeholder="Search employee name or code…"
                   className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
                 />
               </div>
@@ -723,7 +809,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Emp code", "Date", "First in", "Last out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
+                    {["Employee", "Date", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -742,19 +828,21 @@ export function AttendanceSheetUploadTab() {
                     const edit = updatedView && editing?.key === r.key ? editing : null;
                     return (
                     <tr key={r.key} className={cn("hover:bg-muted/30", edit && "bg-primary/5")}>
-                      <td className="p-3 font-medium">
+                      <td className="p-3 whitespace-nowrap">
                         {r.employeeId ? (
                           <button
                             type="button"
-                            className="text-primary hover:underline"
+                            className="text-primary text-left font-medium hover:underline"
                             title="Day wise, week wise and month wise attendance of this employee"
                             onClick={() => setPerson({ id: r.employeeId, code: r.code })}
                           >
-                            {r.code}
+                            {r.name || r.code}
                           </button>
                         ) : (
-                          r.code
+                          <span className="font-medium">{r.name || r.code}</span>
                         )}
+                        {/* the code sits under the name, as on the Employees list */}
+                        {r.name && <div className="text-muted-foreground text-xs">Emp ID: {r.code}</div>}
                       </td>
                       <td className="p-3 whitespace-nowrap">{displayDate(r.date)}</td>
                       <td className="p-3">
@@ -829,16 +917,6 @@ export function AttendanceSheetUploadTab() {
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8"
-                                onClick={() =>
-                                  setEditing({ key: r.key, inTime: r.inTime ?? "", outTime: r.outTime ?? "", reason: "" })
-                                }
-                              >
-                                <Pencil className="h-3.5 w-3.5" /> Edit
-                              </Button>
                               {r.history.length > 0 && (
                                 <Button size="sm" variant="ghost" className="h-8" onClick={() => setHistoryKey(r.key)}>
                                   <History className="h-3.5 w-3.5" /> History
@@ -884,6 +962,8 @@ export function AttendanceSheetUploadTab() {
               </Button>
             </div>
           </div>
+          </>
+          )}
 
           {rejected.length > 0 && (
             <Card className="shadow-card border-destructive/30">

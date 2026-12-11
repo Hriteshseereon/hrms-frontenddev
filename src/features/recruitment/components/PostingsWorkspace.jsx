@@ -17,6 +17,7 @@ import {
   PowerOff,
   ExternalLink,
   ClipboardList,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,8 +39,22 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
-import { apiErrorText, jdField, statusField } from "@/features/recruitment/data/job_posting_adapter";
 import {
+  apiErrorText,
+  isoDay,
+  jdField,
+  statusField,
+} from "@/features/recruitment/data/job_posting_adapter";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  applyPageOf,
   copyApplyLink,
   deleteJob,
   downloadJd,
@@ -56,9 +71,14 @@ import {
   range,
   ViewJobDialog,
 } from "@/features/recruitment/components/JobDialogs";
-import { useApplicants, useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
+import {
+  companyKeyOf,
+  useApplicants,
+  useScopedJobPosts,
+} from "@/features/recruitment/data/recruitment-engine";
+import { careersPagePath } from "@/features/recruitment/data/careers_adapter";
+import { useSessionStore } from "@/features/auth/data/session-store";
 import Link, { useRouter } from "@/lib/router";
-import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import { cn } from "@/lib/utils";
 
 const POST_STATUSES = ["Open", "On Hold", "Closed"];
@@ -132,19 +152,21 @@ export function PostingsWorkspace() {
   const openFull = (p, show) =>
     run(p, async () => show(await fetchJob(p.id)), "Could not open the job.");
 
-  const setStatusOf = (p, next) =>
+  const [extending, setExtending] = useState(null); // job to activate whose deadline is over
+  const save = (p, fields) =>
     run(
       p,
       async () => {
-        const row = await updateJob(p.id, statusField(next));
-        if (next === "Open" && row.deadline && row.deadline < new Date().toISOString().slice(0, 10))
-          toast.warning(
-            `${row.code} is open, but its deadline has passed. Edit it to accept applications.`,
-          );
-        else toast.success(`${row.title} is now ${row.status.toLowerCase()}`);
+        const row = await updateJob(p.id, fields);
+        toast.success(`${row.title} is now ${row.status.toLowerCase()}`);
       },
       "The status could not be changed.",
     );
+  const setStatusOf = (p, next) => {
+    // Activating after the deadline asks for a new one first.
+    if (next === "Open" && p.deadline && p.deadline < isoDay()) return setExtending(p);
+    return save(p, statusField(next));
+  };
 
   const confirmDelete = (p) =>
     run(
@@ -174,6 +196,7 @@ export function PostingsWorkspace() {
   const countOf = (st) =>
     st === "all" ? rows.length : rows.filter((p) => (p.status ?? "Open") === st).length;
   const applicantsOf = (id) => applicants.filter((a) => a.jobId === id && a.stage !== "Rejected");
+  const company = useSessionStore(companyKeyOf);
 
   function download(p) {
     const blob = new Blob([applicationFormHtml(p)], { type: "text/html" });
@@ -186,10 +209,10 @@ export function PostingsWorkspace() {
     toast.success("Application form downloaded");
   }
 
-  async function copyLink(p) {
+  async function copyLink(p, form) {
     try {
-      await copyApplyLink(p.id);
-      toast.success("Apply link copied");
+      await copyApplyLink(p.id, form);
+      toast.success(form ? "Google Form apply link copied" : "Career page apply link copied");
     } catch (err) {
       toast.error(err.message);
     }
@@ -220,6 +243,16 @@ export function PostingsWorkspace() {
               className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
+          {/* The public page that lists every open job; candidates open a job there and apply. */}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!company}
+            title="Open the public career page: every open job, each with its apply page"
+            onClick={() => window.open(careersPagePath(company), "_blank", "noopener")}
+          >
+            <Globe className="h-4 w-4" /> Career page
+          </Button>
           <div className="flex flex-wrap gap-1">
             {["all", ...POST_STATUSES].map((st) => (
               <Button
@@ -387,9 +420,7 @@ export function PostingsWorkspace() {
                           label={`Application form of ${p.code}`}
                           title="Application form"
                         >
-                          <Link
-                            href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}
-                          >
+                          <Link href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}>
                             <ClipboardList className="h-4 w-4" />
                           </Link>
                         </IconButton>
@@ -447,11 +478,14 @@ export function PostingsWorkspace() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => copyLink(p)}>
-                              <Link2 className="h-4 w-4" /> Copy apply link
+                            <DropdownMenuItem onSelect={() => copyLink(p, false)}>
+                              <Link2 className="h-4 w-4" /> Copy career page apply link
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => copyLink(p, true)}>
+                              <Link2 className="h-4 w-4" /> Copy Google Form apply link
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onSelect={() => window.open(careerLink(p.id), "_blank", "noopener")}
+                              onSelect={() => window.open(applyPageOf(p), "_blank", "noopener")}
                             >
                               <ExternalLink className="h-4 w-4" /> Open apply page
                             </DropdownMenuItem>
@@ -556,6 +590,17 @@ export function PostingsWorkspace() {
           setDeleting(null);
         }}
       />
+      {extending && (
+        <ExtendDeadlineDialog
+          key={extending.id}
+          job={extending}
+          onClose={() => setExtending(null)}
+          onActivate={(deadline) => {
+            save(extending, { ...statusField("Open"), application_deadline: deadline });
+            setExtending(null);
+          }}
+        />
+      )}
       <ConfirmDeleteDialog
         open={Boolean(deactivating)}
         onOpenChange={(o) => !o && setDeactivating(null)}
@@ -568,6 +613,52 @@ export function PostingsWorkspace() {
         }}
       />
     </div>
+  );
+}
+
+function ExtendDeadlineDialog({ job, onClose, onActivate }) {
+  const [deadline, setDeadline] = useState("");
+  const future = deadline >= isoDay(1);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            Activate {job.code} · {job.title}
+          </DialogTitle>
+          <DialogDescription>
+            Please extend the application deadline. It ended on {job.deadline}.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1">
+          <label htmlFor="new-deadline" className="text-xs font-medium">
+            New application deadline
+          </label>
+          <Input
+            id="new-deadline"
+            type="date"
+            min={isoDay(1)}
+            value={deadline}
+            onChange={(e) => setDeadline(e.target.value)}
+          />
+          {deadline && !future && (
+            <p className="text-destructive text-xs">Choose a future date.</p>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            className="bg-gradient-emerald text-white"
+            disabled={!future}
+            onClick={() => onActivate(deadline)}
+          >
+            <Power className="h-4 w-4" /> Activate
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

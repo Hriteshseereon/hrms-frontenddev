@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Loader2, Pencil } from "lucide-react";
+import { Camera, UserCircle, KeyRound, ShieldAlert, Trash2, Monitor, History, IdCard, Contact, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -19,6 +20,7 @@ import { ScrollTabsList } from "@/components/common/ScrollTabs";
 import {
   changeMyPassword,
   downloadMyIdCard,
+  downloadMyVisitingCard,
   getLoginHistory,
   getMe,
   getMySecurity,
@@ -109,6 +111,34 @@ function EmpProfile() {
     }
   }
 
+  async function onRemove() {
+    setBusy(true);
+    try {
+      await deleteMyPhoto();
+      await reloadProfile();
+      toast.success("Profile picture removed");
+    } catch (err) {
+      toast.error(parseApiError(err).general);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Own visiting card (PDF, front + back): shown here only, never to other employees.
+  const [visitingBusy, setVisitingBusy] = useState(false);
+  async function onDownloadVisitingCard() {
+    setVisitingBusy(true);
+    try {
+      const response = await downloadMyVisitingCard();
+      saveBlobResponse(response, `Visiting_Card_${profile?.employee_code || "employee"}.pdf`);
+      toast.success("Visiting card downloaded");
+    } catch (err) {
+      toast.error(await blobErrorMessage(err, "Could not download your visiting card."));
+    } finally {
+      setVisitingBusy(false);
+    }
+  }
+
   // Own ID card (PDF, front + back) in the company's logo and colour.
   const [cardBusy, setCardBusy] = useState(false);
   async function onDownloadIdCard() {
@@ -193,6 +223,19 @@ function EmpProfile() {
             <div className="ml-auto flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={() => setEditing("personal")}>
                 <Pencil className="h-4 w-4" /> Edit profile
+          <div className="ml-auto flex gap-2">
+            <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
+              {cardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <IdCard className="h-4 w-4" />} Download ID card
+            </Button>
+            <Button variant="outline" size="sm" disabled={visitingBusy} onClick={onDownloadVisitingCard}>
+              {visitingBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Contact className="h-4 w-4" />} Download visiting card
+            </Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+              <Camera className="h-4 w-4" /> Change photo
+            </Button>
+            {photo && (
+              <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>
+                <Trash2 className="h-4 w-4" /> Remove
               </Button>
               <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
                 {cardBusy ? (

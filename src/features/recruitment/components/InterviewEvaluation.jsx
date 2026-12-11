@@ -2,15 +2,7 @@
 // feedback, and Pass (optionally scheduling the next round) / Hold / Reject. Also the date, place and interviewer fields
 // shared with the schedule dialog.
 import { useEffect, useState } from "react";
-import {
-  BarChart3,
-  ChevronDown,
-  ChevronRight,
-  ClipboardCheck,
-  Download,
-  MapPin,
-  Video,
-} from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, ClipboardCheck, MapPin, Video } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +17,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { exportReportPdf } from "@/lib/export-utils";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useScopedJobPosts } from "@/features/recruitment/data/recruitment-engine";
 import {
@@ -464,38 +455,6 @@ export function InterviewEvaluationDialog({ applicant, interview, onClose }) {
 /* ------------------------------------ All evaluations of a candidate ------------------------------------ */
 const percentText = (v) => (v == null ? "—" : `${v}%`);
 
-function downloadReport(a, rows, average) {
-  const evaluations = rows.flatMap(({ number, name, i }) =>
-    i
-      ? [
-          ...i.earlier.map((e) => ({ title: `${number}. ${name} (earlier)`, e })),
-          { title: `${number}. ${name}`, e: i, status: i.result ?? i.status },
-        ]
-      : [{ title: `${number}. ${name}`, e: {}, status: "Not scheduled" }],
-  );
-  exportReportPdf({
-    title: `Interview evaluations — ${a.name}`,
-    subtitle: [a.code, a.jobTitle].filter(Boolean).join(" · "),
-    summary: [{ label: "Overall average", value: percentText(average) }],
-    columns: ["Round", "Result", "Weighted score", "Evaluated by", "Date", "Feedback"],
-    rows: evaluations.map(({ title, e, status }) => [
-      title,
-      status ?? e.result,
-      percentText(e.percent),
-      e.completedBy || "—",
-      e.completedOn || "—",
-      e.feedback || "—",
-    ]),
-    sections: evaluations
-      .filter(({ e }) => e.marks?.length)
-      .map(({ title, e }) => ({
-        title,
-        columns: ["Parameter", "Score", "Weight"],
-        rows: e.marks.map((m) => [m.name, `${m.score} / ${m.max}`, String(m.weight)]),
-      })),
-  });
-}
-
 function Evaluation({ e }) {
   return (
     <div className="space-y-2">
@@ -621,12 +580,6 @@ function EvaluationsDialog({ applicant, onClose }) {
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Close
-          </Button>
-          <Button
-            className="bg-gradient-emerald text-white"
-            onClick={() => downloadReport(applicant, rows, average)}
-          >
-            <Download className="h-4 w-4" /> Download PDF
           </Button>
         </DialogFooter>
       </DialogContent>

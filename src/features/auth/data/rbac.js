@@ -58,6 +58,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "salary-configuration": "salaryconfig",
   "statutory-configuration": "statutory",
   "state-policies": "states",
+  "payroll-flow": "payrollflow",
   "asset-master": "assetmaster",
   "termination-types": "termination",
   "warning-types": "warning",
@@ -144,6 +145,7 @@ export const RBAC_MODULES = [
         { key: "salary-configuration", name: "Salary Configuration & Payroll", actions: ["Create","View", "Edit"] },
         { key: "statutory-configuration", name: "Statutory Configuration — PF, ESI", actions: ["Create", "View", "Edit"] },
         { key: "state-policies", name: "State Policies — PT, LWF, Minimum Wages", actions: ["View", "Edit"] },
+        { key: "payroll-flow", name: "Payroll Flow — Steps by Role", actions: ["View", "Edit"] },
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
@@ -232,7 +234,7 @@ export const RBAC_MODULES = [
       key: "finance",
       name: "Payroll, Payslips & Loans",
       screens: [
-        { key: "payroll-run", name: "Payroll", actions: ["Create", "View", "Edit", "Approve", "Reject", "Process", "Salary Processed", "Mark as Paid", "Publish", "Export", "Bulk Upload"] },
+        { key: "payroll-run", name: "Payroll", actions: ["Create", "View", "Edit", "Approve", "Reject", "Reopen", "Process", "Salary Processed", "Mark as Paid", "Publish", "Export", "Bulk Upload"] },
         { key: "payslips", name: "Payslips", actions: ["View", "Edit", "Export"] },
         { key: "loan-requests", name: "Employee Loans", actions: ["Create", "View", "Edit", "Approve", "Reject", "Process", "Export"] },
         { key: "wage-statutory-policy", name: "Wage & Statutory Policy", actions: ["View", "Edit"] },

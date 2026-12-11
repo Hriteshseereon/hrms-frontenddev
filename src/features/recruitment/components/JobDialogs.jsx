@@ -1,4 +1,5 @@
 // Create / edit and view dialogs of a job post (/recruitment/job-postings).
+import { amountTyped, groupDigits } from "@/features/recruitment/data/application-form";
 import { useState } from "react";
 import { ArrowDown, ArrowUp, Download, Loader2, Pencil, X } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ import {
 import {
   apiErrorText,
   formOfJob,
+  toFormLink,
   jdField,
   locationField,
   removeJdField,
@@ -36,7 +38,7 @@ import {
   updateJob,
   useApplyLink,
 } from "@/features/recruitment/integration/useJobPostings";
-import { useJobFormOptions } from "@/features/recruitment/integration/useJobFormOptions";
+import { useJobFormOptions, useNextJobId } from "@/features/recruitment/integration/useJobFormOptions";
 import { cn } from "@/lib/utils";
 
 const NONE = "none";
@@ -58,6 +60,9 @@ const localToday = () => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
+const negative = (v) => v !== "" && v != null && Number(v) < 0;
+const NEGATIVE_EXP = "Experience cannot be negative.";
+
 function problemOf(form, job) {
   const { minExp, maxExp, minSalary, maxSalary, positions, deadline } = form;
   if (minExp !== "" && maxExp !== "" && Number(minExp) > Number(maxExp))
@@ -66,8 +71,7 @@ function problemOf(form, job) {
     return "Minimum salary cannot exceed the maximum.";
   if (positions !== "" && !(Number.isInteger(Number(positions)) && Number(positions) >= 1))
     return "Number of positions must be a whole number, at least 1.";
-  if ([minExp, maxExp, minSalary, maxSalary].some((v) => v !== "" && Number(v) < 0))
-    return "Experience and salary cannot be negative.";
+  if ([minSalary, maxSalary].some(negative)) return "Salary cannot be negative.";
   if (deadline && deadline < localToday() && deadline !== job?.deadline)
     return "The application deadline cannot be in the past.";
   return null;
@@ -83,6 +87,7 @@ export function JobDialog({ job, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  const nextId = useNextJobId(job ? "" : (form.title ?? ""), form.branchId);
 
   const moved = Boolean(job) && form.branchId !== job.branchId;
   // A value switched off in Master Data is still shown on the job that has it.
@@ -99,7 +104,16 @@ export function JobDialog({ job, onClose, onSaved }) {
   const pick = (k) => (v) => set(k, v === NONE ? "" : v);
 
   const problem = problemOf(form, job) ?? (jd ? jdProblem(jd) : null);
-  const valid = form.title.trim() && form.jobTypeId && location && form.positions && !problem;
+  const minExpError = negative(form.minExp) ? NEGATIVE_EXP : "";
+  const maxExpError = negative(form.maxExp) ? NEGATIVE_EXP : "";
+  const valid =
+    form.title.trim() &&
+    form.jobTypeId &&
+    location &&
+    form.positions &&
+    !problem &&
+    !minExpError &&
+    !maxExpError;
 
   async function submit() {
     if (busy || !valid) return;
@@ -140,7 +154,7 @@ export function JobDialog({ job, onClose, onSaved }) {
         <Section title="Job details" first>
           <F label="Job ID">
             <Input
-              value={job?.code ?? ""}
+              value={job?.code ?? nextId}
               placeholder="Generated from the job title"
               readOnly
               disabled
@@ -235,17 +249,23 @@ export function JobDialog({ job, onClose, onSaved }) {
         </Section>
 
         <Section title="Requirements">
-          <F label="Min experience (yrs)">
+          <F label="Min experience (yrs)" error={minExpError}>
             <Input
               type="number"
+              min={0}
               value={form.minExp}
+              aria-invalid={Boolean(minExpError)}
+              className={cn(minExpError && "border-destructive focus-visible:ring-destructive")}
               onChange={(e) => set("minExp", e.target.value)}
             />
           </F>
-          <F label="Max experience (yrs)">
+          <F label="Max experience (yrs)" error={maxExpError}>
             <Input
               type="number"
+              min={0}
               value={form.maxExp}
+              aria-invalid={Boolean(maxExpError)}
+              className={cn(maxExpError && "border-destructive focus-visible:ring-destructive")}
               onChange={(e) => set("maxExp", e.target.value)}
             />
           </F>
@@ -261,16 +281,16 @@ export function JobDialog({ job, onClose, onSaved }) {
         <Section title="Compensation">
           <F label="Min salary (₹ / year)">
             <Input
-              type="number"
-              value={form.minSalary}
-              onChange={(e) => set("minSalary", e.target.value)}
+              inputMode="decimal"
+              value={groupDigits(form.minSalary)}
+              onChange={(e) => set("minSalary", amountTyped(e.target.value))}
             />
           </F>
           <F label="Max salary (₹ / year)">
             <Input
-              type="number"
-              value={form.maxSalary}
-              onChange={(e) => set("maxSalary", e.target.value)}
+              inputMode="decimal"
+              value={groupDigits(form.maxSalary)}
+              onChange={(e) => set("maxSalary", amountTyped(e.target.value))}
             />
           </F>
         </Section>
@@ -366,7 +386,12 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
     ["Created", job.createdOn],
     ["Required skills", job.skills, true],
     ["Job summary", job.description, true],
-    ["Apply link", apply.link || apply.error || "Loading…", true],
+    ["Career page apply link", apply.link || apply.error || "Loading…", true],
+    [
+      "Google Form apply link",
+      apply.link ? toFormLink(apply.link) : apply.error || "Loading…",
+      true,
+    ],
   ];
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -519,13 +544,18 @@ function MasterPick({ value, onChange, options, loading, error, placeholder, emp
   );
 }
 
-function F({ label, required, full, children }) {
+function F({ label, required, full, error, children }) {
   return (
     <div className={`space-y-1.5 ${full ? "sm:col-span-2" : ""}`}>
       <Label className="text-muted-foreground text-xs font-medium">
         {label} {required && <span className="text-destructive">*</span>}
       </Label>
       {children}
+      {error && (
+        <p role="alert" className="text-destructive text-[11px]">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
