@@ -48,12 +48,14 @@ import {
 import { exportReportPdf, exportCsv } from "@/lib/export-utils";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
+// Fixed status colours (not the company theme): present green, absent red, week off gray — same as mobile.
 const palTone = {
-  P: "bg-primary/10 text-primary border-primary/30",
-  A: "bg-destructive/10 text-destructive border-destructive/30",
+  P: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-400",
+  A: "bg-red-500/10 text-red-600 border-red-500/30 dark:text-red-400",
   L: "bg-gold/15 text-gold border-gold/40",
-  MP: "bg-destructive/10 text-destructive border-destructive/30 border-dashed",
+  MP: "bg-red-500/10 text-red-600 border-red-500/30 border-dashed dark:text-red-400",
 };
+const weekOffTone = "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700";
 const palLabel = { P: "Present", A: "Absent", L: "Leave", MP: "Missed punch-out" };
 
 const verdictTone = (v) =>
@@ -812,7 +814,7 @@ function EmpAttendance() {
               const isWOff = s === "WO" || isWeekend(iso);
               const isHol = s === "H";
               const toneClass = isWOff
-                ? "border-border bg-muted text-muted-foreground"
+                ? weekOffTone
                 : isHol
                   ? "bg-sky-500/15 text-sky-600 border-sky-400/30"
                   : palTone[s] || "border-border bg-muted/40";
