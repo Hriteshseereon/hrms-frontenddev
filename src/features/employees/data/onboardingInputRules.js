@@ -328,6 +328,25 @@ const ruleFor = (name) =>
 /** A saved ID or account number comes back masked ("XXXX1234") and must be left as it is. */
 const isMasked = (v) => /^X{4}/i.test(v);
 
+/**
+ * For forms that keep their values in state (My Profile → Edit profile on web and mobile): `value` as the box named
+ * `name` would hold it. `name` is the onboarding form's input name ("phone", "pan", "prev1_company" …).
+ */
+export function cleanInput(name, value) {
+  const rule = ruleFor(name);
+  const text = String(value ?? "");
+  return rule && !isMasked(text) ? rule.clean(text) : text;
+}
+
+/** What is still wrong with a filled-in `value` for the box named `name` ("Must have 10 to 15 digits"), or "". */
+export function inputProblem(name, value) {
+  const rule = ruleFor(name);
+  const text = String(value ?? "").trim();
+  if (!rule?.check || !text || isMasked(text)) return "";
+  const problem = rule.check(text);
+  return problem ? problem[0].toUpperCase() + problem.slice(1) : "";
+}
+
 /** `onInputCapture` of the form: cleans the box being typed in, before its own `onChange` reads it. */
 export function applyInputRule(event) {
   const input = event.target;

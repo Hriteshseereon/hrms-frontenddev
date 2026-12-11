@@ -19,7 +19,7 @@ import { useOrgMode, useRouteModuleOk, useRouteGrantedByScreens } from "@/featur
 import { useSessionCutoff } from "@/features/auth/data/session-guard";
 import { applyTenantScope } from "@/features/organization/data/group-data";
 import { applyBranchScope, lastWorkspacePath } from "@/features/organization/data/tenancy";
-import { WallpaperLayer } from "@/components/layout/Appearance";
+import { AppearanceStyles } from "@/components/layout/Appearance";
 
 function EmpShell({ children }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -63,8 +63,8 @@ function EmpShell({ children }) {
   // Role-dependent UI is rendered only once the browser session is known (see useHydrated).
   if (!hydrated) return <WorkspaceLoading />;
   return (
-    <div className="bg-background relative min-h-dvh [html[data-wallpaper=on]_&]:bg-transparent">
-      <WallpaperLayer />
+    <div className="bg-background relative min-h-dvh">
+      <AppearanceStyles />
       <EmpSidebar
         collapsed={collapsed}
         onToggle={() => setCollapsed((v) => !v)}

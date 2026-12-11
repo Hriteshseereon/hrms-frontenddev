@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Briefcase, Building2, Eye, FileText, GraduationCap, ShieldCheck, User } from "lucide-react";
+import { Eye } from "lucide-react";
 import { toast } from "sonner";
 import { getMyDocuments, getMyRecord } from "@/api/meApi";
 import { resolveApiUrl } from "@/api/employeeApi";
@@ -8,12 +8,26 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollTabsList } from "@/components/common/ScrollTabs";
+import { canOpen, useCurrentUser } from "@/features/auth/data/auth-session";
+import { useModuleAccess } from "@/features/auth/data/module-access";
 import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDialog";
-import { DataTable, KV, Section } from "@/features/employees/components/EmployeeDetail";
+import {
+  AttendanceTab,
+  Block,
+  CasesTab,
+  Fields,
+  fmtDay,
+  money,
+  Muted,
+  PayrollTab,
+  Rows,
+  TimelineTab,
+} from "@/features/employees/components/MyRecordTabs";
 import { initials } from "@/features/employees/data/employee-directory";
+import { maritalLabel } from "@/features/employees/data/profile-fields";
 
-const show = (v) => (v === null || v === undefined || v === "" ? "—" : v);
 const WORK_MODE = { office: "On-site", remote: "Remote", hybrid: "Hybrid" };
+const PLACEMENT = { organisation: "Organisation level", company: "Company", branch: "Branch" };
 const PREV_DOCS = [
   ["relieving_letter", "Relieving letter"],
   ["experience_letter", "Experience letter"],
@@ -22,21 +36,15 @@ const PREV_DOCS = [
   ["payslip_3", "Payslip 3"],
   ["form16", "Form 16"],
 ];
-/** Tabs the backend has not built yet — they come back empty, so an empty state is shown instead of an error. */
-const EMPTY_TABS = [
-  ["payroll", "Payroll"],
-  ["attendance", "Attendance & Leave"],
-  ["performance", "Performance"],
-  ["training", "Training"],
-  ["cases", "Cases & Letters"],
-  ["timeline", "Timeline"],
-  ["assets", "Assets"],
-];
+const join = (...v) => v.filter(Boolean).join(" · ");
+const range = (...v) => v.filter(Boolean).join(" – ");
 
 function EmptyState({ children }) {
   return (
     <Card className="shadow-card">
-      <CardContent className="text-muted-foreground p-8 text-center text-sm">{children}</CardContent>
+      <CardContent className="text-muted-foreground p-8 text-center text-sm">
+        {children}
+      </CardContent>
     </Card>
   );
 }
@@ -45,46 +53,55 @@ function PersonCard({ person, hint }) {
   return (
     <div className="border-border flex items-center gap-3 rounded-lg border p-3">
       <Avatar className="h-10 w-10">
-        {person.photo_url && <AvatarImage src={resolveApiUrl(person.photo_url)} alt={person.name} />}
-        <AvatarFallback className="text-xs">{initials(person.name || "?")}</AvatarFallback>
+        {person.photo_url && (
+          <AvatarImage src={resolveApiUrl(person.photo_url)} alt={person.name} />
+        )}
+        <AvatarFallback className="bg-muted text-foreground text-xs">
+          {initials(person.name || "?")}
+        </AvatarFallback>
       </Avatar>
       <div className="min-w-0">
         <div className="truncate text-sm font-medium">{person.name}</div>
         <div className="text-muted-foreground truncate text-xs">
-          {[person.designation, person.department].filter(Boolean).join(" · ") || hint}
+          {join(person.designation, person.department) || hint}
         </div>
       </div>
     </div>
   );
 }
 
-function PersonList({ title, people, empty }) {
+function Contact({ label, person }) {
   return (
-    <Section title={title} icon={User}>
-      {people?.length ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {people.map((p) => (
-            <PersonCard key={p.id} person={p} />
-          ))}
-        </div>
-      ) : (
-        <div className="text-muted-foreground text-sm">{empty}</div>
-      )}
-    </Section>
+    <div>
+      <div className="text-muted-foreground mb-1 text-xs">{label}</div>
+      <PersonCard person={person} hint={person.email} />
+      <div className="text-muted-foreground mt-1 text-xs">{join(person.email, person.phone)}</div>
+    </div>
   );
 }
 
-/** Employee-portal "My record": everything comes from GET /me/record (scoped by the token). View only. */
+// Every section of GET /me/record this screen shows (the hierarchy is not shown, so it is not asked for).
+const SECTIONS = ["profile", "statutory", "job", "documents"];
+
+/**
+ * Employee-portal "My record": GET /me/record (scoped by the token) plus the Payroll, Attendance & Leave,
+ * Cases & Letters and Timeline tabs from the endpoints those modules already use. Performance, Training and Assets
+ * stay out until the backend returns them for the employee. Changes go through the one "Edit profile" button on
+ * My Profile, which opens every editable field; Job & Org is HR's.
+ */
 export function MyRecord() {
   const [rec, setRec] = useState(null);
   const [docs, setDocs] = useState([]);
   const [state, setState] = useState("loading"); // loading | ok | missing | error
   const [tab, setTab] = useState("profile");
   const [preview, setPreview] = useState(null);
+  const me = useCurrentUser();
+  const moduleOn = useModuleAccess();
+  const can = (route) => canOpen(me.role, route) && moduleOn(route);
 
   const load = useCallback(async () => {
     try {
-      const res = await getMyRecord();
+      const res = await getMyRecord(SECTIONS);
       setRec(res?.record ?? res);
       setDocs(res?.documents ?? res?.record?.documents ?? []);
       setState("ok");
@@ -135,7 +152,9 @@ export function MyRecord() {
 
   if (state === "loading") return <EmptyState>Loading your record…</EmptyState>;
   if (state === "missing")
-    return <EmptyState>No employee profile is linked to your account yet. Please contact HR.</EmptyState>;
+    return (
+      <EmptyState>No employee profile is linked to your account yet. Please contact HR.</EmptyState>
+    );
   if (state === "error" || !rec)
     return (
       <EmptyState>
@@ -148,43 +167,11 @@ export function MyRecord() {
 
   const education = rec.education ?? [];
   const prev = rec.previous_employments ?? [];
-  const hier = rec.hierarchy ?? {};
-  const placement = { organisation: "Organisation level", company: "Company", branch: "Branch" }[
-    rec.company_placement
-  ];
   const shift = rec.shift
-    ? [rec.shift.name, [rec.shift.start_time, rec.shift.end_time].filter(Boolean).join(" – ")]
-        .filter(Boolean)
-        .join(" · ")
+    ? join(rec.shift.name, range(rec.shift.start_time, rec.shift.end_time))
     : null;
   const manager = rec.reporting_manager;
   const hr = rec.hr_partner;
-  const hasUniversity = education.some((e) => e.university);
-  const hasSpecialization = education.some((e) => e.specialization);
-
-  const jobItems = [
-    ["Employee Code", rec.employee_code],
-    ["Company", rec.company_name],
-    ["Branch / Office", rec.branch_name],
-    ["Placement Level", placement],
-    ["Department", rec.department],
-    ["Designation", rec.designation],
-    ["Date of Joining", rec.date_of_joining],
-    ["Confirmation Date", rec.confirmation_date],
-    ["Employment Type", rec.employment_type],
-    ["Reporting Manager", manager?.name],
-    ["HR Partner", hr?.name],
-    ["Shift", shift],
-    ["Work Mode", WORK_MODE[rec.work_mode] || rec.work_mode],
-    ["Work Location", rec.work_location],
-    ["Notice Period", rec.notice_period_days != null ? `${rec.notice_period_days} days` : null],
-    ["Probation", rec.probation_months != null ? `${rec.probation_months} months` : null],
-    ["Salary Grade", rec.grade],
-    ["Wage Type", rec.wage_type],
-    ["Status", rec.status],
-  ];
-  // CTC is only returned when the company allows employees to see it.
-  if (rec.ctc != null) jobItems.splice(17, 0, ["Annual CTC", `₹ ${Number(rec.ctc).toLocaleString("en-IN")}`]);
 
   return (
     <div className="space-y-4">
@@ -192,209 +179,238 @@ export function MyRecord() {
         <ScrollTabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="job">Job & Org</TabsTrigger>
-          <TabsTrigger value="hierarchy">Visual Hierarchy</TabsTrigger>
           <TabsTrigger value="documents">Documents</TabsTrigger>
-          {EMPTY_TABS.map(([v, l]) => (
-            <TabsTrigger key={v} value={v}>
-              {l}
-            </TabsTrigger>
-          ))}
+          <TabsTrigger value="payroll">Payroll</TabsTrigger>
+          <TabsTrigger value="attendance">Attendance & Leave</TabsTrigger>
+          <TabsTrigger value="cases">Cases & Letters</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
         </ScrollTabsList>
 
         <TabsContent value="profile" className="space-y-4 pt-4">
-          <Section title="Personal Information" icon={User}>
-            <KV
+          <Block title="Personal">
+            <Fields
               items={[
-                ["Full Name", rec.full_name || [rec.first_name, rec.last_name].filter(Boolean).join(" ")],
-                ["Date of Birth", rec.date_of_birth],
+                [
+                  "Full name",
+                  rec.full_name || [rec.first_name, rec.last_name].filter(Boolean).join(" "),
+                ],
+                ["Date of birth", fmtDay(rec.date_of_birth)],
                 ["Gender", rec.gender],
-                ["Marital Status", rec.marital_status],
-                ["Blood Group", rec.blood_group],
+                ["Marital status", maritalLabel(rec.marital_status)],
+                ["Blood group", rec.blood_group],
                 ["Nationality", rec.nationality],
                 ["Religion", rec.religion],
-                ["Work Email", rec.work_email],
-                ["Personal Email", rec.personal_email],
-                ["Phone Number", rec.phone],
+                ["Father / mother / spouse", rec.father_spouse_name],
+                ["Place of birth", rec.place_of_birth],
+                ["Identification mark", rec.identification_mark],
+              ]}
+            />
+          </Block>
+
+          <Block title="Contact">
+            <Fields
+              items={[
+                ["Work email", rec.work_email],
+                ["Personal email", rec.personal_email],
+                ["Phone", rec.phone],
                 ["WhatsApp", rec.whatsapp_number],
                 [
-                  "Emergency Contact",
-                  [rec.emergency_contact_name, rec.emergency_contact_relationship, rec.emergency_contact_phone]
-                    .filter(Boolean)
-                    .join(" · "),
+                  "Emergency contact",
+                  join(
+                    rec.emergency_contact_name,
+                    rec.emergency_contact_relationship,
+                    rec.emergency_contact_phone,
+                  ),
                 ],
-                ["Current Address", rec.current_address],
-                ["Permanent Address", rec.permanent_address],
+                ["Current address", rec.current_address],
+                ["Permanent address", rec.permanent_address],
                 ["LinkedIn", rec.linkedin_url],
                 ["GitHub", rec.github_url],
                 ["Twitter / X", rec.twitter_url],
                 ["Website", rec.website_url],
-              ].map(([k, v]) => [k, show(v)])}
+              ]}
             />
-          </Section>
+          </Block>
 
-          <Section title="Education" icon={GraduationCap}>
+          <Block title="Education">
             {education.length ? (
-              <DataTable
-                head={[
-                  "Qualification",
-                  "Institution",
-                  ...(hasUniversity ? ["University"] : []),
-                  ...(hasSpecialization ? ["Specialization"] : []),
-                  "Year",
-                  "Percentage",
-                ]}
-                rows={education.map((e) => [
-                  show(e.qualification),
-                  show(e.institution),
-                  ...(hasUniversity ? [show(e.university)] : []),
-                  ...(hasSpecialization ? [show(e.specialization)] : []),
-                  show(e.year_of_passing),
-                  show(e.percentage),
-                ])}
+              <Rows
+                rows={education.map((e, i) => ({
+                  key: i,
+                  title: e.qualification || "—",
+                  sub: [
+                    join(e.institution, e.university, e.specialization),
+                    join(e.year_of_passing, e.percentage),
+                  ],
+                }))}
               />
             ) : (
-              <div className="text-muted-foreground text-sm">No education details on record.</div>
+              <Muted>No education details on record.</Muted>
             )}
-          </Section>
+          </Block>
 
-          <Section title="Previous Experience" icon={Briefcase}>
+          <Block title="Previous experience">
             {prev.length ? (
-              <DataTable
-                head={["Company", "Role", "From", "To", "CTC", "Reason for leaving", "Documents"]}
-                rows={prev.map((e, i) => [
-                  show(e.company),
-                  show(e.role),
-                  show(e.from_date),
-                  show(e.to_date),
-                  show(e.ctc),
-                  show(e.reason_for_leaving),
-                  <div key="d" className="flex flex-wrap gap-1">
-                    {PREV_DOCS.filter(([k]) => e.documents?.[k]).map(([k, l]) => (
-                      <Button
-                        key={k}
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => previewPrevDoc(i, k, l)}
-                      >
-                        <Eye className="h-3 w-3" /> {l}
-                      </Button>
-                    ))}
-                    {!PREV_DOCS.some(([k]) => e.documents?.[k]) && "—"}
-                  </div>,
-                ])}
-              />
+              <ul className="divide-border -my-2.5 divide-y">
+                {prev.map((e, i) => {
+                  const files = PREV_DOCS.filter(([k]) => e.documents?.[k]);
+                  return (
+                    <li key={i} className="py-2.5">
+                      <div className="text-sm font-medium">{join(e.role, e.company) || "—"}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {join(
+                          range(fmtDay(e.from_date), fmtDay(e.to_date)),
+                          e.ctc != null && e.ctc !== "" ? `CTC ${e.ctc}` : "",
+                          e.reason_for_leaving,
+                        )}
+                      </div>
+                      {files.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {files.map(([k, l]) => (
+                            <Button
+                              key={k}
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => previewPrevDoc(i, k, l)}
+                            >
+                              <Eye className="h-3 w-3" /> {l}
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             ) : (
-              <div className="text-muted-foreground text-sm">No previous employment on record.</div>
+              <Muted>No previous employment on record.</Muted>
             )}
-          </Section>
+          </Block>
 
-          <Section title="Statutory & Banking Details" icon={ShieldCheck}>
-            <KV
+          <Block title="Statutory & bank">
+            <Fields
               items={[
-                ["PAN Number", rec.pan_number],
-                ["Aadhaar Number", rec.aadhaar_number],
-                ["UAN Number", rec.uan_number],
-                ["ESIC Number", rec.esic_number],
-                ["Driving License No.", rec.driving_license_number],
-                ["Passport No.", rec.passport_number],
-                ["Account Holder", rec.bank_account_holder_name],
-                ["Bank Name", rec.bank_name],
-                ["Account Number", rec.bank_account_number],
-                ["IFSC Code", rec.ifsc_code],
-                ["Bank Branch", rec.bank_branch],
-                ["Account Type", rec.bank_account_type],
-                ["Payment Mode", rec.payment_mode],
-                ["Pay Frequency", rec.pay_frequency],
-              ].map(([k, v]) => [k, show(v)])}
+                ["PAN", rec.pan_number],
+                ["Aadhaar", rec.aadhaar_number],
+                ["UAN", rec.uan_number],
+                ["ESIC", rec.esic_number],
+                ["Driving licence", rec.driving_license_number],
+                ["Passport", rec.passport_number],
+                ["PF member ID", rec.pf_member_id],
+                ["Nominee", rec.nominee_name],
+                ["Account holder", rec.bank_account_holder_name],
+                ["Bank", rec.bank_name],
+                ["Account number", rec.bank_account_number],
+                ["IFSC", rec.ifsc_code],
+                ["Bank branch", rec.bank_branch],
+                ["Account type", rec.bank_account_type],
+                ["Payment mode", rec.payment_mode],
+              ]}
             />
             {rec.sensitive_masked && (
               <p className="text-muted-foreground mt-3 text-xs">
-                Sensitive numbers are masked for your security. Ask HR if a value needs correcting.
+                Sensitive numbers are masked for your security.
               </p>
             )}
-          </Section>
+          </Block>
         </TabsContent>
 
         <TabsContent value="job" className="space-y-4 pt-4">
-          <Section title="Employment Details" icon={Building2}>
-            <KV items={jobItems.map(([k, v]) => [k, show(v)])} />
-          </Section>
+          <Block title="Employment">
+            <Fields
+              items={[
+                ["Employee code", rec.employee_code],
+                ["Company", rec.company_name],
+                ["Branch / office", rec.branch_name],
+                ["Placement level", PLACEMENT[rec.company_placement]],
+                ["Department", rec.department],
+                ["Designation", rec.designation],
+                ["Date of joining", fmtDay(rec.date_of_joining)],
+                ["Confirmation date", fmtDay(rec.confirmation_date)],
+                ["Employment type", rec.employment_type],
+                ["Status", rec.status],
+              ]}
+            />
+          </Block>
+          <Block title="Work">
+            <Fields
+              items={[
+                ["Shift", shift],
+                ["Work mode", WORK_MODE[rec.work_mode] || rec.work_mode],
+                ["Work location", rec.work_location],
+                [
+                  "Notice period",
+                  rec.notice_period_days != null ? `${rec.notice_period_days} days` : null,
+                ],
+                [
+                  "Probation",
+                  rec.probation_months != null ? `${rec.probation_months} months` : null,
+                ],
+                ["Salary grade", rec.grade],
+                // CTC is only returned when the company allows employees to see it.
+                ["Annual CTC", rec.ctc != null ? money(rec.ctc) : null],
+                ["Wage type", rec.wage_type],
+              ]}
+            />
+          </Block>
           {(manager || hr) && (
-            <Section title="Contacts" icon={User}>
+            <Block title="Contacts">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {manager && (
-                  <div>
-                    <div className="text-muted-foreground mb-1 text-[11px] tracking-wider uppercase">
-                      Reporting manager
-                    </div>
-                    <PersonCard person={manager} hint={manager.email} />
-                    <div className="text-muted-foreground mt-1 text-xs">
-                      {[manager.email, manager.phone].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                )}
-                {hr && (
-                  <div>
-                    <div className="text-muted-foreground mb-1 text-[11px] tracking-wider uppercase">
-                      HR partner
-                    </div>
-                    <PersonCard person={hr} hint={hr.email} />
-                    <div className="text-muted-foreground mt-1 text-xs">
-                      {[hr.email, hr.phone].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                )}
+                {manager && <Contact label="Reporting manager" person={manager} />}
+                {hr && <Contact label="HR partner" person={hr} />}
               </div>
-            </Section>
+            </Block>
           )}
         </TabsContent>
 
-        <TabsContent value="hierarchy" className="space-y-4 pt-4">
-          <PersonList
-            title="Reporting line (direct manager first)"
-            people={hier.manager_chain}
-            empty="You do not report to anyone."
-          />
-          <PersonList title="Peers" people={hier.peers} empty="No peers to show." />
-          <PersonList title="Direct reports" people={hier.direct_reports} empty="No direct reports." />
-        </TabsContent>
-
         <TabsContent value="documents" className="space-y-4 pt-4">
-          <Section title="My Documents" icon={FileText}>
+          <Block title="My documents">
             {docs.length ? (
-              <DataTable
-                head={["Document", "File", "Uploaded", ""]}
-                rows={docs.map((d) => [
-                  show(d.label || d.document_type),
-                  show(d.file_name),
-                  d.uploaded_at ? new Date(d.uploaded_at).toLocaleDateString() : "—",
-                  <Button
-                    key="p"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 px-2 text-xs"
-                    onClick={() => previewDocument(d.document_type)}
-                  >
-                    <Eye className="h-3 w-3" /> Preview
-                  </Button>,
-                ])}
-              />
+              <ul className="divide-border -my-2.5 divide-y">
+                {docs.map((d) => (
+                  <li key={d.document_type} className="flex items-center gap-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium">{d.label || d.document_type}</div>
+                      <div className="text-muted-foreground text-xs">
+                        {join(d.file_name, fmtDay(d.uploaded_at))}
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => previewDocument(d.document_type)}
+                    >
+                      <Eye className="h-3 w-3" /> Preview
+                    </Button>
+                  </li>
+                ))}
+              </ul>
             ) : (
-              <div className="text-muted-foreground text-sm">No documents uploaded yet.</div>
+              <Muted>No documents uploaded yet.</Muted>
             )}
-            <p className="text-muted-foreground mt-3 text-xs">
-              Need a correction? Raise a request from Support Tickets and HR will update your record.
-            </p>
-          </Section>
+          </Block>
         </TabsContent>
 
-        {EMPTY_TABS.map(([v, l]) => (
-          <TabsContent key={v} value={v} className="pt-4">
-            <EmptyState>{l} details will appear here once they are available.</EmptyState>
-          </TabsContent>
-        ))}
+        <TabsContent value="payroll" className="pt-4">
+          <PayrollTab record={rec} can={can} />
+        </TabsContent>
+        <TabsContent value="attendance" className="pt-4">
+          <AttendanceTab can={can} />
+        </TabsContent>
+        <TabsContent value="cases" className="pt-4">
+          <CasesTab can={can} />
+        </TabsContent>
+        <TabsContent value="timeline" className="pt-4">
+          <TimelineTab record={rec} />
+        </TabsContent>
       </Tabs>
+
+      <p className="text-muted-foreground text-xs">
+        You can edit everything except Job & Org. For job details, raise a Helpdesk ticket and HR
+        will correct your record.
+      </p>
 
       <DocPreviewDialog
         open={!!preview}
