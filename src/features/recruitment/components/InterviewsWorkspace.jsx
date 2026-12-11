@@ -15,6 +15,7 @@ import {
   Video,
   MapPin,
   Search,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -74,6 +75,7 @@ import {
   FeedbackDialog,
   ScheduleInterviewDialog,
 } from "@/features/recruitment/components/InterviewDialogs";
+import { DecisionDialog } from "@/features/recruitment/components/CandidatesWorkspace";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 export function InterviewsWorkspace() {
@@ -151,6 +153,7 @@ export function InterviewsWorkspace() {
 
 function ShortlistedTab({ rows }) {
   const [schedule, setSchedule] = useState(null);
+  const [rejectingId, setRejectingId] = useState(null);
   return (
     <Card className="shadow-card">
       <CardContent className="overflow-x-auto p-0">
@@ -201,6 +204,16 @@ function ShortlistedTab({ rows }) {
                   >
                     <CalendarClock className="h-4 w-4" /> Schedule
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive ml-1"
+                    title="Reject"
+                    aria-label={`Reject ${a.name}`}
+                    onClick={() => setRejectingId(a.id)}
+                  >
+                    <XCircle className="h-4 w-4" />
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -208,6 +221,14 @@ function ShortlistedTab({ rows }) {
         </table>
         {schedule && (
           <ScheduleInterviewDialog applicant={schedule} onClose={() => setSchedule(null)} />
+        )}
+        {rejectingId && (
+          <DecisionDialog
+            key={rejectingId}
+            a={rows.find((a) => a.id === rejectingId)}
+            shortlist={false}
+            onClose={() => setRejectingId(null)}
+          />
         )}
       </CardContent>
     </Card>

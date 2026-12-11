@@ -517,7 +517,10 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                                 : "Schedule"}
                           </Button>
                         )}
-                        {a.stage === "Applied" && (
+                        {/* While an interview is open, Evaluate decides it (with its own Reject). */}
+                        {(a.stage === "Applied" ||
+                          a.stage === "Shortlisted" ||
+                          (a.api && a.stage === "Interviewing" && !openInterview(a))) && (
                           <Button
                             size="sm"
                             variant="ghost"
