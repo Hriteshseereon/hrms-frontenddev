@@ -91,26 +91,27 @@ export const payrollRunApi = {
       : "Unknown-Month";
     const data = await payrollRunApi.get(id);
     const lines = data?.lines ?? [];
-    const cell = (value) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-    const rows = [
-      ["Employee Code", "Employee Name", "Net", "Bank Account", "IFSC"],
-      ...lines.map((line) => [
-        line.employee_code,
-        line.employee_name,
-        line.net,
-        line.bank?.account_no ?? line.bank?.account_number ?? line.bank?.accountNo,
-        line.bank?.ifsc ?? line.bank?.ifsc_code ?? line.bank?.ifscCode,
-      ]),
-    ];
-    const csv = `\uFEFF${rows.map((row) => row.map(cell).join(",")).join("\r\n")}`;
-    const href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = `Payroll-${monthName}-${year || "unknown"}.csv`;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(href);
+    const XLSX = await import("xlsx");
+    const header = ["Sl No.", "Employee Code", "Employee Name", "Bank Name", "IFSC", "Account No", "Net Amount"];
+    const rows = lines.map((line, i) => [
+      i + 1,
+      String(line.employee_code ?? ""),
+      line.employee_name ?? "",
+      line.bank?.bank_name ?? line.bank?.bankName ?? "",
+      line.bank?.ifsc ?? line.bank?.ifsc_code ?? line.bank?.ifscCode ?? "",
+      // as text: a long account number would otherwise lose digits (Excel keeps 15) or show as 1.23E+15
+      String(line.bank?.account_no ?? line.bank?.account_number ?? line.bank?.accountNo ?? ""),
+      Number(line.net ?? 0),
+    ]);
+    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
+    rows.forEach((_, i) => {
+      const net = sheet[XLSX.utils.encode_cell({ r: i + 1, c: 6 })];
+      if (net) net.z = "#,##0.00";
+    });
+    sheet["!cols"] = [{ wch: 7 }, { wch: 15 }, { wch: 28 }, { wch: 24 }, { wch: 14 }, { wch: 22 }, { wch: 15 }];
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "ECR");
+    XLSX.writeFile(book, `Payroll-${monthName}-${year || "unknown"}.xlsx`);
   },
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
