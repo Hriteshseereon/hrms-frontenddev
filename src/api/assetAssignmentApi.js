@@ -52,6 +52,8 @@ const REGISTER = "/assets/register";
 export const assetRegisterApi = {
   /** { items, asset_types } */
   list: () => axios.get(REGISTER).then(unwrap),
+  /** My Assets: { items } assigned to the signed-in employee (finally approved, not returned). */
+  mine: () => axios.get(`${REGISTER}/mine`).then(unwrap),
   /** With `employee_id` the new asset is also sent for assignment approval. */
   create: (payload) => axios.post(REGISTER, payload).then(unwrap),
   retire: (id) => axios.post(`${REGISTER}/${encodeURIComponent(id)}/retire`).then(unwrap),

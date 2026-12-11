@@ -62,6 +62,7 @@ import {
   empName,
 } from "@/features/assets/components/AssetPieces";
 import { WorkflowStepper } from "@/features/payroll/components/PayslipBreakdown";
+import { useMyAssignedAssets } from "@/features/assets/data/useMyAssignedAssets";
 
 const todayLocal = () => {
   const d = new Date();
@@ -116,6 +117,7 @@ export function MyAssetsCard({ employeeId }) {
 export function MyAssetsScreen() {
   const me = useCurrentUser();
   const assets = useMyAssets(me.id);
+  const assigned = useMyAssignedAssets();
   const requests = useMyAssetRequests(me.id);
   const issues = useMyAssetIssues(me.id);
   const issuances = useIssuances();
@@ -168,18 +170,29 @@ export function MyAssetsScreen() {
                   "Expected return",
                   "Condition",
                 ],
-                rows: assets.map((a) => {
-                  const i = activeOf(a);
-                  return [
+                rows: [
+                  ...assigned.assets.map((a) => [
                     a.tag,
                     a.name,
                     a.type,
-                    a.licenseKey ?? a.serial,
-                    i?.issuedOn ?? a.issuedOn ?? "—",
-                    i?.expectedReturn ?? "Until separation",
+                    a.serial,
+                    a.issuedOn,
+                    a.expectedReturn,
                     a.condition,
-                  ];
-                }),
+                  ]),
+                  ...assets.map((a) => {
+                    const i = activeOf(a);
+                    return [
+                      a.tag,
+                      a.name,
+                      a.type,
+                      a.licenseKey ?? a.serial,
+                      i?.issuedOn ?? a.issuedOn ?? "—",
+                      i?.expectedReturn ?? "Until separation",
+                      a.condition,
+                    ];
+                  }),
+                ],
               })
             }
           >
@@ -195,7 +208,14 @@ export function MyAssetsScreen() {
         </div>
       </div>
 
+      {assigned.error && (
+        <div className="text-destructive rounded-md border p-3 text-sm">{assigned.error}</div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {assigned.assets.map((a) => (
+          <AssignedAssetCard key={a.id} asset={a} />
+        ))}
         {assets.map((a) => {
           const i = activeOf(a);
           const myIssue = issues.find(
@@ -302,10 +322,12 @@ export function MyAssetsScreen() {
             </Card>
           );
         })}
-        {assets.length === 0 && (
+        {assets.length === 0 && assigned.assets.length === 0 && !assigned.error && (
           <Card className="shadow-card md:col-span-2">
             <CardContent className="text-muted-foreground p-8 text-center text-sm">
-              No assets issued to you yet. Raise a request and it routes to your HOD and HR.
+              {assigned.loading
+                ? "Loading your assets…"
+                : "No assets issued to you yet. Raise a request and it routes to your HOD and HR."}
             </CardContent>
           </Card>
         )}
@@ -498,6 +520,67 @@ export function MyAssetsScreen() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** An asset assigned through the approval flow. Its return is recorded by the asset team. */
+function AssignedAssetCard({ asset }) {
+  return (
+    <Card className="shadow-card">
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate font-semibold">{asset.name}</div>
+            <div className="text-muted-foreground mt-0.5 font-mono text-xs">
+              {asset.tag}
+              {asset.model ? ` · ${asset.model}` : ""}
+            </div>
+          </div>
+          <Badge variant="outline" className={assetStatusTone.Issued}>
+            Issued
+          </Badge>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <div>
+            <div className="text-muted-foreground text-xs">Type</div>
+            {asset.type}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Condition</div>
+            {asset.condition}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Issued on</div>
+            {asset.issuedOn}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Return by</div>
+            {asset.expectedReturn}
+          </div>
+          <div className="col-span-2">
+            <div className="text-muted-foreground flex items-center gap-1 text-xs">
+              <KeyRound className="h-3 w-3" /> Serial / License
+            </div>
+            <span className="font-mono text-xs">{asset.serial}</span>
+          </div>
+          {[
+            ["Specifications", asset.specifications],
+            ["With", asset.accessories.join(", ")],
+            ["Purpose", asset.purpose],
+            ["Location of use", asset.location],
+            ["Renewal due", asset.renewalDate],
+            ["Remarks", asset.notes],
+          ]
+            .filter(([, value]) => value)
+            .map(([label, value]) => (
+              <div key={label} className="text-muted-foreground col-span-2 text-xs">
+                {label}: {value}
+              </div>
+            ))}
+        </div>
+        <div className="text-muted-foreground mt-3 text-xs">Request {asset.requestNo}</div>
+      </CardContent>
+    </Card>
   );
 }
 
