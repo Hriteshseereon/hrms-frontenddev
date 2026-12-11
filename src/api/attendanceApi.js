@@ -241,6 +241,18 @@ export const attendanceSheetApi = {
     const { data } = await axios.get(`${BASE}/sheet-uploads/updated`, { params: { date } });
     return data;
   },
+  // Overwrites the updated data of a day or a month with the file ("day" | "month", `date` inside it).
+  // Original data is not touched. -> { updated, unchanged, skipped, rejected: [{ raw, reason }], dates }
+  uploadUpdated: async (file, period, date) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("period", period);
+    form.append("date", date);
+    const { data } = await axios.post(`${BASE}/sheet-uploads/updated/upload`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+    return data;
+  },
   editRow: async (id, body) => {
     const { data } = await axios.put(`${BASE}/sheet-uploads/updated/${id}`, body);
     return data;
