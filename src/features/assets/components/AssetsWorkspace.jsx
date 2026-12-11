@@ -73,7 +73,24 @@ import {
   issueStatusTone,
   severityTone,
 } from "@/features/assets/components/AssetPieces";
+import { AssetAssignmentRequests } from "@/features/assets/components/AssetAssignmentRequests";
+import { useAssignmentState } from "@/features/assets/data/useAssignmentState";
+import { useAssetRegister } from "@/features/assets/data/useAssetRegister";
+import { assetRegisterApi } from "@/api/assetAssignmentApi";
+import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
+import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
+import { useSessionStore } from "@/features/auth/data/session-store";
+
+// Each tab is controlled by its screen on Roles & Permissions → Asset Lifecycle.
+const ASSET_TABS = [
+  { value: "register", screen: "asset-register" },
+  { value: "issuance", screen: "asset-issuance" },
+  { value: "issues", screen: "asset-condition-issues" },
+  { value: "requests", screen: "asset-requests" },
+  { value: "transfers", screen: "asset-transfers" },
+  { value: "licenses", screen: "asset-licenses" },
+];
 
 function Head({ icon: Icon, title, desc, children }) {
   return (
@@ -96,6 +113,23 @@ export function AssetsWorkspace() {
   const me = useCurrentUser();
   const manage = can(me.role, "asset.manage") || can(me.role, "asset.issue");
   const activeOrgId = useActiveOrgId();
+  const tabs = useVisibleTabs(ASSET_TABS);
+  const [tab, setTab] = useState("register");
+  const apiSession = useSessionStore((s) => s.isAuthenticated);
+  const registerAccess = useScreenAccess("asset-register");
+  const issuanceAccess = useScreenAccess("asset-issuance");
+  const issueAccess = useScreenAccess("asset-condition-issues");
+  const requestAccess = useScreenAccess("asset-requests");
+  const transferAccess = useScreenAccess("asset-transfers");
+  const masterAccess = useScreenAccess("asset-master");
+  // Signed-in sessions follow the role's screen grants; the signed-out preview keeps the demo role check.
+  const may = (access, action) => (apiSession ? access.can(action) : manage);
+  const mayCreateAsset = may(registerAccess, "Create");
+  const mayEditAsset = may(registerAccess, "Edit");
+  const mayDeleteAsset = may(registerAccess, "Delete");
+  const mayIssue = may(issuanceAccess, "Create");
+  const mayReturnCheck = may(issuanceAccess, "Edit");
+  const mayTransfer = may(transferAccess, "Create");
   const allAssets = useAssets();
   const allIssuances = useIssuances();
   const allRequests = useAssetRequests();
@@ -114,10 +148,31 @@ export function AssetsWorkspace() {
   const [returnFor, setReturnFor] = useState(null);
   const [transferFor, setTransferFor] = useState(null);
   const [issueFilter, setIssueFilter] = useState("open");
+  // Server side: the register everyone in the company shares, and who may see the approvals tab (the flow's roles).
+  const assignments = useAssignmentState(apiSession, `${tab}:${newOpen}`);
+  const register = useAssetRegister(apiSession, `${tab}:${newOpen}`);
+  const serverAction = async (call, done) => {
+    try {
+      await call();
+      toast.success(done);
+      register.reload();
+      return true;
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not update the asset."));
+      return false;
+    }
+  };
+  const activeTab =
+    assignments.canView && tab === "approvals"
+      ? "approvals"
+      : (tabs.pick(tab) ?? (assignments.canView ? "approvals" : ""));
 
   // Assets are organisation-scoped — only show this org's own records.
   const inScope = useScopeMatch();
-  const assets = allAssets.filter((a) => inScope(a.orgId, a.assignedTo ?? a.holderId));
+  const assets = apiSession
+    ? register.assets
+    : allAssets.filter((a) => inScope(a.orgId, a.assignedTo ?? a.holderId));
+  const typeNames = apiSession ? register.types : master.map((t) => t.name);
   const assetIdsInOrg = new Set(assets.map((a) => a.id));
   const issuances = allIssuances.filter((i) => assetIdsInOrg.has(i.assetId));
   const requests = allRequests.filter((r) => inScope(r.orgId, r.employeeId));
@@ -170,31 +225,53 @@ export function AssetsWorkspace() {
         ))}
       </div>
 
-      <Tabs defaultValue="register">
+      <Tabs value={activeTab} onValueChange={setTab}>
         <ScrollTabsList>
-          <TabsTrigger value="register">Asset Register</TabsTrigger>
-          <TabsTrigger value="issuance">
-            Issuance & Returns
-            {pendingReturns.length > 0 && (
-              <Badge variant="outline" className="border-gold/60 text-gold ml-1">
-                {pendingReturns.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="issues">
-            <ShieldAlert className="h-4 w-4" /> Condition Issues
-            {openIssues.length > 0 && (
-              <Badge variant="outline" className="ml-1">
-                {openIssues.length}
-              </Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="requests">
-            Requests ({requests.filter((r) => r.status === "Pending").length})
-          </TabsTrigger>
-          <TabsTrigger value="transfers">Transfers</TabsTrigger>
-          <TabsTrigger value="licenses">Licenses</TabsTrigger>
+          {tabs.has("register") && <TabsTrigger value="register">Asset Register</TabsTrigger>}
+          {tabs.has("issuance") && (
+            <TabsTrigger value="issuance">
+              Issuance & Returns
+              {pendingReturns.length > 0 && (
+                <Badge variant="outline" className="border-gold/60 text-gold ml-1">
+                  {pendingReturns.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+          {tabs.has("issues") && (
+            <TabsTrigger value="issues">
+              <ShieldAlert className="h-4 w-4" /> Condition Issues
+              {openIssues.length > 0 && (
+                <Badge variant="outline" className="ml-1">
+                  {openIssues.length}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
+          {tabs.has("requests") && (
+            <TabsTrigger value="requests">
+              Requests ({requests.filter((r) => r.status === "Pending").length})
+            </TabsTrigger>
+          )}
+          {tabs.has("transfers") && <TabsTrigger value="transfers">Transfers</TabsTrigger>}
+          {tabs.has("licenses") && <TabsTrigger value="licenses">Licenses</TabsTrigger>}
+          {assignments.canView && (
+            <TabsTrigger value="approvals">
+              Assignment Approvals
+              {assignments.toApprove > 0 && (
+                <Badge variant="outline" className="border-gold/60 text-gold ml-1">
+                  {assignments.toApprove}
+                </Badge>
+              )}
+            </TabsTrigger>
+          )}
         </ScrollTabsList>
+
+        {assignments.canView && (
+          <TabsContent value="approvals" className="pt-4">
+            <AssetAssignmentRequests />
+          </TabsContent>
+        )}
 
         {/* ---------------- Register ---------------- */}
         <TabsContent value="register" className="pt-4">
@@ -220,9 +297,9 @@ export function AssetsWorkspace() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All types</SelectItem>
-                    {master.map((t) => (
-                      <SelectItem key={t.id} value={t.name}>
-                        {t.name}
+                    {typeNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -247,110 +324,114 @@ export function AssetsWorkspace() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    exportCsv(
-                      "asset-register",
-                      [
-                        "Tag",
-                        "Asset",
-                        "Model",
-                        "Type",
-                        "Serial",
-                        "Vendor",
-                        "Invoice",
-                        "Purchased",
-                        "Warranty till",
-                        "Cost",
-                        "Book value",
-                        "Condition",
-                        "Status",
-                        "Holder",
-                        "Location",
-                      ],
-                      filtered.map((a) => [
-                        a.tag,
-                        a.name,
-                        a.model ?? "",
-                        a.type,
-                        a.licenseKey ?? a.serial,
-                        a.vendor,
-                        a.invoiceNo ?? "",
-                        a.purchaseDate,
-                        a.warrantyTill ?? "",
-                        a.cost,
-                        bookValue(a),
-                        a.condition,
-                        a.status,
-                        empName(a.holderId),
-                        a.location ?? "",
-                      ]),
-                    );
-                    toast.success("Asset register exported");
-                  }}
-                >
-                  <Download className="h-4 w-4" /> CSV
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    exportReportPdf({
-                      title: "Asset Register",
-                      subtitle: "Organisation-owned assets with custody and book value",
-                      filters: [
-                        { label: "Type", value: typeFilter === "all" ? "All" : typeFilter },
-                        { label: "Status", value: statusFilter === "all" ? "All" : statusFilter },
-                      ],
-                      summary: [
-                        { label: "Assets", value: String(assets.length) },
-                        {
-                          label: "Issued",
-                          value: String(assets.filter((a) => a.status === "Issued").length),
-                        },
-                        { label: "Capital value", value: inr(spend) },
-                        {
-                          label: "Book value",
-                          value: inr(assets.reduce((s, a) => s + bookValue(a), 0)),
-                        },
-                      ],
-                      columns: [
-                        "Tag",
-                        "Asset",
-                        "Type",
-                        "Serial",
-                        "Purchased",
-                        "Cost",
-                        "Book value",
-                        "Status",
-                        "Holder",
-                      ],
-                      rows: filtered.map((a) => [
-                        a.tag,
-                        a.name,
-                        a.type,
-                        a.licenseKey ?? a.serial,
-                        a.purchaseDate,
-                        inr(a.cost),
-                        inr(bookValue(a)),
-                        a.status,
-                        empName(a.holderId),
-                      ]),
-                    });
-                  }}
-                >
-                  <Download className="h-4 w-4" /> PDF
-                </Button>
-                {manage && (
+                {registerAccess.can("Export") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      exportCsv(
+                        "asset-register",
+                        [
+                          "Tag",
+                          "Asset",
+                          "Model",
+                          "Type",
+                          "Serial",
+                          "Vendor",
+                          "Invoice",
+                          "Purchased",
+                          "Warranty till",
+                          "Cost",
+                          "Book value",
+                          "Condition",
+                          "Status",
+                          "Holder",
+                          "Location",
+                        ],
+                        filtered.map((a) => [
+                          a.tag,
+                          a.name,
+                          a.model ?? "",
+                          a.type,
+                          a.licenseKey ?? a.serial,
+                          a.vendor,
+                          a.invoiceNo ?? "",
+                          a.purchaseDate,
+                          a.warrantyTill ?? "",
+                          a.cost,
+                          bookValue(a),
+                          a.condition,
+                          a.status,
+                          empName(a.holderId),
+                          a.location ?? "",
+                        ]),
+                      );
+                      toast.success("Asset register exported");
+                    }}
+                  >
+                    <Download className="h-4 w-4" /> CSV
+                  </Button>
+                )}
+                {registerAccess.can("Print") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      exportReportPdf({
+                        title: "Asset Register",
+                        subtitle: "Organisation-owned assets with custody and book value",
+                        filters: [
+                          { label: "Type", value: typeFilter === "all" ? "All" : typeFilter },
+                          { label: "Status", value: statusFilter === "all" ? "All" : statusFilter },
+                        ],
+                        summary: [
+                          { label: "Assets", value: String(assets.length) },
+                          {
+                            label: "Issued",
+                            value: String(assets.filter((a) => a.status === "Issued").length),
+                          },
+                          { label: "Capital value", value: inr(spend) },
+                          {
+                            label: "Book value",
+                            value: inr(assets.reduce((s, a) => s + bookValue(a), 0)),
+                          },
+                        ],
+                        columns: [
+                          "Tag",
+                          "Asset",
+                          "Type",
+                          "Serial",
+                          "Purchased",
+                          "Cost",
+                          "Book value",
+                          "Status",
+                          "Holder",
+                        ],
+                        rows: filtered.map((a) => [
+                          a.tag,
+                          a.name,
+                          a.type,
+                          a.licenseKey ?? a.serial,
+                          a.purchaseDate,
+                          inr(a.cost),
+                          inr(bookValue(a)),
+                          a.status,
+                          empName(a.holderId),
+                        ]),
+                      });
+                    }}
+                  >
+                    <Download className="h-4 w-4" /> PDF
+                  </Button>
+                )}
+                {may(masterAccess, "View") && (
                   <Link href={buildHref({ to: "/org/masters", hash: "assetmaster" })}>
                     <Button variant="outline" size="sm">
                       <Settings2 className="h-4 w-4" /> Asset master
                     </Button>
                   </Link>
                 )}
-                {manage && (
+                {mayCreateAsset && (
                   <Button
                     size="sm"
                     className="bg-gradient-emerald shadow-premium text-white"
@@ -388,6 +469,7 @@ export function AssetsWorkspace() {
                       const active = issuances.find(
                         (i) => i.assetId === a.id && i.status === "Active",
                       );
+                      const assigned = a.assignment;
                       return (
                         <tr
                           key={a.id}
@@ -422,14 +504,22 @@ export function AssetsWorkspace() {
                           </td>
                           <td className="py-2.5 pr-3">
                             {empName(a.holderId)}
+                            {assigned && (
+                              <div className="text-gold text-[10px] whitespace-nowrap">
+                                {assigned.status === "Pending"
+                                  ? `${assigned.current_step_label} pending`
+                                  : "Assigned"}{" "}
+                                · {assigned.request_no}
+                              </div>
+                            )}
                             {active && !active.employeeAck && (
                               <div className="text-gold text-[10px]">ack pending</div>
                             )}
                           </td>
                           <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
-                            {manage && (
+                            {(mayIssue || mayReturnCheck || mayTransfer) && (
                               <div className="flex gap-1.5">
-                                {a.status === "In Stock" && (
+                                {mayIssue && !a.server && a.status === "In Stock" && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -438,7 +528,8 @@ export function AssetsWorkspace() {
                                     Issue
                                   </Button>
                                 )}
-                                {(a.status === "Issued" || a.status === "Return Pending") &&
+                                {mayReturnCheck &&
+                                  (a.status === "Issued" || a.status === "Return Pending") &&
                                   active && (
                                     <Button
                                       size="sm"
@@ -455,7 +546,7 @@ export function AssetsWorkspace() {
                                       <Undo2 className="h-3.5 w-3.5" /> Return check
                                     </Button>
                                   )}
-                                {a.status === "Issued" && (
+                                {mayTransfer && !a.server && a.status === "Issued" && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -473,7 +564,9 @@ export function AssetsWorkspace() {
                     {filtered.length === 0 && (
                       <tr>
                         <td colSpan={10} className="text-muted-foreground py-8 text-center text-sm">
-                          No assets match.
+                          {register.loading
+                            ? "Loading assets…"
+                            : register.error || "No assets match."}
                         </td>
                       </tr>
                     )}
@@ -512,7 +605,7 @@ export function AssetsWorkspace() {
                             {i.employeeReturnRemarks ? ` · “${i.employeeReturnRemarks}”` : ""}
                           </div>
                         </div>
-                        {manage && (
+                        {mayReturnCheck && (
                           <Button
                             size="sm"
                             className="bg-gradient-emerald text-white"
@@ -535,50 +628,52 @@ export function AssetsWorkspace() {
                 title="Issuance & Returns"
                 desc="Every issuance recorded against an employee — purpose, expected return, checklist at issue and at return."
               >
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    exportCsv(
-                      "asset-issuance",
-                      [
-                        "Issuance",
-                        "Asset",
-                        "Employee",
-                        "Issued on",
-                        "By",
-                        "Purpose",
-                        "Expected return",
-                        "Ack",
-                        "Returned on",
-                        "Outcome",
-                        "Condition (return)",
-                        "Recovery",
-                        "Status",
-                      ],
-                      issuances.map((i) => {
-                        const a = assets.find((x) => x.id === i.assetId);
-                        return [
-                          i.id,
-                          `${a?.tag ?? i.assetId} ${a?.name ?? ""}`,
-                          empName(i.employeeId),
-                          i.issuedOn,
-                          i.issuedBy ?? "",
-                          i.purpose ?? "",
-                          i.expectedReturn ?? "Until separation",
-                          i.employeeAck ? "Yes" : "No",
-                          i.returnedOn ?? "",
-                          i.returnOutcome ?? "",
-                          i.conditionOnReturn ?? "",
-                          i.deduction ?? 0,
-                          i.status,
-                        ];
-                      }),
-                    )
-                  }
-                >
-                  <Download className="h-4 w-4" /> CSV
-                </Button>
+                {issuanceAccess.can("Export") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      exportCsv(
+                        "asset-issuance",
+                        [
+                          "Issuance",
+                          "Asset",
+                          "Employee",
+                          "Issued on",
+                          "By",
+                          "Purpose",
+                          "Expected return",
+                          "Ack",
+                          "Returned on",
+                          "Outcome",
+                          "Condition (return)",
+                          "Recovery",
+                          "Status",
+                        ],
+                        issuances.map((i) => {
+                          const a = assets.find((x) => x.id === i.assetId);
+                          return [
+                            i.id,
+                            `${a?.tag ?? i.assetId} ${a?.name ?? ""}`,
+                            empName(i.employeeId),
+                            i.issuedOn,
+                            i.issuedBy ?? "",
+                            i.purpose ?? "",
+                            i.expectedReturn ?? "Until separation",
+                            i.employeeAck ? "Yes" : "No",
+                            i.returnedOn ?? "",
+                            i.returnOutcome ?? "",
+                            i.conditionOnReturn ?? "",
+                            i.deduction ?? 0,
+                            i.status,
+                          ];
+                        }),
+                      )
+                    }
+                  >
+                    <Download className="h-4 w-4" /> CSV
+                  </Button>
+                )}
               </Head>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
@@ -690,43 +785,45 @@ export function AssetsWorkspace() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    exportReportPdf({
-                      title: "Asset Condition Issues",
-                      subtitle: "Damage / breakdown tracking with cause and recovery",
-                      columns: [
-                        "Issue",
-                        "Asset",
-                        "Holder",
-                        "Category",
-                        "Severity",
-                        "Cause",
-                        "Stage",
-                        "Est. cost",
-                        "Recovery",
-                      ],
-                      rows: shownIssues.map((i) => {
-                        const a = assets.find((x) => x.id === i.assetId);
-                        return [
-                          i.id,
-                          `${a?.tag ?? ""} ${a?.name ?? i.assetId}`,
-                          empName(i.employeeId),
-                          i.category,
-                          i.severity,
-                          i.cause,
-                          i.status,
-                          i.estimatedCost ? inr(i.estimatedCost) : "—",
-                          i.recoveryAmount ? inr(i.recoveryAmount) : "—",
-                        ];
-                      }),
-                    })
-                  }
-                >
-                  <Download className="h-4 w-4" /> PDF
-                </Button>
+                {issueAccess.can("Export") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      exportReportPdf({
+                        title: "Asset Condition Issues",
+                        subtitle: "Damage / breakdown tracking with cause and recovery",
+                        columns: [
+                          "Issue",
+                          "Asset",
+                          "Holder",
+                          "Category",
+                          "Severity",
+                          "Cause",
+                          "Stage",
+                          "Est. cost",
+                          "Recovery",
+                        ],
+                        rows: shownIssues.map((i) => {
+                          const a = assets.find((x) => x.id === i.assetId);
+                          return [
+                            i.id,
+                            `${a?.tag ?? ""} ${a?.name ?? i.assetId}`,
+                            empName(i.employeeId),
+                            i.category,
+                            i.severity,
+                            i.cause,
+                            i.status,
+                            i.estimatedCost ? inr(i.estimatedCost) : "—",
+                            i.recoveryAmount ? inr(i.recoveryAmount) : "—",
+                          ];
+                        }),
+                      })
+                    }
+                  >
+                    <Download className="h-4 w-4" /> PDF
+                  </Button>
+                )}
               </Head>
               <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
@@ -835,38 +932,40 @@ export function AssetsWorkspace() {
                 title="Asset Requests"
                 desc="Employee requests routed through the HOD → HR → Admin approval chain, then fulfilled from stock."
               >
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    exportReportPdf({
-                      title: "Asset Requests",
-                      subtitle: "Employee requests and approval stage",
-                      columns: [
-                        "Request",
-                        "Employee",
-                        "Asset",
-                        "Purpose",
-                        "Needed by",
-                        "Urgency",
-                        "Stage",
-                        "Status",
-                      ],
-                      rows: requests.map((r) => [
-                        r.id,
-                        r.employeeName,
-                        r.assetType,
-                        r.purpose ?? "—",
-                        r.neededBy ?? "—",
-                        r.urgency,
-                        chainSummary(r.chain),
-                        r.status,
-                      ]),
-                    })
-                  }
-                >
-                  <Download className="h-4 w-4" /> PDF
-                </Button>
+                {requestAccess.can("Export") && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      exportReportPdf({
+                        title: "Asset Requests",
+                        subtitle: "Employee requests and approval stage",
+                        columns: [
+                          "Request",
+                          "Employee",
+                          "Asset",
+                          "Purpose",
+                          "Needed by",
+                          "Urgency",
+                          "Stage",
+                          "Status",
+                        ],
+                        rows: requests.map((r) => [
+                          r.id,
+                          r.employeeName,
+                          r.assetType,
+                          r.purpose ?? "—",
+                          r.neededBy ?? "—",
+                          r.urgency,
+                          chainSummary(r.chain),
+                          r.status,
+                        ]),
+                      })
+                    }
+                  >
+                    <Download className="h-4 w-4" /> PDF
+                  </Button>
+                )}
               </Head>
               <div className="space-y-3">
                 {requests.length === 0 && (
@@ -903,39 +1002,43 @@ export function AssetsWorkspace() {
                           r.employeeId !== me.id &&
                           canActOn(r.chain, me.id, me.role) && (
                             <>
-                              <Button
-                                size="sm"
-                                className="bg-gradient-emerald text-white"
-                                onClick={() => {
-                                  if (decideAssetRequest(r.id, me.id, "Approved"))
-                                    toast.success("Approved");
-                                  else toast.error("You cannot decide this request");
-                                }}
-                              >
-                                <CheckCircle2 className="h-4 w-4" /> Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-destructive"
-                                onClick={() => {
-                                  if (
-                                    decideAssetRequest(
-                                      r.id,
-                                      me.id,
-                                      "Rejected",
-                                      "Rejected by approver",
+                              {requestAccess.can("Approve") && (
+                                <Button
+                                  size="sm"
+                                  className="bg-gradient-emerald text-white"
+                                  onClick={() => {
+                                    if (decideAssetRequest(r.id, me.id, "Approved"))
+                                      toast.success("Approved");
+                                    else toast.error("You cannot decide this request");
+                                  }}
+                                >
+                                  <CheckCircle2 className="h-4 w-4" /> Approve
+                                </Button>
+                              )}
+                              {requestAccess.can("Reject") && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="text-destructive"
+                                  onClick={() => {
+                                    if (
+                                      decideAssetRequest(
+                                        r.id,
+                                        me.id,
+                                        "Rejected",
+                                        "Rejected by approver",
+                                      )
                                     )
-                                  )
-                                    toast.success("Rejected");
-                                  else toast.error("You cannot decide this request");
-                                }}
-                              >
-                                <XCircle className="h-4 w-4" /> Reject
-                              </Button>
+                                      toast.success("Rejected");
+                                    else toast.error("You cannot decide this request");
+                                  }}
+                                >
+                                  <XCircle className="h-4 w-4" /> Reject
+                                </Button>
+                              )}
                             </>
                           )}
-                        {r.status === "Approved" && manage && (
+                        {r.status === "Approved" && mayIssue && (
                           <FulfilPicker
                             requestId={r.id}
                             assetType={r.assetType}
@@ -1032,7 +1135,7 @@ export function AssetsWorkspace() {
                                 <Button
                                   size="sm"
                                   variant={t.fromAck ? "secondary" : "outline"}
-                                  disabled={!manage || t.fromAck}
+                                  disabled={!may(transferAccess, "Edit") || t.fromAck}
                                   onClick={() => {
                                     acknowledgeTransfer(t.id, "from");
                                     toast.success(`Handover by ${empName(t.fromId)} acknowledged`);
@@ -1043,7 +1146,7 @@ export function AssetsWorkspace() {
                                 <Button
                                   size="sm"
                                   variant={t.toAck ? "secondary" : "outline"}
-                                  disabled={!manage || t.toAck}
+                                  disabled={!may(transferAccess, "Edit") || t.toAck}
                                   onClick={() => {
                                     acknowledgeTransfer(t.id, "to");
                                     toast.success(`Receipt by ${empName(t.toId)} acknowledged`);
@@ -1126,6 +1229,7 @@ export function AssetsWorkspace() {
           {newOpen && (
             <NewAssetForm
               orgId={activeOrgId}
+              existing={apiSession ? assets : undefined}
               onDone={(id) => {
                 setNewOpen(false);
                 if (id) setDetailAssetId(id);
@@ -1140,37 +1244,66 @@ export function AssetsWorkspace() {
           {detailAsset && (
             <AssetDetail
               asset={detailAsset}
-              canManage={manage}
-              onIssue={() => setIssueFor({ asset: detailAsset })}
-              onReturnCheck={(iss) => setReturnFor(iss)}
-              onTransfer={() => setTransferFor(detailAsset)}
-              onRetire={() => {
-                if (
-                  !window.confirm(
-                    `Retire ${detailAsset.tag}?${detailAsset.holderId ? ` It is held by ${empName(detailAsset.holderId)} — the issuance will be closed.` : ""}`,
-                  )
-                )
-                  return;
-                retireAsset(detailAsset.id, "Retired by asset manager", me.name);
-                toast.success(`${detailAsset.tag} retired`);
-              }}
-              onDelete={() => {
-                if (detailAsset.holderId) {
-                  toast.error(
-                    `${detailAsset.tag} is held by ${empName(detailAsset.holderId)} — take it back (return check) before deleting`,
-                  );
-                  return;
-                }
-                if (
-                  !window.confirm(
-                    `Delete ${detailAsset.tag} from the register? Its issuance history is removed too.`,
-                  )
-                )
-                  return;
-                deleteAsset(detailAsset.id);
-                toast.success("Asset deleted");
-                setDetailAssetId(null);
-              }}
+              canManage
+              onIssue={
+                mayIssue && !detailAsset.server
+                  ? () => setIssueFor({ asset: detailAsset })
+                  : undefined
+              }
+              onReturnCheck={mayReturnCheck ? (iss) => setReturnFor(iss) : undefined}
+              onTransfer={
+                mayTransfer && !detailAsset.server ? () => setTransferFor(detailAsset) : undefined
+              }
+              onRetire={
+                mayEditAsset
+                  ? () => {
+                      if (
+                        !window.confirm(
+                          `Retire ${detailAsset.tag}?${detailAsset.holderId ? ` It is held by ${empName(detailAsset.holderId)} — the issuance will be closed.` : ""}`,
+                        )
+                      )
+                        return;
+                      if (detailAsset.server) {
+                        serverAction(
+                          () => assetRegisterApi.retire(detailAsset.id),
+                          `${detailAsset.tag} retired`,
+                        );
+                        return;
+                      }
+                      retireAsset(detailAsset.id, "Retired by asset manager", me.name);
+                      toast.success(`${detailAsset.tag} retired`);
+                    }
+                  : undefined
+              }
+              onDelete={
+                mayDeleteAsset
+                  ? async () => {
+                      if (detailAsset.holderId && !detailAsset.server) {
+                        toast.error(
+                          `${detailAsset.tag} is held by ${empName(detailAsset.holderId)} — take it back (return check) before deleting`,
+                        );
+                        return;
+                      }
+                      if (
+                        !window.confirm(
+                          `Delete ${detailAsset.tag} from the register? Its issuance history is removed too.`,
+                        )
+                      )
+                        return;
+                      if (detailAsset.server) {
+                        const removed = await serverAction(
+                          () => assetRegisterApi.remove(detailAsset.id),
+                          "Asset deleted",
+                        );
+                        if (removed) setDetailAssetId(null);
+                        return;
+                      }
+                      deleteAsset(detailAsset.id);
+                      toast.success("Asset deleted");
+                      setDetailAssetId(null);
+                    }
+                  : undefined
+              }
               onOpenIssue={(id) => setDetailIssueId(id)}
             />
           )}
@@ -1210,7 +1343,12 @@ export function AssetsWorkspace() {
 
       <Dialog open={!!detailIssue} onOpenChange={(o) => !o && setDetailIssueId(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-          {detailIssue && <AssetIssueDetail issue={detailIssue} mode="manage" />}
+          {detailIssue && (
+            <AssetIssueDetail
+              issue={detailIssue}
+              mode={may(issueAccess, "Edit") ? "manage" : "view"}
+            />
+          )}
         </DialogContent>
       </Dialog>
 

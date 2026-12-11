@@ -40,10 +40,6 @@ export const SCREEN_TABS = {
       "label": "My record"
     },
     {
-      "value": "personalise",
-      "label": "Personalisation"
-    },
-    {
       "value": "security",
       "label": "Sign-in & security"
     },
@@ -56,8 +52,8 @@ export const SCREEN_TABS = {
       "label": "Job & Org"
     },
     {
-      "value": "hierarchy",
-      "label": "Visual Hierarchy"
+      "value": "documents",
+      "label": "Documents"
     },
     {
       "value": "payroll",
@@ -68,24 +64,24 @@ export const SCREEN_TABS = {
       "label": "Attendance & Leave"
     },
     {
-      "value": "performance",
-      "label": "Performance"
-    },
-    {
-      "value": "training",
-      "label": "Training"
-    },
-    {
-      "value": "documents",
-      "label": "Documents & Assets"
-    },
-    {
       "value": "cases",
       "label": "Cases & Letters"
     },
     {
       "value": "timeline",
       "label": "Timeline"
+    },
+    {
+      "value": "hierarchy",
+      "label": "Visual Hierarchy"
+    },
+    {
+      "value": "performance",
+      "label": "Performance"
+    },
+    {
+      "value": "training",
+      "label": "Training"
     }
   ],
   "/emp/projects": [

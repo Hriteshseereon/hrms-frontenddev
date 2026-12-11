@@ -155,6 +155,7 @@ import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkE
 import {
   FIRST_JOB_DATE,
   applyInputRule,
+  firstJoiningDate,
   findInputError,
   formatAmount,
   lastJobDate,
@@ -486,7 +487,10 @@ function Employees() {
                 </DialogTrigger>
               )}
               {canCreateOnAllEmployees && (
-                <AddEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
+                // Mounted only while open, so every opening starts from the saved draft (or empty).
+                openAdd && (
+                  <NewEmployeeDialog onClose={() => setOpenAdd(false)} onCreated={() => fetchBackendEmployees()} />
+                )
               )}
             </Dialog>
             {/* Recruitment › Onboard: the same form, filled with the verified candidate's details. */}
@@ -765,33 +769,36 @@ function Employees() {
                             </Button>
                             <Button
                               variant="ghost"
-                              size="sm"
-                              className="h-7 text-xs"
+                              size="icon"
+                              className="h-7 w-7"
                               onClick={() => setLeaveFor(e.id)}
                               aria-label={`Leave record of ${e.name}`}
+                              title="Leave record"
                             >
-                              <CalendarDays className="h-3.5 w-3.5 mr-1" /> Leave
+                              <CalendarDays className="h-4 w-4" />
                             </Button>
                             {canEditOnAllEmployees && (
                               <Button
                                 variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs text-primary font-medium"
+                                size="icon"
+                                className="h-7 w-7 text-primary"
                                 onClick={() => setEditingEmployee(e)}
                                 aria-label={`Edit ${e.name}`}
+                                title="Edit"
                               >
-                                <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+                                <Pencil className="h-4 w-4" />
                               </Button>
                             )}
                             {canDeletePeople && !isOwnRow(e, session.userId) && (
                               <Button
                                 variant="ghost"
-                                size="sm"
-                                className="h-7 text-xs font-medium text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
+                                size="icon"
+                                className="h-7 w-7 text-red-600 hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-950/40"
                                 onClick={() => setDeletingEmployee(e)}
                                 aria-label={`Delete ${e.name}`}
+                                title="Delete"
                               >
-                                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
+                                <Trash2 className="h-4 w-4" />
                               </Button>
                             )}
                             {canSetCompanyAdmin ? (
@@ -1472,7 +1479,67 @@ const NONE = "__none__";
 
 // `prefill` (optional, new form only): { init, files, companyId, branchId } — the starting values of a candidate who
 // comes from Recruitment. Without it the form behaves as before.
-function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
+// ---- Add Employee draft: what was filled in when the form was left without saving.
+// Text and choices are kept in localStorage per signed-in user (they survive a reload); chosen files cannot be stored
+// there and are kept only while the page stays open.
+const DRAFT_KEY = "hrms.addEmployeeDraft";
+let draftFiles = {};
+
+function readDraft(owner) {
+  try {
+    const d = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "null");
+    return d?.owner === owner && d.values ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearDraft() {
+  localStorage.removeItem(DRAFT_KEY);
+  draftFiles = {};
+}
+
+/** The draft's flat box values as the form's starting values (`init`). */
+function draftToInit(values) {
+  const blocks = (prefix, parts) => {
+    const out = [];
+    Object.entries(values).forEach(([name, value]) => {
+      const m = new RegExp(`^${prefix}(\\d+)_(${parts.join("|")})$`).exec(name);
+      if (m) (out[m[1] - 1] ??= {})[m[2]] = value;
+    });
+    return out;
+  };
+  const payComponents = Object.fromEntries(
+    Object.entries(values)
+      .filter(([name, value]) => name.startsWith("pc_") && value !== "")
+      .map(([name, value]) => [name.slice(3), value]),
+  );
+  return {
+    ...values,
+    ctc: plainAmount(values.ctc),
+    dailyRate: plainAmount(values.dailyRate),
+    experience: blocks("prev", ["company", "role", "from", "to", "ctc", "reason"]),
+    education: blocks("edu", EDUCATION_PARTS),
+    payComponents,
+  };
+}
+
+/** Add Employee with its draft; "Start over" drops the draft and opens an empty form. */
+function NewEmployeeDialog(props) {
+  const [round, setRound] = useState(0);
+  return (
+    <AddEmployeeDialog
+      key={round}
+      {...props}
+      onStartOver={() => {
+        clearDraft();
+        setRound((n) => n + 1);
+      }}
+    />
+  );
+}
+
+function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver }) {
   const isEdit = !!employee;
   const me = useCurrentUser();
   const session = useSessionStore();
@@ -1483,6 +1550,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     companyId: sessionCompanyId,
     branchId: sessionBranchId,
   } = session;
+
+  // Only a plain Add Employee keeps a draft (not an edit, not a candidate being onboarded).
+  const keepsDraft = !isEdit && !prefill && Boolean(onStartOver);
+  const draftOwner = String(sessionUserId ?? "");
+  const [draft] = useState(() => (keepsDraft ? readDraft(draftOwner) : null));
+  const restored = draft?.state ?? {};
 
   const roleUpper = String(sessionRole || me?.backendRole || me?.role || "").toUpperCase();
   const canOnEmployeeScreen = useCanScreen();
@@ -1497,7 +1570,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   // Values the uncontrolled inputs start with when editing — the full record from GET /employees/{id}.
   const [init] = useState(() => {
     if (!employee) {
-      const start = prefill?.init ?? {};
+      const start = prefill?.init ?? (draft ? draftToInit(draft.values) : {});
       const experience = start.experience?.map((x) => ({ ...x, from: toJobDate(x.from), to: toJobDate(x.to, true) }));
       return { ...start, experience };
     }
@@ -1582,12 +1655,14 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     };
   });
 
-  const [tab, setTab] = useState("personal");
-  const [prevJobs, setPrevJobs] = useState(() =>
-    Array.from({ length: Math.max(1, init.experience?.length ?? 0) }, (_, i) => i + 1),
+  const [tab, setTab] = useState(restored.tab ?? "personal");
+  const [prevJobs, setPrevJobs] = useState(
+    () => restored.prevJobs ?? Array.from({ length: Math.max(1, init.experience?.length ?? 0) }, (_, i) => i + 1),
   );
   const [eduRows, setEduRows] = useState(() =>
-    (init.education?.length ? init.education : [{}]).map((row, i) => ({ id: i + 1, init: row })),
+    restored.eduIds
+      ? restored.eduIds.map((id) => ({ id, init: init.education?.[id - 1] ?? {} }))
+      : (init.education?.length ? init.education : [{}]).map((row, i) => ({ id: i + 1, init: row })),
   );
   const formRef = useRef(null);
   const submittingRef = useRef(false);
@@ -1598,15 +1673,15 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const [backendCompanies, setBackendCompanies] = useState([]);
   const [backendBranches, setBackendBranches] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState(
-    isEdit ? employee.company_id || "" : sessionCompanyId || prefill?.companyId || "",
+    isEdit ? employee.company_id || "" : sessionCompanyId || prefill?.companyId || restored.companyId || "",
   );
   const [selectedBranchId, setSelectedBranchId] = useState(
-    isEdit ? employee.branch_id || "" : sessionBranchId || prefill?.branchId || "",
+    isEdit ? employee.branch_id || "" : sessionBranchId || prefill?.branchId || restored.branchId || "",
   );
   const [loadingScope, setLoadingScope] = useState(false);
 
   // Document files state
-  const [docFiles, setDocFiles] = useState(() => prefill?.files ?? {});
+  const [docFiles, setDocFiles] = useState(() => prefill?.files ?? (draft ? draftFiles : {}));
   const [existingDocs, setExistingDocs] = useState({});
   const [formErrors, setFormErrors] = useState({});
   // Messages raised while a box is filled or left (a number in a name, a short phone number), keyed like `formErrors`.
@@ -1636,7 +1711,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   // Account holder name follows First + Last name until the admin types their own (e.g. a different bank spelling).
   // A saved name counts as typed, so editing an employee never overwrites it; clearing the box resumes auto-fill.
   const [bankHolderVal, setBankHolderVal] = useState(init.bankHolder ?? "");
-  const [bankHolderTyped, setBankHolderTyped] = useState(!!init.bankHolder);
+  const [bankHolderTyped, setBankHolderTyped] = useState(restored.bankHolderTyped ?? !!init.bankHolder);
   // The holder takes letters and spaces only, so a name like O'Brien or K. Rao is filled in without the marks.
   const bankHolderShown = bankHolderTyped
     ? bankHolderVal
@@ -1799,18 +1874,21 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
   // Job & Role options — all of them come from the backend masters.
   const [placementMode, setPlacementMode] = useState(
-    (isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org",
+    restored.placementMode ??
+      ((isEdit ? employee.company_id : sessionCompanyId || prefill?.companyId) ? "company" : "org"),
   );
-  const [deptId, setDeptId] = useState(employee?.department_id ?? init.departmentId ?? "");
-  const [designationId, setDesignationId] = useState(employee?.designation_id ?? init.designationId ?? "");
+  const [deptId, setDeptId] = useState(employee?.department_id ?? init.departmentId ?? restored.deptId ?? "");
+  const [designationId, setDesignationId] = useState(
+    employee?.designation_id ?? init.designationId ?? restored.designationId ?? "",
+  );
   // A candidate onboarded from an offer keeps the offered department and designation.
   // It opens up only if that designation is no longer in Master Data, so the form can still be saved.
   const offeredPost = !isEdit && Boolean(init.lockedDesignation && designationId);
   const [roleName, setRoleName] = useState(employee?.role || "Employee");
-  const [managerId, setManagerId] = useState(employee?.manager_id ?? "");
-  const [hrId, setHrId] = useState(employee?.hr_partner_id ?? "");
-  const [hodId, setHodId] = useState(employee?.hod_id ?? "");
-  const [shiftId, setShiftId] = useState(employee?.shift_id ?? "");
+  const [managerId, setManagerId] = useState(employee?.manager_id ?? restored.managerId ?? "");
+  const [hrId, setHrId] = useState(employee?.hr_partner_id ?? restored.hrId ?? "");
+  const [hodId, setHodId] = useState(employee?.hod_id ?? restored.hodId ?? "");
+  const [shiftId, setShiftId] = useState(employee?.shift_id ?? restored.shiftId ?? "");
 
   const companyScope = isSuperAdmin ? selectedCompanyId : sessionCompanyId;
   const {
@@ -1828,9 +1906,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
   // Reporting Manager / HR / HOD each have their own department filter, independent of the employee's
   // department. null = not touched yet: an edit then opens on the saved person's department.
-  const [managerDeptPick, setManagerDeptPick] = useState(null);
-  const [hrDeptPick, setHrDeptPick] = useState(null);
-  const [hodDeptPick, setHodDeptPick] = useState(null);
+  const [managerDeptPick, setManagerDeptPick] = useState(restored.managerDeptPick ?? null);
+  const [hrDeptPick, setHrDeptPick] = useState(restored.hrDeptPick ?? null);
+  const [hodDeptPick, setHodDeptPick] = useState(restored.hodDeptPick ?? null);
   const departmentOf = (personId) => {
     const person = personId && staff.find((e) => e.id === personId);
     if (!person) return "";
@@ -1891,7 +1969,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
   const roleOptions = apiRoles.length ? apiRoles.map((r) => r.name) : ["Employee"];
 
   // Compensation: Monthly (annual CTC) or Daily (daily rate). An old row with another wage type starts empty.
-  const [wageType, setWageType] = useState(isEdit ? (init.wageType ?? "") : "Monthly");
+  const [wageType, setWageType] = useState(isEdit ? (init.wageType ?? "") : (restored.wageType ?? "Monthly"));
   const [ctcDraft, setCtcDraft] = useState(Number(init.ctc) || 0);
   const [dailyRateDraft, setDailyRateDraft] = useState(Number(init.dailyRate) || 0);
   // No switches on the form any more: a new employee is PF / ESI applicable, an edit keeps what is saved.
@@ -1918,10 +1996,10 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
 
   // Pay grade and salary structure go together: a structure (Master Data → Salary configuration) belongs to a
   // pay grade, so choosing one sets the grade.
-  const [gradeValue, setGradeValue] = useState(init.grade ?? "");
-  const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? "");
+  const [gradeValue, setGradeValue] = useState(init.grade ?? restored.gradeValue ?? "");
+  const [structureId, setStructureIdOnly] = useState(init.salaryStructureId ?? restored.structureId ?? "");
   // Component codes of the chosen structure removed for this employee; another structure starts with none removed.
-  const [excludedCodes, setExcludedCodes] = useState(init.salaryExcluded ?? []);
+  const [excludedCodes, setExcludedCodes] = useState(init.salaryExcluded ?? restored.excludedCodes ?? []);
   const setStructureId = (id) => {
     setStructureIdOnly(id);
     setExcludedCodes([]);
@@ -1959,6 +2037,41 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
     const current = structures.find((x) => x.id === structureId);
     if (current && (next === "Daily") !== (current.wage_type === "Daily wage")) dropStructure();
   };
+
+  // Saves the draft on every change; the boxes are read straight from the form, like on Create.
+  const saveDraft = () => {
+    const root = formRef.current;
+    if (!keepsDraft || !root || submittingRef.current) return;
+    const values = {};
+    root.querySelectorAll("[name]").forEach((el) => {
+      if (el.type !== "file" && el.name && el.name !== "workEmail") values[el.name] = el.value;
+    });
+    const state = {
+      tab, prevJobs, eduIds: eduRows.map((r) => r.id), companyId: selectedCompanyId, branchId: selectedBranchId,
+      placementMode, deptId, designationId, managerId, hrId, hodId, shiftId, managerDeptPick, hrDeptPick, hodDeptPick,
+      wageType, gradeValue, structureId, excludedCodes, bankHolderTyped,
+    };
+    // The form as it first opened is the baseline: nothing changed from it means nothing to keep.
+    const snapshot = JSON.stringify({ values, state: { ...state, tab: undefined } });
+    if (draftBaseline.current === null) draftBaseline.current = draft ? "" : snapshot;
+    try {
+      if (snapshot === draftBaseline.current) localStorage.removeItem(DRAFT_KEY);
+      else localStorage.setItem(DRAFT_KEY, JSON.stringify({ owner: draftOwner, values, state, savedAt: Date.now() }));
+    } catch {
+      // storage full or blocked: the form still works, only without a draft
+    }
+  };
+  const draftBaseline = useRef(null);
+  const saveDraftRef = useRef(saveDraft);
+  saveDraftRef.current = saveDraft;
+  // A choice made outside a text box (department, picker, tab, a block added) is saved once it has rendered.
+  useEffect(() => {
+    saveDraftRef.current();
+  }, [tab, prevJobs, eduRows, selectedCompanyId, selectedBranchId, placementMode, deptId, designationId, managerId, hrId,
+    hodId, shiftId, managerDeptPick, hrDeptPick, hodDeptPick, wageType, gradeValue, structureId, excludedCodes, bankHolderTyped]);
+  useEffect(() => {
+    if (keepsDraft) draftFiles = docFiles;
+  }, [keepsDraft, docFiles]);
 
   // The annual CTC must sit inside the chosen pay grade's band (Master Data → Pay grades & bands). The grade is
   // the one the picked salary structure belongs to. Returns the message to show,
@@ -2559,6 +2672,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       if (typeof onCreated === "function") {
         onCreated({ ...employee, ...apiEmployee });
       }
+      if (keepsDraft) clearDraft();
       onClose();
     } catch (error) {
       console.error(`${isEdit ? "Update" : "Create"} employee API failed:`, error);
@@ -2604,12 +2718,19 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
       <FormErrorsContext.Provider value={shownErrors}>
       <form
         ref={formRef}
+        data-mode={isEdit ? "edit" : "create"}
         className="contents"
         onInputCapture={(e) => {
           showLiveError(e.target);
           applyInputRule(e);
         }}
-        onBlur={(e) => showLiveError(e.target, true)}
+        onInput={saveDraft}
+        // Dropdowns report their choice as a change of the hidden select they keep in the form.
+        onChange={saveDraft}
+        onBlur={(e) => {
+          showLiveError(e.target, true);
+          saveDraft();
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           create();
@@ -2631,6 +2752,17 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
           </div>
         </DialogHeader>
 
+        {draft && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-6 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <span>
+              Restored the details you entered earlier
+              {Object.keys(draftFiles).length ? "" : " (files you chose have to be attached again)"}.
+            </span>
+            <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={onStartOver}>
+              Start over
+            </Button>
+          </div>
+        )}
         <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col overflow-hidden">
           <div className="bg-muted/30 overflow-x-auto border-b px-6 pt-4">
             <TabsList className="inline-flex h-auto w-max flex-nowrap gap-1 bg-transparent p-0">
@@ -3480,7 +3612,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill }) {
                   />
                 </Field>
                 <Field label="Date of Joining" required>
-                  <Input name="doj" defaultValue={init.doj} type="date" />
+                  <Input name="doj" defaultValue={init.doj} type="date" min={isEdit ? undefined : firstJoiningDate()} />
                 </Field>
               </FieldRow>
               <FieldRow>

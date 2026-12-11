@@ -22,7 +22,7 @@ import { applyTenantScope } from "@/features/organization/data/group-data";
 import { applyBranchScope, lastWorkspacePath } from "@/features/organization/data/tenancy";
 import { GlobalCompanyPicker } from "@/components/layout/CompanySwitcher";
 import { ScopeGate } from "@/components/layout/ScopeGate";
-import { WallpaperLayer } from "@/components/layout/Appearance";
+import { AppearanceStyles } from "@/components/layout/Appearance";
 
 function OrgShell({ children }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -68,8 +68,8 @@ function OrgShell({ children }) {
   // Role-dependent UI is rendered only once the browser session is known (see useHydrated).
   if (!hydrated) return <WorkspaceLoading />;
   return (
-    <div className="bg-background relative min-h-dvh [html[data-wallpaper=on]_&]:bg-transparent">
-      <WallpaperLayer />
+    <div className="bg-background relative min-h-dvh">
+      <AppearanceStyles />
       {me.role === "Employee" ? (
         <EmpSidebar
           collapsed={collapsed}

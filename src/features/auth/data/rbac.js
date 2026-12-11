@@ -54,12 +54,14 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "timesheet-formats": "timesheet",
   "holiday-calendars": "holidays",
   "leave-master-policy": "leavemaster",
+  "leave-flow": "leaveflow",
   "pay-grades-bands": "paygrade",
   "salary-configuration": "salaryconfig",
   "statutory-configuration": "statutory",
   "state-policies": "states",
   "payroll-flow": "payrollflow",
   "asset-master": "assetmaster",
+  "asset-flow": "assetflow",
   "termination-types": "termination",
   "warning-types": "warning",
 };
@@ -139,6 +141,7 @@ export const RBAC_MODULES = [
       ] },
       { key: "leave", name: "Leave", screens: [
         { key: "leave-master-policy", name: "Leave Master & Leave Policy", actions: ["Create", "View", "Edit", "Delete", "Bulk Upload"] },
+        { key: "leave-flow", name: "Leave Approval Flow — Steps by Role", actions: ["View", "Edit"] },
       ] },
       { key: "payroll-statutory", name: "Payroll & Statutory", screens: [
         { key: "pay-grades-bands", name: "Pay Grades & Bands", actions: ["Create", "View", "Edit", "Delete", "Export", "Bulk Upload"] },
@@ -149,6 +152,7 @@ export const RBAC_MODULES = [
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
+        { key: "asset-flow", name: "Asset Assign Approval Flow — 3 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "exit-cases-grievance", name: "Exit, Cases & Grievance", screens: [
         { key: "termination-types", name: "Termination Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
@@ -247,6 +251,28 @@ export const RBAC_MODULES = [
   sidebarScreen("payroll", "Reports", "payment-report", "Payment Report", "Reports", "reports", ["View", "Export"], "/org/payroll-reports"),
   sidebarScreen("workplace", "Projects & Assignments", "projects", "Projects & Assignments", "Projects & Tasks", "projects", ["Create", "View", "Edit", "Delete", "Export"], "/org/projects"),
   sidebarScreen("workplace", "Tasks", "tasks", "Tasks", "Projects & Tasks", "work", ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"], "/org/tasks"),
+  // One screen per tab of the Asset Lifecycle page (AssetsWorkspace.jsx).
+  {
+    key: "assets",
+    route: "/org/assets",
+    name: "Asset Lifecycle",
+    sidebarLabel: "Asset Lifecycle",
+    section: "Work & Assets",
+    submodules: [
+      {
+        key: "asset-lifecycle",
+        name: "Asset Lifecycle",
+        screens: [
+          { key: "asset-register", name: "Asset Register", actions: ["Create", "View", "Edit", "Delete", "Export", "Print"] },
+          { key: "asset-issuance", name: "Issuance & Returns", actions: ["Create", "View", "Edit", "Export"] },
+          { key: "asset-condition-issues", name: "Condition Issues", actions: ["View", "Edit", "Export"] },
+          { key: "asset-requests", name: "Requests", actions: ["View", "Approve", "Reject", "Export"] },
+          { key: "asset-transfers", name: "Transfers", actions: ["Create", "View", "Edit"] },
+          { key: "asset-licenses", name: "Licenses", actions: ["View"] },
+        ],
+      },
+    ],
+  },
 ];
 
 /**
