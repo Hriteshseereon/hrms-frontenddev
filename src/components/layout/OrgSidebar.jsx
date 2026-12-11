@@ -216,13 +216,15 @@ export const ORG_NAV_GROUPS = [
   //     { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
   //   ],
   // },
-  // {
-  //   label: "Reports",
-  //   items: [
-  //     { to: "/org/reports", label: "Reports & Analytics", icon: BarChart3 },
-  //     { to: "/org/payroll-reports", label: "Payroll Reports", icon: FileBarChart },
-  //   ],
-  // },
+  {
+    // Payment Report (month-wise salary register) + employee payroll reports. Shown to admins / payroll roles, and
+    // to any role with Reports > Payment Report ticked on the role permission page.
+    label: "Reports",
+    items: [
+      // { to: "/org/reports", label: "Reports & Analytics", icon: BarChart3 },
+      { to: "/org/payroll-reports", label: "Reports", icon: FileBarChart },
+    ],
+  },
   {
     label: "My Workspace",
     items: [

@@ -456,7 +456,7 @@ export const PAGES = [
   {
     path: "/org/payroll-reports",
     shell: "org",
-    title: "Payroll Reports — YTD, PF & IT",
+    title: "Reports — Payment Report, YTD, PF & IT",
     load: () => import("@/features/payroll/views/PayrollReportsView"),
   },
   {

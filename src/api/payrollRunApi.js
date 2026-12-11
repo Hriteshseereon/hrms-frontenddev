@@ -113,6 +113,16 @@ export const payrollRunApi = {
     XLSX.utils.book_append_sheet(book, sheet, "ECR");
     XLSX.writeFile(book, `Payroll-${monthName}-${year || "unknown"}.xlsx`);
   },
+  /**
+   * Reports > Payment Report: the salary register of the month's payroll (period "YYYY-MM").
+   * { company, subtitle, month_label, date, rows: [...], totals, run: { id, status } } — run is null when the month
+   * has no submitted payroll.
+   */
+  paymentRegister: (period) =>
+    axios.get("/payroll/reports/payment-register", { params: { period } }).then(unwrap),
+  /** The month's salary register as a file: "pdf" (printable register) or "xlsx". */
+  downloadPaymentRegister: (period, format) =>
+    downloadFile("/payroll/reports/payment-register", { period, format }, `salary-register-${period}.${format}`),
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
 
