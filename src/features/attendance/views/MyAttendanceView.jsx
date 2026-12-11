@@ -89,7 +89,8 @@ function useElapsed(active) {
   return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
 }
 
-function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunches }) {
+// `overview` (month KPIs, filter and calendar) is drawn between the punch card and the marked-attendance table.
+function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunches, overview }) {
   const me = useCurrentEmployee();
   const [todayStatus, setTodayStatus] = useState(null);
   const [loadingToday, setLoadingToday] = useState(false);
@@ -357,6 +358,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
           </div>
         </CardContent>
       </Card>
+
+      {overview}
 
       <Card className="shadow-card overflow-hidden">
         <div className="border-border flex flex-wrap items-center gap-2 border-b p-4">
@@ -688,6 +691,153 @@ function EmpAttendance() {
 
       <MarkAttendanceCard
         onRefresh={() => setRefreshCount((c) => c + 1)}
+        overview={
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Kpi
+                label="Present (period)"
+                value={summary ? String(summary.present_days ?? 0) : String(fallbackCounts.P)}
+                sub={
+                  summary
+                    ? `${summary.absent_days ?? 0} absent · ${summary.leave_days ?? 0} leave`
+                    : `${fallbackCounts.A} absent · ${fallbackCounts.L} leave`
+                }
+                icon={CalendarCheck2}
+              />
+              <Kpi
+                label="Avg. work hours"
+                value={summary ? `${summary.avg_work_hours ?? 0} h` : `${p.attendance.avgHours} h`}
+                sub={
+                  summary
+                    ? `${summary.half_days ?? 0} half days`
+                    : `${p.attendance.halfDays} half days`
+                }
+                icon={Clock}
+              />
+              <Kpi
+                label="Overtime"
+                value={summary ? `${summary.overtime_hours ?? 0} h` : `${p.attendance.overtimeHours} h`}
+                sub="Eligible for overtime reward"
+                icon={TrendingUp}
+              />
+              <Kpi
+                label="Short hours"
+                value={summary ? `${summary.short_hours ?? 0} h` : `${p.attendance.shortHours} h`}
+                sub={
+                  summary
+                    ? `${summary.late_marks ?? 0} late marks`
+                    : `${p.attendance.lateMarks} late marks`
+                }
+                icon={AlarmClock}
+              />
+            </div>
+
+            <Card className="shadow-card">
+              <CardContent className="flex flex-wrap items-center gap-3 p-4">
+                <Select
+                  value={month}
+                  onValueChange={(m) => {
+                    setMonth(m);
+                    setDay(`${m}-01`);
+                  }}
+                >
+                  <SelectTrigger className="w-full sm:w-[150px]" aria-label="Month">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {registerMonths().map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {monthTitle(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={view} onValueChange={setView}>
+                  <SelectTrigger className="w-full sm:w-[160px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="day">Day wise</SelectItem>
+                    <SelectItem value="week">Week wise</SelectItem>
+                    <SelectItem value="month">Month wise</SelectItem>
+                  </SelectContent>
+                </Select>
+                {view === "day" && (
+                  <Input
+                    type="date"
+                    className="w-full sm:w-[170px]"
+                    value={day}
+                    min={`${month}-01`}
+                    max={`${month}-${String(daysInMonth(month)).padStart(2, "0")}`}
+                    onChange={(e) => e.target.value.startsWith(month) && setDay(e.target.value)}
+                  />
+                )}
+                {view === "week" && (
+                  <Select value={week} onValueChange={setWeek}>
+                    <SelectTrigger className="w-full sm:w-[150px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["1", "2", "3", "4", "5"].map((w) => (
+                        <SelectItem key={w} value={w}>
+                          Week {w}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  onClick={() => setRefreshCount((c) => c + 1)}
+                  title="Refresh month attendance"
+                  disabled={loadingPunches}
+                >
+                  <RefreshCw className={`h-4 w-4 ${loadingPunches ? "animate-spin" : ""}`} />
+                </Button>
+                <Badge variant="outline" className="ml-auto">
+                  Period: {month} · Shift {p.job.shift}
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-card">
+              <CardContent className="p-5">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
+                  {days.map(([iso, s]) => {
+                    const isWOff = s === "WO" || isWeekend(iso);
+                    const isHol = s === "H";
+                    const toneClass = isWOff
+                      ? weekOffTone
+                      : isHol
+                        ? "bg-sky-500/15 text-sky-600 border-sky-400/30"
+                        : palTone[s] || "border-border bg-muted/40";
+                    const labelText = isWOff ? "Week off" : isHol ? "Holiday" : palLabel[s] || s || "—";
+
+                    return (
+                      <div
+                        key={iso}
+                        className={`rounded-lg border p-2.5 text-center transition ${toneClass}`}
+                      >
+                        <div className="text-xs opacity-70">
+                          {iso.slice(8)}{" "}
+                          {new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" })}
+                        </div>
+                        <div className="mt-0.5 text-sm font-bold">{labelText}</div>
+                      </div>
+                    );
+                  })}
+                  {days.length === 0 && (
+                    <div className="text-muted-foreground col-span-full text-sm">
+                      No attendance recorded for this period.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        }
         liveSummary={summary}
         livePunches={livePunches}
         loadingPunches={loadingPunches}
@@ -697,150 +847,6 @@ function EmpAttendance() {
         isHr={["HR", "CHRO", "Admin", "SuperAdmin", "BranchAdmin"].includes(user.role)}
         onChanged={() => setRefreshCount((c) => c + 1)}
       />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Kpi
-          label="Present (period)"
-          value={summary ? String(summary.present_days ?? 0) : String(fallbackCounts.P)}
-          sub={
-            summary
-              ? `${summary.absent_days ?? 0} absent · ${summary.leave_days ?? 0} leave`
-              : `${fallbackCounts.A} absent · ${fallbackCounts.L} leave`
-          }
-          icon={CalendarCheck2}
-        />
-        <Kpi
-          label="Avg. work hours"
-          value={summary ? `${summary.avg_work_hours ?? 0} h` : `${p.attendance.avgHours} h`}
-          sub={
-            summary
-              ? `${summary.half_days ?? 0} half days`
-              : `${p.attendance.halfDays} half days`
-          }
-          icon={Clock}
-        />
-        <Kpi
-          label="Overtime"
-          value={summary ? `${summary.overtime_hours ?? 0} h` : `${p.attendance.overtimeHours} h`}
-          sub="Eligible for overtime reward"
-          icon={TrendingUp}
-        />
-        <Kpi
-          label="Short hours"
-          value={summary ? `${summary.short_hours ?? 0} h` : `${p.attendance.shortHours} h`}
-          sub={
-            summary
-              ? `${summary.late_marks ?? 0} late marks`
-              : `${p.attendance.lateMarks} late marks`
-          }
-          icon={AlarmClock}
-        />
-      </div>
-
-      <Card className="shadow-card">
-        <CardContent className="flex flex-wrap items-center gap-3 p-4">
-          <Select
-            value={month}
-            onValueChange={(m) => {
-              setMonth(m);
-              setDay(`${m}-01`);
-            }}
-          >
-            <SelectTrigger className="w-full sm:w-[150px]" aria-label="Month">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {registerMonths().map((m) => (
-                <SelectItem key={m} value={m}>
-                  {monthTitle(m)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={view} onValueChange={setView}>
-            <SelectTrigger className="w-full sm:w-[160px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="day">Day wise</SelectItem>
-              <SelectItem value="week">Week wise</SelectItem>
-              <SelectItem value="month">Month wise</SelectItem>
-            </SelectContent>
-          </Select>
-          {view === "day" && (
-            <Input
-              type="date"
-              className="w-full sm:w-[170px]"
-              value={day}
-              min={`${month}-01`}
-              max={`${month}-${String(daysInMonth(month)).padStart(2, "0")}`}
-              onChange={(e) => e.target.value.startsWith(month) && setDay(e.target.value)}
-            />
-          )}
-          {view === "week" && (
-            <Select value={week} onValueChange={setWeek}>
-              <SelectTrigger className="w-full sm:w-[150px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {["1", "2", "3", "4", "5"].map((w) => (
-                  <SelectItem key={w} value={w}>
-                    Week {w}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          <Button
-            variant="outline"
-            size="icon"
-            className="h-9 w-9 shrink-0"
-            onClick={() => setRefreshCount((c) => c + 1)}
-            title="Refresh month attendance"
-            disabled={loadingPunches}
-          >
-            <RefreshCw className={`h-4 w-4 ${loadingPunches ? "animate-spin" : ""}`} />
-          </Button>
-          <Badge variant="outline" className="ml-auto">
-            Period: {month} · Shift {p.job.shift}
-          </Badge>
-        </CardContent>
-      </Card>
-
-      <Card className="shadow-card">
-        <CardContent className="p-5">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
-            {days.map(([iso, s]) => {
-              const isWOff = s === "WO" || isWeekend(iso);
-              const isHol = s === "H";
-              const toneClass = isWOff
-                ? weekOffTone
-                : isHol
-                  ? "bg-sky-500/15 text-sky-600 border-sky-400/30"
-                  : palTone[s] || "border-border bg-muted/40";
-              const labelText = isWOff ? "Week off" : isHol ? "Holiday" : palLabel[s] || s || "—";
-
-              return (
-                <div
-                  key={iso}
-                  className={`rounded-lg border p-2.5 text-center transition ${toneClass}`}
-                >
-                  <div className="text-xs opacity-70">
-                    {iso.slice(8)}{" "}
-                    {new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short" })}
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold">{labelText}</div>
-                </div>
-              );
-            })}
-            {days.length === 0 && (
-              <div className="text-muted-foreground col-span-full text-sm">
-                No attendance recorded for this period.
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
 
       <Card className="shadow-card overflow-hidden">
         <div className="border-border border-b p-4 text-sm font-semibold">
