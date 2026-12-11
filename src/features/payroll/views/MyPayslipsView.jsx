@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, Download, Calendar, Eye } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +27,7 @@ import {
   usePatterns,
   effectiveWorkday,
 } from "@/features/attendance/data/attendance-pattern";
+import { MyPayslipDetail } from "@/features/payroll/components/MyPayslipDetail";
 import { PayslipBreakdown } from "@/features/payroll/components/PayslipBreakdown";
 import { downloadPayslip } from "@/features/payroll/components/PayslipsTab";
 import { useSessionStore } from "@/features/auth/data/session-store";
@@ -55,6 +56,11 @@ function ApiEmpPayslips() {
   });
   const [error, setError] = useState("");
   const [busyId, setBusyId] = useState("");
+  // The payslip opened with "View": its month and label, then its data (GET /me/payslips?month=) or an error.
+  const [viewing, setViewing] = useState(null);
+  const [slip, setSlip] = useState(null);
+  const [slipError, setSlipError] = useState("");
+  const asked = useRef("");
   useEffect(() => {
     let active = true;
     const load = () => {
@@ -101,6 +107,21 @@ function ApiEmpPayslips() {
     } finally {
       setBusyId("");
     }
+  };
+
+  const openSlip = (month, label) => {
+    asked.current = month;
+    setViewing({ month, label });
+    setSlip(null);
+    setSlipError("");
+    payrollRunApi
+      .myPayslip(month, employeeId)
+      .then((data) => asked.current === month && setSlip(data))
+      .catch((e) => {
+        if (asked.current !== month) return;
+        const detail = e?.response?.data?.detail;
+        setSlipError(typeof detail === "string" ? detail : e?.message || "Could not load the payslip.");
+      });
   };
 
   const visibleMonths = selectedMonth
@@ -157,15 +178,43 @@ function ApiEmpPayslips() {
                     <div className="font-medium">{period}</div>
                     {net != null && <div className="text-muted-foreground text-xs">Net pay {inr(net)}</div>}
                   </div>
-                  <Button size="sm" variant="outline" className="ml-auto" disabled={busyId === month} onClick={() => download(month)}>
-                    <Download className="h-4 w-4" /> {busyId === month ? "Preparing…" : "Download slip"}
-                  </Button>
+                  <div className="ml-auto flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => openSlip(month, period)}>
+                      <Eye className="h-4 w-4" /> View
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busyId === month} onClick={() => download(month)}>
+                      <Download className="h-4 w-4" /> {busyId === month ? "Preparing…" : "Download slip"}
+                    </Button>
+                  </div>
                 </div>
               );
             })
           )}
         </CardContent>
       </Card>
+      <Dialog open={!!viewing} onOpenChange={(open) => !open && setViewing(null)}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Payslip · {viewing?.label}</DialogTitle>
+            <DialogDescription>Published by HR after payroll payment.</DialogDescription>
+          </DialogHeader>
+          {slipError ? (
+            <p className="text-destructive text-sm">{slipError}</p>
+          ) : !slip ? (
+            <p className="text-muted-foreground text-sm">Loading payslip…</p>
+          ) : (
+            <MyPayslipDetail slip={slip} />
+          )}
+          {viewing && (
+            <div className="flex justify-end">
+              <Button size="sm" disabled={busyId === viewing.month} onClick={() => download(viewing.month)}>
+                <Download className="h-4 w-4" />{" "}
+                {busyId === viewing.month ? "Preparing…" : "Download PDF"}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

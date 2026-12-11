@@ -15,8 +15,141 @@ import {
 import { acknowledge, hasAcknowledged, useAcks } from "@/features/communications/data/ack-data";
 import { useCurrentEmployee } from "@/features/auth/data/emp-session";
 import { exportLetterPdf } from "@/lib/export-utils";
+import { useQuery } from "@tanstack/react-query";
+import { useSessionStore } from "@/features/auth/data/session-store";
+import SuperAdmin_policyCircular from "@/api/policy_circular";
 
 const esc = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Signed in through the API: the policies and circulars HR publishes; otherwise the demo announcements. */
+function NoticesPage() {
+  const apiSession = useSessionStore((s) => s.isAuthenticated);
+  return apiSession ? <ApiEmpNotices /> : <EmpNotices />;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "2026-12-05" -> "5 Dec 2026" (no time zone shift). */
+const day = (iso) => {
+  const [y, m, d] = String(iso ?? "").slice(0, 10).split("-").map(Number);
+  return y && m && d ? `${d} ${MONTHS[m - 1]} ${y}` : "";
+};
+
+/** GET /documents/policies-circulars (the list HR keeps in Masters → Policies & Circulars), newest first. */
+function ApiEmpNotices() {
+  const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState("");
+  const query = useQuery({
+    queryKey: ["policies-circulars", "employee"],
+    queryFn: async () => {
+      const { data } = await SuperAdmin_policyCircular.getAll({
+        page: 1,
+        page_size: 200,
+        sort_by: "effective_date",
+        sort_order: "desc",
+      });
+      return Array.isArray(data) ? data : (data?.items ?? []);
+    },
+  });
+  const all = query.data ?? [];
+  const categories = [...new Set(all.map((d) => d.category).filter(Boolean))];
+  const rows = all.filter((d) => filter === "all" || d.category === filter);
+
+  const download = async (d) => {
+    setBusy(d.id);
+    try {
+      const res = await SuperAdmin_policyCircular.download(d.id);
+      const href = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = d.file_name || `${d.code || "document"}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+    } catch (e) {
+      toast.error(e?.userMessage || "Could not download this file.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+          <Megaphone className="text-muted-foreground h-6 w-6" /> Notices &amp; Circulars
+        </h1>
+        <p className="text-muted-foreground mt-1 text-sm">
+          Policies and circulars published by HR for your organization.
+        </p>
+      </div>
+
+      {categories.length > 1 && (
+        <Tabs value={filter} onValueChange={setFilter}>
+          <ScrollTabsList>
+            <TabsTrigger value="all">All</TabsTrigger>
+            {categories.map((c) => (
+              <TabsTrigger key={c} value={c}>
+                {c}
+              </TabsTrigger>
+            ))}
+          </ScrollTabsList>
+        </Tabs>
+      )}
+
+      {query.isLoading ? (
+        <p className="text-muted-foreground text-sm">Loading notices…</p>
+      ) : query.error ? (
+        <p className="text-destructive text-sm">
+          {query.error?.userMessage || "Could not load notices."}
+        </p>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {rows.map((d) => {
+            const meta = [d.code, d.effective_date ? `Effective ${day(d.effective_date)}` : ""]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <Card key={d.id} className="shadow-card">
+                <CardContent className="space-y-2 p-5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {d.category && <Badge variant="outline">{d.category}</Badge>}
+                    {meta && <span className="text-muted-foreground ml-auto text-xs">{meta}</span>}
+                  </div>
+                  <h2 className="font-semibold break-words">{d.document_name}</h2>
+                  {d.description && (
+                    <p className="text-muted-foreground text-sm whitespace-pre-line">{d.description}</p>
+                  )}
+                  {d.file_name && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <span className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{d.file_name}</span>
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        disabled={Boolean(busy)}
+                        onClick={() => download(d)}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        {busy === d.id ? "Downloading…" : "Download"}
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+          {rows.length === 0 && (
+            <p className="text-muted-foreground text-sm">Nothing has been published yet.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function EmpNotices() {
   const me = useCurrentEmployee();
@@ -131,4 +264,4 @@ function EmpNotices() {
   );
 }
 
-export default EmpNotices;
+export default NoticesPage;
