@@ -1,5 +1,6 @@
 // Adapter of the public apply page: field mapping only, no API calls and no state.
 import { formOf } from "@/features/recruitment/data/application-form";
+import { cleanInput, liveInputError } from "@/features/employees/data/onboardingInputRules";
 import { APPLICANT_FIELD, typeOf } from "@/features/recruitment/data/job_posting_adapter";
 
 /** The apply page in this app, used for HR's preview. The link to share comes from the backend (useApplyLink). */
@@ -152,18 +153,7 @@ export function saveBlob(blob, name) {
 
 const pick = (...values) => values.map((v) => (Array.isArray(v) ? v : [v, v]));
 
-/* What may be typed in a box and what a filled box must look like (the server checks the same). */
-const digits = (max) => (v) => v.replace(/\D/g, "").slice(0, max);
-const phoneKeys = (v) =>
-  (v.trimStart().startsWith("+") ? "+" : "") + v.replace(/\D/g, "").slice(0, 15);
-const letters = (v) => v.replace(/[^\p{L} .'-]/gu, "");
-const code = (max) => (v) =>
-  v
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, max);
 const amount = (v) => v.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
-const matches = (pattern, message) => (v) => (pattern.test(v) ? "" : message);
 
 /** The latest date of birth of an 18 year old. */
 export const latestBirthDate = () => {
@@ -171,122 +161,95 @@ export const latestBirthDate = () => {
   return `${d.getFullYear() - 18}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-// `bad` / `only`: a typed character the box drops, and what to tell the person who typed it.
-const NAME = {
-  keep: letters,
-  bad: /[^\p{L} .'-]/u,
-  only: "Use letters only",
-  check: matches(/^\p{L}[\p{L} .'-]*$/u, "Use letters only"),
+/*
+ * The rules are those of the employee onboarding form (onboardingInputRules), so that what a candidate sends is accepted
+ * there as it is. The onboarding form names its boxes differently from the API:
+ */
+const ONBOARDING_BOX = {
+  first_name: "firstName",
+  last_name: "lastName",
+  date_of_birth: "dob",
+  nationality: "nationality",
+  religion: "religion",
+  father_spouse_name: "fatherSpouse",
+  place_of_birth: "placeOfBirth",
+  personal_email: "personalEmail",
+  phone: "phone",
+  whatsapp_number: "whatsapp",
+  emergency_contact_name: "emergencyName",
+  emergency_contact_phone: "emergencyPhone",
+  emergency_contact_relationship: "emergencyRelation",
+  linkedin_url: "linkedin",
+  github_url: "github",
+  twitter_url: "twitter",
+  website_url: "website",
+  qualification: "edu1_qualification",
+  institution: "edu1_institution",
+  year_of_passing: "edu1_year",
+  education_score: "edu1_score",
+  aadhaar_number: "aadhaar",
+  pan_number: "pan",
+  driving_license_number: "drivingLicence",
+  passport_number: "passport",
+  uan_number: "uan",
+  esic_number: "esiNo",
+  pf_member_id: "pfMemberId",
+  nominee_name: "nominee",
+  bank_account_holder_name: "bankHolder",
+  bank_name: "bankName",
+  bank_account_number: "accountNo",
+  bank_account_number_again: "accountNo2",
+  ifsc_code: "ifsc",
+  bank_branch: "bankBranch",
 };
-const PHONE = {
-  keep: phoneKeys,
-  bad: /[^\d+\s-]/,
-  only: "Use digits only",
-  check: matches(/^\+?\d{10,15}$/, "Enter a number of 10 to 15 digits"),
-  mode: "tel",
-};
-const EMAIL = {
-  keep: (v) => v.replace(/\s/g, ""),
-  check: matches(
-    /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/,
-    "Enter a valid e-mail address, like name@example.com",
-  ),
-};
-const WEB = {
-  keep: (v) => v.replace(/\s/g, ""),
-  check: matches(
-    /^(https?:\/\/)?([A-Za-z0-9-]+\.)+[A-Za-z]{2,}(:\d+)?(\/\S*)?$/,
-    "Enter a valid web address",
-  ),
-};
-const numberOf = (min, max, message) => ({
-  keep: digits(max),
-  bad: /\D/,
-  only: "Use digits only",
-  check: matches(new RegExp(`^\\d{${min},${max}}$`), message),
-  mode: "numeric",
-});
+/** These are only checked, never rewritten while typed. */
+const CHECK_ONLY = new Set(["date_of_birth", "linkedin_url", "github_url", "twitter_url", "website_url"]);
 
+/** The keyboard a phone shows. */
 export const FIELD_RULES = {
-  first_name: NAME,
-  last_name: NAME,
-  nationality: NAME,
-  religion: NAME,
-  father_spouse_name: NAME,
-  emergency_contact_name: NAME,
-  emergency_contact_relationship: NAME,
-  nominee_name: NAME,
-  bank_account_holder_name: NAME,
-  personal_email: EMAIL,
-  phone: PHONE,
-  whatsapp_number: PHONE,
-  emergency_contact_phone: PHONE,
-  linkedin_url: WEB,
-  github_url: WEB,
-  twitter_url: WEB,
-  website_url: WEB,
-  date_of_birth: {
-    check: (v) =>
-      v <= latestBirthDate() && v >= "1900" ? "" : "You must be at least 18 years old",
-  },
-  year_of_passing: {
-    keep: digits(4),
-    bad: /\D/,
-    only: "Use digits only",
-    check: (v) =>
-      /^\d{4}$/.test(v) && v >= 1950 && v <= new Date().getFullYear()
-        ? ""
-        : `Enter a year from 1950 to ${new Date().getFullYear()}`,
-    mode: "numeric",
-  },
-  aadhaar_number: numberOf(12, 12, "Aadhaar number is 12 digits"),
-  uan_number: numberOf(12, 12, "UAN is 12 digits"),
-  esic_number: numberOf(10, 10, "ESI number is 10 digits"),
-  bank_account_number: numberOf(9, 18, "Account number is 9 to 18 digits"),
-  bank_account_number_again: { keep: digits(18), bad: /\D/, only: "Use digits only", mode: "numeric" },
-  pan_number: {
-    keep: code(10),
-    check: matches(/^[A-Z]{5}\d{4}[A-Z]$/, "PAN looks like ABCDE1234F"),
-  },
-  ifsc_code: {
-    keep: code(11),
-    // Says what is wrong: most mistakes are a missing character or a letter O typed for the zero.
-    check: (v) =>
-      /^[A-Z]{4}0[A-Z0-9]{6}$/.test(v)
-        ? ""
-        : v.length !== 11
-          ? `IFSC is 11 characters, you entered ${v.length} (e.g. HDFC0001234)`
-          : !/^[A-Z]{4}/.test(v)
-            ? "IFSC starts with the 4-letter bank code, e.g. HDFC0001234"
-            : v[4] !== "0"
-              ? "The 5th character of IFSC is always zero (0), e.g. HDFC0001234"
-              : "Enter the IFSC printed on your cheque or passbook, e.g. HDFC0001234",
-  },
-  passport_number: {
-    keep: code(8),
-    check: matches(/^[A-Z]\d{7}$/, "Passport number looks like A1234567"),
-  },
-  driving_license_number: {
-    keep: (v) => v.toUpperCase().replace(/[^A-Z0-9 /-]/g, ""),
-    check: matches(/^[A-Z0-9][A-Z0-9 /-]{3,29}$/, "Enter 4 to 30 letters or digits"),
-  },
-  bank_name: {
-    keep: (v) => v.replace(/[^\p{L}\p{N}_ .&'()-]/gu, ""),
-    check: (v) =>
-      /^[\p{L}\p{N}_ .&'()-]{2,}$/u.test(v) && /\p{L}/u.test(v) ? "" : "Enter the bank's name",
-  },
-  pf_member_id: { keep: (v) => v.replace(/[^A-Za-z0-9/ -]/g, "") },
+  ...Object.fromEntries(
+    ["phone", "whatsapp_number", "emergency_contact_phone"].map((n) => [n, { mode: "tel" }]),
+  ),
+  ...Object.fromEntries(
+    [
+      "year_of_passing",
+      "aadhaar_number",
+      "uan_number",
+      "esic_number",
+      "bank_account_number",
+      "bank_account_number_again",
+    ].map((n) => [n, { mode: "numeric" }]),
+  ),
 };
 
 /** Why a filled box is wrong, or "". An empty box is the business of "required". */
-export const fieldProblem = (name, value) =>
-  value.trim() ? (FIELD_RULES[name]?.check?.(value.trim()) ?? "") : "";
+export function fieldProblem(name, value) {
+  const text = value.trim();
+  if (!text || name === "bank_account_number_again") return ""; // the form compares the two numbers itself
+  if (name === "date_of_birth")
+    return text <= latestBirthDate() && text >= "1900" ? "" : "You must be at least 18 years old";
+  const box = ONBOARDING_BOX[name];
+  return (box && liveInputError({ name: box, value: text }, true)) || "";
+}
 
-export const typed = (name, value) => FIELD_RULES[name]?.keep?.(value) ?? value;
-/** What to say when a character just typed was dropped from the box, or "". */
+/** The value as the box holds it: capital first letter, only the characters it takes. */
+export const typed = (name, value) =>
+  ONBOARDING_BOX[name] && !CHECK_ONLY.has(name) ? cleanInput(ONBOARDING_BOX[name], value) : value;
+
+/** What to say when a character just typed was not accepted, or "". */
 export const droppedProblem = (name, raw) =>
-  FIELD_RULES[name]?.bad?.test(raw) ? FIELD_RULES[name].only : "";
-export const typedPrevious = (key, value) => (key === "ctc" ? amount(value) : value);
+  (ONBOARDING_BOX[name] &&
+    !CHECK_ONLY.has(name) &&
+    liveInputError({ name: ONBOARDING_BOX[name], value: raw })) ||
+  "";
+
+/** Company, role and reason start with a capital letter, as in onboarding. */
+export const typedPrevious = (key, value) =>
+  key === "ctc"
+    ? amount(value)
+    : ["company", "role", "reason"].includes(key)
+      ? cleanInput(`prev1_${key}`, value)
+      : value;
 
 /** { key: problem } of one previous employment. */
 export function previousProblems(row) {
@@ -367,7 +330,7 @@ export const DETAIL_SECTIONS = [
   {
     title: "Government IDs",
     fields: [
-      { name: "aadhaar_number", hint: "12 digits", max: 12 },
+      { name: "aadhaar_number", hint: "12 digits", max: 14 },
       { name: "pan_number", hint: "ABCDE1234F", max: 10, upper: true },
       { name: "driving_license_number", max: 30, upper: true },
       { name: "passport_number", hint: "A1234567", max: 8, upper: true },
@@ -390,7 +353,7 @@ export const DETAIL_SECTIONS = [
     fields: [
       { name: "bank_account_holder_name", max: 100 },
       { name: "bank_name", max: 150 },
-      { name: "bank_account_number", hint: "9 to 18 digits", max: 18 },
+      { name: "bank_account_number", hint: "6 to 18 digits", max: 18 },
       { name: "bank_account_number_again", label: "Re-enter account number", max: 18 },
       { name: "ifsc_code", hint: "ABCD0123456", max: 11, upper: true },
       { name: "bank_branch", max: 120 },
@@ -436,9 +399,11 @@ export const MAX_EDUCATIONS = 4;
 /** { key: problem } of one added education. */
 export function educationProblems(row) {
   const found = {};
+  EDUCATION_FIELDS.forEach(([key]) => {
+    const problem = fieldProblem(key, row[key]);
+    if (problem) found[key] = problem;
+  });
   if (!row.qualification.trim()) found.qualification = "Enter the qualification, or remove";
-  const year = fieldProblem("year_of_passing", row.year_of_passing);
-  if (year) found.year_of_passing = year;
   return found;
 }
 
@@ -492,7 +457,7 @@ export const toMyOffer = (r) => ({
 });
 
 export const toDetailValues = (offer) => ({
-  ...Object.fromEntries(DETAIL_NAMES.map((n) => [n, String(offer.fields[n] ?? "")])),
+  ...Object.fromEntries(DETAIL_NAMES.map((n) => [n, typed(n, String(offer.fields[n] ?? ""))])),
   bank_account_number_again: "",
 });
 export const toPreviousRows = (offer) =>
@@ -511,7 +476,10 @@ export const toEducationRows = (offer) =>
 export function toDetailsFormData(values, previous, educations, files) {
   const fd = new FormData();
   // A box left empty clears the saved value, except for the hidden numbers, which are then kept.
-  DETAIL_NAMES.forEach((name) => fd.append(name, values[name].trim()));
+  const SPACED = ["aadhaar_number", "uan_number"];
+  DETAIL_NAMES.forEach((name) =>
+    fd.append(name, SPACED.includes(name) ? values[name].replace(/\s+/g, "") : values[name].trim()),
+  );
   fd.append("previous_employments_sent", "true");
   previous.forEach((row) =>
     PREVIOUS_FIELDS.forEach(([k]) => fd.append(`prev${row.index}_${k}`, row[k].trim())),

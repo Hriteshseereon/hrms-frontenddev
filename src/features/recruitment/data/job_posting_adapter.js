@@ -613,15 +613,15 @@ export function toDecisionMail({ name, jobTitle, code }, { company, sender }, sh
         "We appreciate your interest in building your career with us and wish you the very best.",
       ]
     : [
-        `Thank you for your interest in ${position}${code ? ` (reference ${code})` : ""} and for the time you spent applying.`,
-        "We have carefully reviewed your profile against the requirements of the role. After due consideration, we regret to inform you that we will not be taking your application forward at this time.",
-        "This decision does not take away from your skills and achievements. We received a number of strong applications, and we will keep your profile on record for suitable opportunities in the future.",
+        `Thank you for your interest in ${position}${code ? ` (reference ${code})` : ""} and for the time and effort you invested in the application process.`,
+        "After careful consideration of your profile against the requirements of the role, we regret to inform you that you have not been shortlisted for this position.",
+        "This decision does not diminish your skills and achievements. We received a number of strong applications, and we will keep your profile on record for suitable opportunities in the future.",
         "We sincerely appreciate your interest in joining us and wish you every success in your career.",
       ];
   return {
     subject: shortlisted
       ? `Application Shortlisted - ${jobTitle}${company ? ` | ${company}` : ""}`
-      : `Update on your application for ${jobTitle}`,
+      : `Application Status - ${jobTitle}${company ? ` | ${company}` : ""}`,
     message: [
       `Dear ${name},`,
       ...middle,
@@ -929,6 +929,24 @@ const EMPLOYEE_CHOICE = {
  * What the employee onboarding form starts with: the candidate's details, the joining date and CTC of the offer and
  * the job's company / branch. `documents` is [{ key, file }]; previous employments are numbered 1, 2, … as the form does.
  */
+/** Boxes the onboarding form wants to start with a capital letter. */
+const CAPITAL_FIRST = [
+  "firstName",
+  "lastName",
+  "religion",
+  "fatherSpouse",
+  "placeOfBirth",
+  "emergencyName",
+  "emergencyRelation",
+  "qualification",
+  "institution",
+  "nominee",
+  "bankHolder",
+  "bankName",
+  "bankBranch",
+];
+const capitalFirst = (v) => v.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
+
 export function toOnboardingPrefill(offer, job, documents, post) {
   const sent = offer.fields ?? {};
   const previous = offer.previous_employments ?? [];
@@ -945,19 +963,22 @@ export function toOnboardingPrefill(offer, job, documents, post) {
     lockedDesignation: Boolean(post),
     ctc: offer.annual_ctc ? String(Math.round(offer.annual_ctc)) : "",
     experience: previous.map((p) => ({
-      company: text(p.company),
-      role: text(p.role),
+      company: capitalFirst(text(p.company)),
+      role: capitalFirst(text(p.role)),
       from: text(p.from),
       to: text(p.to),
       ctc: text(p.ctc),
-      reason: text(p.reason),
+      reason: capitalFirst(text(p.reason)),
     })),
   };
+  CAPITAL_FIRST.filter((box) => init[box]).forEach((box) => {
+    init[box] = capitalFirst(init[box]);
+  });
   // The main education first, then the ones the candidate added.
   init.education = [sent, ...(offer.educations ?? [])]
     .map((e) => ({
-      qualification: text(e.qualification),
-      institution: text(e.institution),
+      qualification: capitalFirst(text(e.qualification)),
+      institution: capitalFirst(text(e.institution)),
       year: text(e.year_of_passing),
       score: text(e.education_score),
     }))
