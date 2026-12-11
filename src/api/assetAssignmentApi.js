@@ -1,0 +1,61 @@
+// Master Data → Asset assign approval flow: which role does which of the three approval steps (/assets/flow),
+// and the assignment requests that go through them (/assets/assignment-requests).
+// The company comes from the signed-in user (a Super Admin's from X-Company-Id), so no scope is sent here.
+import axios from "./SuperAdmin_axios";
+
+const unwrap = (res) => res.data;
+const REQUESTS = "/assets/assignment-requests";
+const path = (id, action) => `${REQUESTS}/${encodeURIComponent(id)}/${action}`;
+
+export const assetFlowApi = {
+  /**
+   * { configured, can_edit, my_steps, steps: [{ key, label, order, roles: [{ id, name }] }], roles: [{ id, name, status }] }
+   * `steps` are the three approval steps in order: "first-approval", "second-approval", "final-approval".
+   */
+  get: () => axios.get("/assets/flow").then(unwrap),
+  /** `steps`: [{ key, role_ids }]. A step left out keeps its roles. Returns the saved flow. */
+  save: (steps) => axios.put("/assets/flow", { steps }).then(unwrap),
+};
+
+export const assetAssignmentApi = {
+  /** { status?, search?, page?, page_size? } → { items, total, page, page_size, counts, can_request } */
+  list: (params) => axios.get(REQUESTS, { params }).then(unwrap),
+  /** Dropdowns of the new-request form → { employees, asset_types } */
+  options: (search) =>
+    axios.get(`${REQUESTS}/options`, { params: search ? { search } : undefined }).then(unwrap),
+  create: (payload) => axios.post(REQUESTS, payload).then(unwrap),
+  /** `step` is the step being decided; the server answers 409 if the request has moved on. */
+  approve: (id, { step, remarks }) =>
+    axios.post(path(id, "approve"), { step, remarks }).then(unwrap),
+  reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
+  cancel: (id, { remarks }) => axios.post(path(id, "cancel"), { remarks }).then(unwrap),
+  returnAsset: (id, { remarks }) => axios.post(path(id, "return"), { remarks }).then(unwrap),
+};
+
+const ASSIGNEES = "/assets/assignees";
+
+/** Pickers of the Add Asset form: department → designation → existing / newly onboarded → employee. */
+export const assetAssigneeApi = {
+  /** { new_joiner_days, departments: [{ id, name }], asset_types: [...] }; 403 if the user may not assign. */
+  options: () => axios.get(`${ASSIGNEES}/options`).then(unwrap),
+  designations: (departmentId) =>
+    axios
+      .get(`${ASSIGNEES}/designations`, { params: { department_id: departmentId } })
+      .then(unwrap),
+  /** { department_id, joiner: "existing" | "new", designation_id?, search? } → { total, items } */
+  employees: (params) => axios.get(`${ASSIGNEES}/employees`, { params }).then(unwrap),
+};
+
+const REGISTER = "/assets/register";
+
+/** Asset Lifecycle → Asset Register, shared by everyone in the company. */
+export const assetRegisterApi = {
+  /** { items, asset_types } */
+  list: () => axios.get(REGISTER).then(unwrap),
+  /** With `employee_id` the new asset is also sent for assignment approval. */
+  create: (payload) => axios.post(REGISTER, payload).then(unwrap),
+  retire: (id) => axios.post(`${REGISTER}/${encodeURIComponent(id)}/retire`).then(unwrap),
+  remove: (id) => axios.delete(`${REGISTER}/${encodeURIComponent(id)}`),
+};
+
+export default assetAssignmentApi;

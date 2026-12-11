@@ -102,6 +102,7 @@ import {
 } from "@/features/payroll/components/PolicyTabs";
 import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
+import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1955,6 +1956,11 @@ const GROUPS = [
         label: "Asset master — types, checklists, accessories",
         icon: Boxes,
       },
+      {
+        key: "assetflow",
+        label: "Asset assign approval flow — 3 steps",
+        icon: GitBranch,
+      },
     ],
   },
   {
@@ -2491,6 +2497,8 @@ function Masters() {
           {/* {tab === "perfmasters" && <PerformanceMastersTab />} */}
 
           {tab === "assetmaster" && <AssetMasterTab />}
+
+          {tab === "assetflow" && <AssetAssignFlowTab />}
 
           {/* {tab === "fnf" && <FnfConfigPanel />} */}
 

@@ -275,6 +275,7 @@ const SIDEBAR_SECTION_BY_MODULE = {
   workplace: "Projects & Tasks",
   projects: "Projects & Tasks",
   tasks: "Projects & Tasks",
+  assets: "Work & Assets",
   workspace: "My Workspace",
 };
 
@@ -309,6 +310,7 @@ const SIDEBAR_SECTION_ORDER = [
   "Time & Leave",
   "Payroll & Finance",
   "Projects & Tasks",
+  "Work & Assets",
   "My Workspace",
 ];
 

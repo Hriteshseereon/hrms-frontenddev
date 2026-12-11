@@ -61,6 +61,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "state-policies": "states",
   "payroll-flow": "payrollflow",
   "asset-master": "assetmaster",
+  "asset-flow": "assetflow",
   "termination-types": "termination",
   "warning-types": "warning",
 };
@@ -151,6 +152,7 @@ export const RBAC_MODULES = [
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
+        { key: "asset-flow", name: "Asset Assign Approval Flow — 3 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "exit-cases-grievance", name: "Exit, Cases & Grievance", screens: [
         { key: "termination-types", name: "Termination Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
@@ -247,6 +249,28 @@ export const RBAC_MODULES = [
   sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
   sidebarScreen("workplace", "Projects & Assignments", "projects", "Projects & Assignments", "Projects & Tasks", "projects", ["Create", "View", "Edit", "Delete", "Export"], "/org/projects"),
   sidebarScreen("workplace", "Tasks", "tasks", "Tasks", "Projects & Tasks", "work", ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"], "/org/tasks"),
+  // One screen per tab of the Asset Lifecycle page (AssetsWorkspace.jsx).
+  {
+    key: "assets",
+    route: "/org/assets",
+    name: "Asset Lifecycle",
+    sidebarLabel: "Asset Lifecycle",
+    section: "Work & Assets",
+    submodules: [
+      {
+        key: "asset-lifecycle",
+        name: "Asset Lifecycle",
+        screens: [
+          { key: "asset-register", name: "Asset Register", actions: ["Create", "View", "Edit", "Delete", "Export", "Print"] },
+          { key: "asset-issuance", name: "Issuance & Returns", actions: ["Create", "View", "Edit", "Export"] },
+          { key: "asset-condition-issues", name: "Condition Issues", actions: ["View", "Edit", "Export"] },
+          { key: "asset-requests", name: "Requests", actions: ["View", "Approve", "Reject", "Export"] },
+          { key: "asset-transfers", name: "Transfers", actions: ["Create", "View", "Edit"] },
+          { key: "asset-licenses", name: "Licenses", actions: ["View"] },
+        ],
+      },
+    ],
+  },
 ];
 
 /**
