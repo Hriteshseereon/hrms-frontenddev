@@ -101,6 +101,7 @@ import {
   StatutoryConfigTab,
 } from "@/features/payroll/components/PolicyTabs";
 import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
+import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1875,6 +1876,11 @@ const GROUPS = [
         label: "Leave master & leave policy",
         icon: CalendarDays,
       },
+      {
+        key: "leaveflow",
+        label: "Leave approval flow — steps by role",
+        icon: GitBranch,
+      },
     ],
   },
   {
@@ -2428,6 +2434,7 @@ function Masters() {
 
           {tab === "holidays" && <LeaveMasterTab section="holidays" />}
           {tab === "leavemaster" && <LeaveMasterTab section="leave" />}
+          {tab === "leaveflow" && <LeaveFlowTab />}
 
           {tab === "salaryconfig" && <SalaryConfigTab />}
 
