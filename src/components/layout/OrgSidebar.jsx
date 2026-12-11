@@ -209,13 +209,13 @@ export const ORG_NAV_GROUPS = [
       { to: "/org/tasks", label: "Tasks", icon: ListTodo },
     ],
   },
-  // {
-  //   label: "Work & Assets",
-  //   items: [
-  //     { to: "/org/assets", label: "Asset Lifecycle", icon: Boxes },
-  //     { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
-  //   ],
-  // },
+  {
+    label: "Work & Assets",
+    items: [
+      { to: "/org/assets", label: "Asset Lifecycle", icon: Boxes },
+      // { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
+    ],
+  },
   // {
   //   label: "Reports",
   //   items: [
