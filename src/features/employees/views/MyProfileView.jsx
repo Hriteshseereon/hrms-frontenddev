@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Loader2, Pencil } from "lucide-react";
-import { Camera, UserCircle, KeyRound, ShieldAlert, Trash2, Monitor, History, IdCard, Contact, Loader2 } from "lucide-react";
+import {
+  Camera,
+  UserCircle,
+  KeyRound,
+  ShieldAlert,
+  Trash2,
+  Monitor,
+  History,
+  IdCard,
+  Contact,
+  Loader2,
+  Pencil,
+} from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -19,6 +30,7 @@ import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollTabsList } from "@/components/common/ScrollTabs";
 import {
   changeMyPassword,
+  deleteMyPhoto,
   downloadMyIdCard,
   downloadMyVisitingCard,
   getLoginHistory,
@@ -219,42 +231,47 @@ function EmpProfile() {
               {profile?.employee_code ? ` · ${profile.employee_code}` : ""}
             </div>
           </div>
-          {linked && (
-            <div className="ml-auto flex flex-wrap gap-2">
+          <div className="ml-auto flex flex-wrap gap-2">
+            {linked && (
               <Button variant="outline" size="sm" onClick={() => setEditing("personal")}>
                 <Pencil className="h-4 w-4" /> Edit profile
-          <div className="ml-auto flex gap-2">
+              </Button>
+            )}
             <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
-              {cardBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <IdCard className="h-4 w-4" />} Download ID card
+              {cardBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <IdCard className="h-4 w-4" />
+              )}{" "}
+              Download ID card
             </Button>
-            <Button variant="outline" size="sm" disabled={visitingBusy} onClick={onDownloadVisitingCard}>
-              {visitingBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Contact className="h-4 w-4" />} Download visiting card
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={visitingBusy}
+              onClick={onDownloadVisitingCard}
+            >
+              {visitingBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Contact className="h-4 w-4" />
+              )}{" "}
+              Download visiting card
             </Button>
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+            >
               <Camera className="h-4 w-4" /> Change photo
             </Button>
             {photo && (
               <Button variant="outline" size="sm" disabled={busy} onClick={onRemove}>
                 <Trash2 className="h-4 w-4" /> Remove
               </Button>
-              <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
-                {cardBusy ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <IdCard className="h-4 w-4" />
-                )}{" "}
-                Download ID card
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Camera className="h-4 w-4" /> Change photo
-              </Button>
-            </div>
-          )}
+            )}
+          </div>
         </CardContent>
       </Card>
 

@@ -1,4 +1,4 @@
-// Asset assignment requests: raise one, follow its three approval steps, approve / reject / cancel it, and record
+// Asset assignment requests: follow its three approval steps, approve / reject / cancel it, and record
 // the asset's return. What the signed-in user may do on each row comes from the server (`actions`, `can_request`).
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -11,7 +11,6 @@ import {
   Loader2,
   Minus,
   PackageCheck,
-  Plus,
   RefreshCw,
   Search,
   Undo2,
@@ -33,13 +32,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
 
@@ -108,13 +100,6 @@ const formatDate = (value) =>
       })
     : "—";
 
-/** yyyy-mm-dd in local time, `days` from today (for date inputs). */
-const isoDay = (days = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
-
 function useDebounced(value, delay = 300) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -172,193 +157,6 @@ function Field({ label, required, hint, className, children }) {
   );
 }
 
-const EMPTY_FORM = {
-  asset_type_id: "",
-  asset_name: "",
-  asset_tag: "",
-  serial_number: "",
-  purpose: "",
-  expected_return_date: "",
-  notes: "",
-};
-
-function NewRequestDialog({ onClose, onCreated }) {
-  const [form, setForm] = useState(EMPTY_FORM);
-  const [employee, setEmployee] = useState(null);
-  const [search, setSearch] = useState("");
-  const [options, setOptions] = useState(null);
-  const [loadError, setLoadError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const term = useDebounced(search.trim());
-
-  useEffect(() => {
-    let alive = true;
-    assetAssignmentApi
-      .options(term)
-      .then((next) => {
-        if (!alive) return;
-        setOptions(next);
-        setLoadError("");
-      })
-      .catch((e) => alive && setLoadError(errorText(e, "Could not load employees and assets.")));
-    return () => {
-      alive = false;
-    };
-  }, [term]);
-
-  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
-  const input = (key) => (e) => set(key)(e.target.value);
-
-  const found = options?.employees ?? [];
-  // The chosen employee stays selectable while the search narrows the list to others.
-  const employees =
-    employee && !found.some((e) => e.id === employee.id) ? [employee, ...found] : found;
-  const types = options?.asset_types ?? [];
-  const type = types.find((t) => t.id === form.asset_type_id);
-
-  const chooseType = (id) => {
-    const days = types.find((t) => t.id === id)?.default_return_period_days;
-    setForm((f) => ({ ...f, asset_type_id: id, expected_return_date: days ? isoDay(days) : "" }));
-  };
-
-  const valid =
-    employee &&
-    type &&
-    form.asset_name.trim() &&
-    form.asset_tag.trim() &&
-    (!type.serial_number_required || form.serial_number.trim());
-
-  const submit = async () => {
-    setSaving(true);
-    try {
-      const created = await assetAssignmentApi.create({
-        ...form,
-        employee_id: employee.id,
-        expected_return_date: form.expected_return_date || null,
-      });
-      toast.success(`${created.request_no} sent for first approval`);
-      onCreated();
-    } catch (e) {
-      toast.error(errorText(e, "Could not send the request."));
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Assign asset</DialogTitle>
-          <DialogDescription>
-            The asset is assigned to the employee only after all three approvals.
-          </DialogDescription>
-        </DialogHeader>
-
-        {loadError && <p className="text-destructive text-sm">{loadError}</p>}
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Find employee">
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name or employee code"
-            />
-          </Field>
-          <Field label="Assign to" required>
-            <Select
-              value={employee?.id ?? ""}
-              onValueChange={(id) => setEmployee(employees.find((e) => e.id === id) ?? null)}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={options ? "Select employee" : "Loading..."} />
-              </SelectTrigger>
-              <SelectContent>
-                {employees.map((e) => (
-                  <SelectItem key={e.id} value={e.id}>
-                    {e.name} · {e.code}
-                    {e.department ? ` · ${e.department}` : ""}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <Field
-            label="Asset type"
-            required
-            hint={options && !types.length ? "Add an asset type in Asset master first." : undefined}
-          >
-            <Select value={form.asset_type_id} onValueChange={chooseType}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select asset type" />
-              </SelectTrigger>
-              <SelectContent>
-                {types.map((t) => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name} · {t.category}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-          <Field label="Asset name / model" required>
-            <Input
-              value={form.asset_name}
-              onChange={input("asset_name")}
-              maxLength={150}
-              placeholder="e.g. Lenovo ThinkPad T14"
-            />
-          </Field>
-          <Field label="Asset tag" required>
-            <Input
-              value={form.asset_tag}
-              onChange={input("asset_tag")}
-              maxLength={50}
-              placeholder="e.g. LT-0042"
-            />
-          </Field>
-          <Field label="Serial number" required={type?.serial_number_required}>
-            <Input value={form.serial_number} onChange={input("serial_number")} maxLength={100} />
-          </Field>
-          <Field label="Purpose">
-            <Input
-              value={form.purpose}
-              onChange={input("purpose")}
-              maxLength={200}
-              placeholder="e.g. New joiner kit"
-            />
-          </Field>
-          <Field label="Expected return date" hint="Leave blank to keep until separation.">
-            <Input
-              type="date"
-              min={isoDay()}
-              value={form.expected_return_date}
-              onChange={input("expected_return_date")}
-            />
-          </Field>
-          <Field label="Remarks" className="sm:col-span-2">
-            <Textarea rows={2} value={form.notes} onChange={input("notes")} maxLength={1000} />
-          </Field>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button
-            className="bg-gradient-emerald text-white"
-            disabled={!valid || saving}
-            onClick={submit}
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Send for approval
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function ActionDialog({ row, action, onClose, onDone }) {
   const config = ACTIONS[action];
   const [remarks, setRemarks] = useState("");
@@ -393,7 +191,7 @@ function ActionDialog({ row, action, onClose, onDone }) {
             {config.title} {row.request_no}
           </DialogTitle>
           <DialogDescription>
-            {row.asset_tag} · {row.asset_name} for {row.employee.name}
+            {assetLabel(row)} for {row.employee.name}
             {deciding ? ` — ${row.current_step_label}` : ""}
           </DialogDescription>
         </DialogHeader>
@@ -427,18 +225,35 @@ function ActionDialog({ row, action, onClose, onDone }) {
   );
 }
 
+// An employee's own request for an asset of a type has no tag or name yet.
+const isAsk = (row) => row.kind === "request";
+const assetLabel = (row) =>
+  isAsk(row) ? `${row.asset_type} requested` : `${row.asset_tag} · ${row.asset_name}`;
+
 function DetailDialog({ row, rolesOf, onClose }) {
   const facts = [
     ["Employee", `${row.employee.name} (${row.employee.code})`],
-    ["Asset", `${row.asset_tag} · ${row.asset_name}`],
+    ["Asset", assetLabel(row)],
     ["Type", row.asset_type],
-    ["Serial number", row.serial_number],
-    ["Purpose", row.purpose],
-    [
-      "Return by",
-      row.expected_return_date ? formatDate(row.expected_return_date) : "Until separation",
-    ],
-    ["Remarks", row.notes],
+    ...(isAsk(row)
+      ? [
+          ["Urgency", row.urgency],
+          ["Needed by", row.needed_by ? formatDate(row.needed_by) : null],
+          ["Duration", row.duration],
+          ["Project", row.project],
+          ["Preferred specifications", row.specifications],
+          ["Purpose", row.purpose],
+          ["Reason", row.notes],
+        ]
+      : [
+          ["Serial number", row.serial_number],
+          ["Purpose", row.purpose],
+          [
+            "Return by",
+            row.expected_return_date ? formatDate(row.expected_return_date) : "Until separation",
+          ],
+          ["Remarks", row.notes],
+        ]),
     ["Requested", `${row.requested_by_name} · ${formatDate(row.created_at)}`],
     ...(row.returned_on ? [["Returned", formatDate(row.returned_on)]] : []),
   ];
@@ -505,7 +320,6 @@ export function AssetAssignmentRequests() {
   const [flow, setFlow] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
   const [acting, setActing] = useState(null); // { row, action }
   const [detail, setDetail] = useState(null);
   const term = useDebounced(search.trim());
@@ -560,7 +374,6 @@ export function AssetAssignmentRequests() {
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
 
   const refresh = () => {
-    setCreating(false);
     setActing(null);
     load();
   };
@@ -584,15 +397,6 @@ export function AssetAssignmentRequests() {
             <Button size="sm" variant="outline" onClick={load} disabled={loading}>
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /> Refresh
             </Button>
-            {data?.can_request && (
-              <Button
-                size="sm"
-                className="bg-gradient-emerald text-white"
-                onClick={() => setCreating(true)}
-              >
-                <Plus className="h-4 w-4" /> Assign asset
-              </Button>
-            )}
           </div>
         </div>
 
@@ -689,9 +493,13 @@ export function AssetAssignmentRequests() {
                     <div className="text-muted-foreground text-xs">{row.employee.code}</div>
                   </td>
                   <td className="p-3">
-                    <div className="font-medium">{row.asset_name}</div>
+                    <div className="font-medium">
+                      {isAsk(row) ? `${row.asset_type} requested` : row.asset_name}
+                    </div>
                     <div className="text-muted-foreground text-xs">
-                      {row.asset_tag} · {row.asset_type}
+                      {isAsk(row)
+                        ? `${row.urgency ?? "Normal"} urgency · raised by the employee`
+                        : `${row.asset_tag} · ${row.asset_type}`}
                     </div>
                   </td>
                   <td className="p-3">
@@ -789,7 +597,6 @@ export function AssetAssignmentRequests() {
         )}
       </CardContent>
 
-      {creating && <NewRequestDialog onClose={() => setCreating(false)} onCreated={refresh} />}
       {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={refresh} />}
       {detail && <DetailDialog row={detail} rolesOf={rolesOf} onClose={() => setDetail(null)} />}
     </Card>

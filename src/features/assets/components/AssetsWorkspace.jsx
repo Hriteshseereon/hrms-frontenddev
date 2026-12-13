@@ -227,7 +227,7 @@ export function AssetsWorkspace() {
 
       <Tabs value={activeTab} onValueChange={setTab}>
         <ScrollTabsList>
-          {tabs.has("register") && <TabsTrigger value="register">Asset Register</TabsTrigger>}
+          {tabs.has("register") && <TabsTrigger value="register">Assign Asset</TabsTrigger>}
           {tabs.has("issuance") && (
             <TabsTrigger value="issuance">
               Issuance & Returns
@@ -257,7 +257,7 @@ export function AssetsWorkspace() {
           {tabs.has("licenses") && <TabsTrigger value="licenses">Licenses</TabsTrigger>}
           {assignments.canView && (
             <TabsTrigger value="approvals">
-              Assignment Approvals
+              Asset Approvals
               {assignments.toApprove > 0 && (
                 <Badge variant="outline" className="border-gold/60 text-gold ml-1">
                   {assignments.toApprove}
@@ -279,7 +279,7 @@ export function AssetsWorkspace() {
             <CardContent className="p-5">
               <Head
                 icon={Boxes}
-                title="Asset Register"
+                title="Assign Asset"
                 desc="Every asset owned by this organisation — types, checklists and accessories are defined in Master Data → Assets."
               >
                 <div className="relative">
@@ -437,7 +437,7 @@ export function AssetsWorkspace() {
                     className="bg-gradient-emerald shadow-premium text-white"
                     onClick={() => setNewOpen(true)}
                   >
-                    <Plus className="h-4 w-4" /> Add Asset
+                    <Plus className="h-4 w-4" /> Assign Asset
                   </Button>
                 )}
               </Head>
@@ -1230,10 +1230,7 @@ export function AssetsWorkspace() {
             <NewAssetForm
               orgId={activeOrgId}
               existing={apiSession ? assets : undefined}
-              onDone={(id) => {
-                setNewOpen(false);
-                if (id) setDetailAssetId(id);
-              }}
+              onDone={() => setNewOpen(false)}
             />
           )}
         </DialogContent>
