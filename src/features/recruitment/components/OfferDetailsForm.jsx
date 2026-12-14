@@ -260,6 +260,12 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
         found[`edu${r.index}_${key}`] = problem;
       }),
     );
+    // As onboarding asks: an education that is filled in has its qualification.
+    if (
+      !values.qualification.trim() &&
+      ["institution", "year_of_passing", "education_score"].some((n) => values[n].trim())
+    )
+      found.qualification = "Enter the qualification of this education";
     if (!submit) return found;
     offer.required.forEach((name) => {
       if (!values[name].trim() && !offer.masked[name]) found[name] = "This is required";
@@ -328,8 +334,8 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
           const problem = fieldProblem(name, values[name]);
           if (problem) return { ...e, [name]: problem };
           if (name === "bank_account_number_again") return { ...e, ...accountAgain(values, true) };
-          // "Use letters only" was about a key that is no longer in the box.
-          return e[name] && e[name] === FIELD_RULES[name]?.only ? { ...e, [name]: undefined } : e;
+          // A message about a character that was not accepted does not stay once the box is left.
+          return e[name] === "This is required" ? e : { ...e, [name]: undefined };
         }),
     };
     return (
@@ -355,7 +361,7 @@ export function OfferDetailsForm({ token, offer, onSaved }) {
             type={type ?? "text"}
             inputMode={FIELD_RULES[name]?.mode}
             max={name === "date_of_birth" ? latestBirthDate() : undefined}
-            maxLength={type === "tel" ? 16 : max}
+            maxLength={type === "tel" ? 20 : max}
             autoComplete="off"
             placeholder={saved ? `Saved: ${saved}` : hint}
           />
