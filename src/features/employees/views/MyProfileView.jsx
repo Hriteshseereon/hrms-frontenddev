@@ -12,6 +12,7 @@ import {
   Loader2,
   Pencil,
 } from "lucide-react";
+import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Loader2, Pencil, Contact } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
@@ -118,19 +119,6 @@ function EmpProfile() {
     } catch (err) {
       const { fields, general } = parseApiError(err);
       toast.error(fields.photo || general);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onRemove() {
-    setBusy(true);
-    try {
-      await deleteMyPhoto();
-      await reloadProfile();
-      toast.success("Profile picture removed");
-    } catch (err) {
-      toast.error(parseApiError(err).general);
     } finally {
       setBusy(false);
     }
@@ -272,6 +260,38 @@ function EmpProfile() {
               </Button>
             )}
           </div>
+              </Button>
+              <Button variant="outline" size="sm" disabled={cardBusy} onClick={onDownloadIdCard}>
+                {cardBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <IdCard className="h-4 w-4" />
+                )}{" "}
+                Download ID card
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={visitingBusy}
+                onClick={onDownloadVisitingCard}
+              >
+                {visitingBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Contact className="h-4 w-4" />
+                )}{" "}
+                Download visiting card
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => fileRef.current?.click()}
+              >
+                <Camera className="h-4 w-4" /> Change photo
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

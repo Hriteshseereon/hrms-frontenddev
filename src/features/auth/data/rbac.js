@@ -247,6 +247,8 @@ export const RBAC_MODULES = [
   ],
 },
   sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
+  // Sidebar "Reports" page: Payment Report tab = the month's salary register (server: payroll.reports.payment-report.view)
+  sidebarScreen("payroll", "Reports", "payment-report", "Payment Report", "Reports", "reports", ["View", "Export"], "/org/payroll-reports"),
   sidebarScreen("workplace", "Projects & Assignments", "projects", "Projects & Assignments", "Projects & Tasks", "projects", ["Create", "View", "Edit", "Delete", "Export"], "/org/projects"),
   sidebarScreen("workplace", "Tasks", "tasks", "Tasks", "Projects & Tasks", "work", ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"], "/org/tasks"),
   // One screen per tab of the Asset Lifecycle page (AssetsWorkspace.jsx).
