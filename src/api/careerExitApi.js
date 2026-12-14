@@ -32,4 +32,16 @@ export const resignationApprovalApi = {
   withdraw: (id, { remarks }) => axios.post(path(id, "withdraw"), { remarks }).then(unwrap),
 };
 
+const DESK = "/career-exit/resignation-approvals";
+
+/** Employee portal → Career & Exit → Resignation Approvals (approve / reject stay on `resignationApprovalApi`). */
+export const resignationDeskApi = {
+  /** { configured, my_steps, steps: [{ key, label, order, roles: [name] }], tabs: { pending, history, all }, counts } */
+  summary: () => axios.get(`${DESK}/summary`).then(unwrap),
+  /** { tab: "pending" | "history" | "all", status?, step?, search?, page?, page_size? } → { items, total, page } */
+  list: (params) => axios.get(DESK, { params }).then(unwrap),
+  /** "All Requests" with its filters, as a CSV blob. */
+  export: (params) => axios.get(`${DESK}/export`, { params, responseType: "blob" }).then(unwrap),
+};
+
 export default resignationApprovalApi;

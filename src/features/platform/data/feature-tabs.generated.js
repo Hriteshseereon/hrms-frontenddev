@@ -118,6 +118,20 @@ export const SCREEN_TABS = {
   "/emp/reimbursements": [],
   "/emp/reports": [],
   "/emp/resignation": [],
+  "/emp/resignation-approvals": [
+    {
+      "value": "pending",
+      "label": "Pending Approvals"
+    },
+    {
+      "value": "history",
+      "label": "Approval History"
+    },
+    {
+      "value": "all",
+      "label": "All Requests"
+    }
+  ],
   "/emp/reviews": [],
   "/emp/tasks": [],
   "/emp/tax": [],

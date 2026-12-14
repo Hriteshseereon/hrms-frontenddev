@@ -306,6 +306,18 @@ export const RBAC_MODULES = [
           { key: "my-full-final", name: "Full & Final Settlement", actions: ["View"] },
         ],
       },
+      // One screen per tab of ResignationApprovalsView. Approving also needs the role to hold the step in
+      // Master Data → Career & Exit Approval Flow; saving the flow ticks Pending Approvals and Approval History.
+      {
+        key: "resignation-approvals",
+        name: "Resignation Approvals",
+        route: "/emp/resignation-approvals",
+        screens: [
+          { key: "resignation-pending-approvals", name: "Pending Approvals", actions: ["View", "Approve", "Reject"] },
+          { key: "resignation-approval-history", name: "Approval History", actions: ["View"] },
+          { key: "resignation-all-requests", name: "All Requests", actions: ["View", "Export"] },
+        ],
+      },
     ],
   },
 ];
