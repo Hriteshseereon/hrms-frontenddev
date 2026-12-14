@@ -21,6 +21,7 @@ const toRequest = (r) => ({
   requestNo: r.request_no,
   assetType: r.asset_type,
   status: r.status,
+  statusLabel: r.withdrawn ? "Withdrawn" : r.status,
   urgency: r.urgency ?? "Normal",
   neededBy: r.needed_by ?? undefined,
   reason: r.notes ?? "",
@@ -30,9 +31,11 @@ const toRequest = (r) => ({
   duration: r.duration ?? undefined,
   raisedOn: localDay(r.created_at),
   canCancel: !!r.actions?.can_cancel,
+  statusMessage: r.status_message,
   chain: r.steps.map((s) => ({
     label: s.label,
-    approverName: s.by ?? "role holder",
+    // the approval flow's role, with the person once they have decided
+    approverName: s.by ? (s.role ? `${s.role} (${s.by})` : s.by) : (s.role ?? "role holder"),
     status: STEP_STATE[s.state] ?? s.state,
   })),
 });
