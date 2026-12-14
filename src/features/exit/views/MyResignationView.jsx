@@ -244,9 +244,13 @@ function ApiResignationCard({ r, onChanged }) {
     (flow?.steps.find((s) => s.key === key)?.roles ?? []).map((role) => role.name).join(", ");
 
   const withdraw = async () => {
+    if (!note.trim()) {
+      toast.error("Remarks are required to withdraw");
+      return;
+    }
     setSaving(true);
     try {
-      await resignationApprovalApi.withdraw(r.id, { remarks: note.trim() || null });
+      await resignationApprovalApi.withdraw(r.id, { remarks: note.trim() });
       toast.success("Resignation withdrawn");
       setWithdrawOpen(false);
     } catch (err) {
@@ -321,13 +325,14 @@ function ApiResignationCard({ r, onChanged }) {
             maxLength={500}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Remarks (optional)"
+            placeholder="Remarks (required)"
+            aria-required="true"
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setWithdrawOpen(false)} disabled={saving}>
               Back
             </Button>
-            <Button variant="destructive" onClick={withdraw} disabled={saving}>
+            <Button variant="destructive" onClick={withdraw} disabled={saving || !note.trim()}>
               {saving ? "Withdrawing…" : "Withdraw"}
             </Button>
           </DialogFooter>
