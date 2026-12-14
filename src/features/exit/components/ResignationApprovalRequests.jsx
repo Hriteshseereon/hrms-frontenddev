@@ -37,7 +37,7 @@ const PAGE_SIZE = 20;
 const FILTERS = ["All", "Pending", "Approved", "Rejected", "Withdrawn"];
 const FINAL_STEP = "final-approval";
 
-const STATUS_TONE = {
+export const STATUS_TONE = {
   Pending: "border-gold/30 bg-gold/10 text-gold",
   Approved: "border-primary/30 bg-primary/10 text-primary",
   Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
@@ -50,6 +50,8 @@ const ACTIONS = {
     title: "Approve",
     button: "Approve",
     done: "approved",
+    remarksRequired: true,
+    placeholder: "Approval remarks",
     run: (row, remarks, lastDay) =>
       resignationApprovalApi.approve(row.id, {
         step: row.current_step,
@@ -63,6 +65,7 @@ const ACTIONS = {
     done: "rejected",
     destructive: true,
     remarksRequired: true,
+    placeholder: "Reason for rejecting",
     run: (row, remarks) => resignationApprovalApi.reject(row.id, { step: row.current_step, remarks }),
   },
   withdraw: {
@@ -74,14 +77,14 @@ const ACTIONS = {
   },
 };
 
-const errorText = (err, fallback) => {
+export const errorText = (err, fallback) => {
   const detail = err?.response?.data?.detail;
   if (typeof detail === "string" && detail) return detail;
   if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
   return err?.userMessage || fallback;
 };
 
-const formatDate = (value) =>
+export const formatDate = (value) =>
   value
     ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
     : "—";
@@ -89,7 +92,7 @@ const formatDate = (value) =>
 /** Today as yyyy-mm-dd in the viewer's own time zone. */
 const today = () => new Date().toLocaleDateString("en-CA");
 
-function useDebounced(value, delay = 300) {
+export function useDebounced(value, delay = 300) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(value), delay);
@@ -98,7 +101,7 @@ function useDebounced(value, delay = 300) {
   return debounced;
 }
 
-function ActionDialog({ row, action, onClose, onDone }) {
+export function ActionDialog({ row, action, onClose, onDone }) {
   const config = ACTIONS[action];
   const isFinal = action === "approve" && row.current_step === FINAL_STEP;
   const requested = row.requested_last_working_day;
@@ -161,7 +164,7 @@ function ActionDialog({ row, action, onClose, onDone }) {
             value={remarks}
             maxLength={500}
             onChange={(e) => setRemarks(e.target.value)}
-            placeholder={config.remarksRequired ? "Reason for rejecting" : "Optional"}
+            placeholder={config.placeholder ?? "Optional"}
           />
         </div>
 
@@ -184,7 +187,7 @@ function ActionDialog({ row, action, onClose, onDone }) {
   );
 }
 
-function DetailDialog({ row, rolesOf, onClose }) {
+export function DetailDialog({ row, rolesOf, onClose }) {
   const facts = [
     ["Employee", `${row.employee.name} (${row.employee.code})`],
     ["Designation", row.employee.designation],
