@@ -273,6 +273,39 @@ export const RBAC_MODULES = [
       },
     ],
   },
+  // Employee-portal "Career & Exit" menu: one submodule per page, one screen per section of that page.
+  // `route` sits on the submodule: it lists the page under "Assigned modules", labelled with the submodule name.
+  {
+    key: "career-exit",
+    name: "Career & Exit",
+    sidebarLabel: "Career & Exit",
+    section: "My Workspace",
+    submodules: [
+      {
+        key: "movements",
+        name: "My Movements & Letters",
+        route: "/emp/movements",
+        screens: [
+          { key: "my-promotions", name: "Promotions", actions: ["View", "Accept", "Raise Query", "Download"] },
+          { key: "my-transfers", name: "Transfers", actions: ["View", "Download"] },
+          { key: "my-warnings", name: "Warnings", actions: ["View", "Acknowledge", "Download"] },
+          { key: "my-separation-records", name: "Resignation & Termination Records", actions: ["View", "Download"] },
+          { key: "my-referral-records", name: "Referrals Made", actions: ["View"] },
+          { key: "my-insurance-retirement", name: "Insurance & Retirement", actions: ["View"] },
+        ],
+      },
+      {
+        key: "resignation-exit",
+        name: "Resignation & Exit",
+        route: "/emp/resignation",
+        screens: [
+          { key: "my-resignation", name: "My Resignation", actions: ["View", "Create", "Withdraw"] },
+          { key: "my-exit-survey", name: "Exit Survey", actions: ["View", "Create"] },
+          { key: "my-full-final", name: "Full & Final Settlement", actions: ["View"] },
+        ],
+      },
+    ],
+  },
 ];
 
 /**
