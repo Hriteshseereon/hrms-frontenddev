@@ -72,6 +72,7 @@ import {
   assetTypeByName,
 } from "@/features/assets/data/asset-data";
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
+import { useAssetIdentityCheck } from "@/features/assets/data/useAssetIdentityCheck";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 import {
   AssignAssetFields,
@@ -168,12 +169,18 @@ export function NewAssetForm({ orgId, existing, onDone }) {
       .reduce((m, a) => Math.max(m, Number(a.tag.slice(prefix.length)) || 0), 0);
     return `${prefix}${String(n + 1).padStart(3, "0")}`;
   };
-  const tagTaken =
-    !!f.tag.trim() && allAssets.some((a) => a.tag.toUpperCase() === f.tag.trim().toUpperCase());
-  const serialTaken =
-    !!f.serial.trim() &&
+  // The loaded assets answer at once; the server also knows other branches and pending assignments.
+  const taken = useAssetIdentityCheck(assigning.signedIn, f.tag, f.serial);
+  const tagError =
+    f.tag.trim() && allAssets.some((a) => a.tag.toUpperCase() === f.tag.trim().toUpperCase())
+      ? "This tag is already on another asset"
+      : taken.tag;
+  const serialError =
+    f.serial.trim() &&
     f.serial.trim() !== "—" &&
-    allAssets.some((a) => a.serial.toUpperCase() === f.serial.trim().toUpperCase());
+    allAssets.some((a) => a.serial.toUpperCase() === f.serial.trim().toUpperCase())
+      ? "This serial number is already registered"
+      : taken.serial;
   const dateBad =
     !f.purchaseDate ||
     f.purchaseDate > today() ||
@@ -182,8 +189,8 @@ export function NewAssetForm({ orgId, existing, onDone }) {
   const valid = !!(
     type &&
     f.tag.trim() &&
-    !tagTaken &&
-    !serialTaken &&
+    !tagError &&
+    !serialError &&
     !dateBad &&
     f.name.trim() &&
     // f.vendor.trim() &&   (Procurement & warranty is hidden)
@@ -234,6 +241,8 @@ export function NewAssetForm({ orgId, existing, onDone }) {
       onDone(saved.id);
     } catch (e) {
       toast.error(apiErrorMessage(e, "Could not add the asset."));
+      // Someone else took the tag or serial meanwhile: show it under the field.
+      if (e?.response?.status === 409) taken.recheck();
       setSaving(false);
     }
   };
@@ -347,12 +356,9 @@ export function NewAssetForm({ orgId, existing, onDone }) {
               </SelectContent>
             </Select>
           </Field>
-          <Field
-            label="Asset tag"
-            required
-            hint={tagTaken ? "This tag is already on another asset" : "Unique sticker / label id"}
-          >
+          <Field label="Asset tag" required error={tagError} hint="Unique sticker / label id">
             <Input
+              aria-invalid={!!tagError}
               value={f.tag}
               onChange={(e) => set({ tag: e.target.value.toUpperCase() })}
               placeholder={nextTag(type?.code ?? "AS")}
@@ -361,9 +367,10 @@ export function NewAssetForm({ orgId, existing, onDone }) {
           <Field
             label={type?.requiresSerial ? "Serial / IMEI / registration no." : "Serial (optional)"}
             required={type?.requiresSerial}
-            hint={serialTaken ? "This serial is already registered" : undefined}
+            error={serialError}
           >
             <Input
+              aria-invalid={!!serialError}
               value={f.serial}
               onChange={(e) => set({ serial: e.target.value })}
               className="font-mono"

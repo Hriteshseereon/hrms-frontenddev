@@ -59,6 +59,8 @@ const ACTIONS = {
     title: "Approve",
     button: "Approve",
     done: "approved",
+    remarksRequired: true,
+    placeholder: "Remarks for approving",
     run: (row, remarks) => assetAssignmentApi.approve(row.id, { step: row.current_step, remarks }),
   },
   reject: {
@@ -67,6 +69,7 @@ const ACTIONS = {
     done: "rejected",
     destructive: true,
     remarksRequired: true,
+    placeholder: "Reason for rejecting",
     run: (row, remarks) => assetAssignmentApi.reject(row.id, { step: row.current_step, remarks }),
   },
   cancel: {
@@ -125,6 +128,16 @@ function StepDot({ step, className }) {
   );
 }
 
+/** One step in words, naming the flow's role: "Approved by HOD (Asha)", "Awaiting IT Manager". */
+function stepMessage(step) {
+  const role = step.role || "a role to be given this step";
+  if (step.by)
+    return `${STEP_STATE[step.state].text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
+  if (step.state === "current") return `Awaiting ${role}`;
+  const text = (STEP_STATE[step.state] ?? STEP_STATE.waiting).text;
+  return step.role ? `${text} · ${step.role}` : text;
+}
+
 /** The three steps of a request in one line. */
 function StepTrack({ steps }) {
   return (
@@ -132,11 +145,7 @@ function StepTrack({ steps }) {
       {steps.map((step, i) => (
         <div key={step.key} className="flex items-center">
           {i > 0 && <span className="bg-border h-px w-3" />}
-          <span
-            title={`${step.label}: ${(STEP_STATE[step.state] ?? STEP_STATE.waiting).text}${
-              step.by ? ` by ${step.by}` : ""
-            }`}
-          >
+          <span title={`${step.label}: ${stepMessage(step)}`}>
             <StepDot step={step} />
           </span>
         </div>
@@ -169,10 +178,12 @@ function ActionDialog({ row, action, onClose, onDone }) {
       const saved = await config.run(row, remarks.trim() || null);
       toast.success(
         action === "approve" && saved.status === "Pending"
-          ? `${saved.request_no} approved and sent for ${saved.current_step_label.toLowerCase()}`
+          ? `${saved.request_no}: ${saved.status_message}`
           : action === "approve"
-            ? `${saved.request_no} approved — asset assigned to ${saved.employee.name}`
-            : `${saved.request_no} ${config.done}`,
+            ? `${saved.request_no}: ${saved.status_message} — asset assigned to ${saved.employee.name}`
+            : action === "reject"
+              ? `${saved.request_no}: ${saved.status_message}`
+              : `${saved.request_no} ${config.done}`,
       );
       onDone();
     } catch (e) {
@@ -202,7 +213,7 @@ function ActionDialog({ row, action, onClose, onDone }) {
             value={remarks}
             maxLength={500}
             onChange={(e) => setRemarks(e.target.value)}
-            placeholder={config.remarksRequired ? "Reason for rejecting" : "Optional"}
+            placeholder={config.placeholder ?? "Optional"}
           />
         </Field>
 
@@ -230,8 +241,23 @@ const isAsk = (row) => row.kind === "request";
 const assetLabel = (row) =>
   isAsk(row) ? `${row.asset_type} requested` : `${row.asset_tag} · ${row.asset_name}`;
 
-function DetailDialog({ row, rolesOf, onClose }) {
+function DetailDialog({ row, onClose }) {
+  // What each approver typed when approving or rejecting, under the step it belongs to.
+  const decided = row.steps.filter((step) => step.remarks);
+  const remarks = decided.length ? (
+    <ul className="space-y-1.5">
+      {decided.map((step) => (
+        <li key={step.key}>
+          <div className="text-muted-foreground text-xs">
+            {step.label} · {stepMessage(step)}
+          </div>
+          <div className="whitespace-pre-wrap">{step.remarks}</div>
+        </li>
+      ))}
+    </ul>
+  ) : null;
   const facts = [
+    ["Status", row.status_message],
     ["Employee", `${row.employee.name} (${row.employee.code})`],
     ["Asset", assetLabel(row)],
     ["Type", row.asset_type],
@@ -240,7 +266,7 @@ function DetailDialog({ row, rolesOf, onClose }) {
           ["Urgency", row.urgency],
           ["Needed by", row.needed_by ? formatDate(row.needed_by) : null],
           ["Duration", row.duration],
-          ["Project", row.project],
+          ...(row.project ? [["Project", row.project]] : []),
           ["Preferred specifications", row.specifications],
           ["Purpose", row.purpose],
           ["Reason", row.notes],
@@ -252,8 +278,9 @@ function DetailDialog({ row, rolesOf, onClose }) {
             "Return by",
             row.expected_return_date ? formatDate(row.expected_return_date) : "Until separation",
           ],
-          ["Remarks", row.notes],
+          ...(row.notes ? [["Notes", row.notes]] : []),
         ]),
+    ["Remarks", remarks],
     ["Requested", `${row.requested_by_name} · ${formatDate(row.created_at)}`],
     ...(row.returned_on ? [["Returned", formatDate(row.returned_on)]] : []),
   ];
@@ -267,7 +294,7 @@ function DetailDialog({ row, rolesOf, onClose }) {
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {row.request_no}
             <Badge variant="outline" className={STATUS_TONE[row.status]}>
-              {row.status}
+              {row.withdrawn ? "Withdrawn" : row.status}
             </Badge>
           </DialogTitle>
           <DialogDescription>Asset assignment request</DialogDescription>
@@ -289,20 +316,20 @@ function DetailDialog({ row, rolesOf, onClose }) {
               <div className="min-w-0 text-sm">
                 <div className="font-medium">{step.label}</div>
                 <div className="text-muted-foreground text-xs">
-                  {step.by
-                    ? `${STEP_STATE[step.state].text} by ${step.by} · ${formatDate(step.at)}`
-                    : step.state === "current"
-                      ? `Waiting for ${rolesOf(step.key) || "a role to be given this step"}`
-                      : STEP_STATE[step.state].text}
+                  {stepMessage(step)}
+                  {step.by ? ` · ${formatDate(step.at)}` : ""}
                 </div>
-                {step.remarks && <div className="mt-0.5 text-xs break-words">“{step.remarks}”</div>}
               </div>
             </li>
           ))}
           {others.map((h) => (
             <li key={h.at} className="text-muted-foreground pl-9 text-xs">
-              {h.action === "cancelled" ? "Cancelled" : "Return recorded"} by {h.by_name} ·{" "}
-              {formatDate(h.at)}
+              {h.action === "returned"
+                ? "Return recorded"
+                : row.withdrawn
+                  ? "Withdrawn"
+                  : "Cancelled"}{" "}
+              by {h.by_name} · {formatDate(h.at)}
               {h.remarks ? ` — “${h.remarks}”` : ""}
             </li>
           ))}
@@ -353,7 +380,7 @@ export function AssetAssignmentRequests() {
     load();
   }, [load]);
 
-  // Who each step is waiting for. The list works without it.
+  // Warns when no flow is saved. The list works without it.
   useEffect(() => {
     let alive = true;
     assetFlowApi
@@ -364,9 +391,6 @@ export function AssetAssignmentRequests() {
       alive = false;
     };
   }, []);
-
-  const rolesOf = (key) =>
-    (flow?.steps.find((s) => s.key === key)?.roles ?? []).map((r) => r.name).join(", ");
 
   const rows = data?.items ?? [];
   const counts = data?.counts ?? {};
@@ -485,7 +509,7 @@ export function AssetAssignmentRequests() {
                       {formatDate(row.created_at)}
                     </div>
                     <Badge variant="outline" className={cn("mt-1", STATUS_TONE[row.status])}>
-                      {row.returned_on ? "Returned" : row.status}
+                      {row.returned_on ? "Returned" : row.withdrawn ? "Withdrawn" : row.status}
                     </Badge>
                   </td>
                   <td className="p-3">
@@ -504,11 +528,9 @@ export function AssetAssignmentRequests() {
                   </td>
                   <td className="p-3">
                     <StepTrack steps={row.steps} />
-                    {row.current_step && (
-                      <div className="text-muted-foreground mt-1 text-[11px]">
-                        {row.current_step_label}: {rolesOf(row.current_step) || "no role"}
-                      </div>
-                    )}
+                    <div className="text-muted-foreground mt-1 text-[11px]">
+                      {row.status_message}
+                    </div>
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
@@ -598,7 +620,7 @@ export function AssetAssignmentRequests() {
       </CardContent>
 
       {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={refresh} />}
-      {detail && <DetailDialog row={detail} rolesOf={rolesOf} onClose={() => setDetail(null)} />}
+      {detail && <DetailDialog row={detail} onClose={() => setDetail(null)} />}
     </Card>
   );
 }
