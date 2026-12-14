@@ -24,6 +24,15 @@ export const assetAssignmentApi = {
   options: (search) =>
     axios.get(`${REQUESTS}/options`, { params: search ? { search } : undefined }).then(unwrap),
   create: (payload) => axios.post(REQUESTS, payload).then(unwrap),
+  /** My Assets → the signed-in employee's own asset requests (kind "request"), each with its approval steps. */
+  mine: () => axios.get(`${REQUESTS}/mine`).then(unwrap),
+  /** Asset types an employee can ask for (Master Data → Asset Master) → { asset_types: [{ id, name, category }] } */
+  mineTypes: () => axios.get(`${REQUESTS}/mine/types`).then(unwrap),
+  /**
+   * An employee asks for an asset: { asset_type_id, reason, urgency?, needed_by?, purpose?, project?, duration?,
+   * specifications? }. It goes through the same three approval steps as an assignment.
+   */
+  request: (payload) => axios.post(`${REQUESTS}/mine`, payload).then(unwrap),
   /** `step` is the step being decided; the server answers 409 if the request has moved on. */
   approve: (id, { step, remarks }) =>
     axios.post(path(id, "approve"), { step, remarks }).then(unwrap),

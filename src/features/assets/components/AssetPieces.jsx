@@ -274,7 +274,7 @@ export function NewAssetForm({ orgId, existing, onDone }) {
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
-          <Boxes className="text-primary h-5 w-5" /> Add asset to the register
+          <Boxes className="text-primary h-5 w-5" /> Assign Asset
         </DialogTitle>
         <DialogDescription>
           Types, checklists and accessories come from Master Data → Assets. Serial number is
@@ -282,7 +282,25 @@ export function NewAssetForm({ orgId, existing, onDone }) {
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <SectionTitle n={1} title="Identification" />
+        {assigning.options && (
+          <>
+            <SectionTitle
+              n={1}
+              title="Assign to employee"
+              sub="Optional. The assignment goes through the three-step approval flow."
+            />
+            <AssignAssetFields
+              options={assigning.options}
+              value={assignee}
+              onChange={setAssignee}
+              typeName={f.type}
+              typeInMaster={!!type?.serverId}
+            />
+          </>
+        )}
+        {assigning.error && <p className="text-destructive text-xs">{assigning.error}</p>}
+
+        <SectionTitle n={assigning.options ? 2 : 1} title="Identification" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field
             label="Asset type"
@@ -376,26 +394,8 @@ export function NewAssetForm({ orgId, existing, onDone }) {
           </Field>
         </div>
 
-        {assigning.options && (
-          <>
-            <SectionTitle
-              n={2}
-              title="Assign to employee"
-              sub="Optional. The assignment goes through the three-step approval flow."
-            />
-            <AssignAssetFields
-              options={assigning.options}
-              value={assignee}
-              onChange={setAssignee}
-              typeName={f.type}
-              typeInMaster={!!type?.serverId}
-            />
-          </>
-        )}
-        {assigning.error && <p className="text-destructive text-xs">{assigning.error}</p>}
-
         {/* Procurement & warranty: hidden for now. To bring it back, remove this comment, restore the vendor and
-            cost checks in `valid`, and number the next section 4 : 3 again. */}
+            cost checks in `valid`, and renumber the sections. */}
         {/*
         <SectionTitle n={assigning.options ? 3 : 2} title="Procurement & warranty" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

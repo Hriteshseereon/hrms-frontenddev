@@ -1,7 +1,6 @@
 // "Assign to employee" part of the Add Asset form: existing or newly onboarded → employee, optionally narrowed by
 // department and designation. The lists come from /assets/assignees, which only answers users who may assign assets.
 import { useEffect, useState } from "react";
-import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -98,28 +97,24 @@ function useList(key, fetcher) {
 
 export function AssignAssetFields({ options, value, onChange, typeName, typeInMaster }) {
   const { departmentId, designationId, joiner, employee } = value;
-  const [search, setSearch] = useState("");
-  const term = search.trim();
 
   const designations = useList(departmentId, () => assetAssigneeApi.designations(departmentId));
-  const people = useList(JSON.stringify([departmentId, designationId, joiner, term]), () =>
+  const people = useList(JSON.stringify([departmentId, designationId, joiner]), () =>
     assetAssigneeApi.employees({
       department_id: departmentId || undefined,
       designation_id: designationId || undefined,
       joiner,
-      search: term || undefined,
     }),
   );
 
   const found = people.data?.items ?? [];
-  // The chosen employee stays selectable while the search narrows the list to others.
+  // The chosen employee stays selectable even if the list was reloaded without them.
   const employees =
     employee && !found.some((e) => e.id === employee.id) ? [employee, ...found] : found;
   const total = people.data?.total ?? 0;
 
   // A different department, designation or filter makes the chosen employee invalid.
   const change = (patch) => {
-    setSearch("");
     onChange({ ...value, ...patch, employee: null });
   };
 
@@ -228,15 +223,6 @@ export function AssignAssetFields({ options, value, onChange, typeName, typeInMa
             ))}
           </SelectContent>
         </Select>
-      </Field>
-
-      <Field label="Search employee" className="sm:col-span-2">
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          maxLength={100}
-          placeholder="Name or employee code"
-        />
       </Field>
 
       {employee && (
