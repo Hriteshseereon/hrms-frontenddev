@@ -62,6 +62,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "payroll-flow": "payrollflow",
   "asset-master": "assetmaster",
   "asset-flow": "assetflow",
+  "career-exit-flow": "careerexitflow",
   "termination-types": "termination",
   "warning-types": "warning",
 };
@@ -157,6 +158,7 @@ export const RBAC_MODULES = [
       { key: "exit-cases-grievance", name: "Exit, Cases & Grievance", screens: [
         { key: "termination-types", name: "Termination Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
         { key: "warning-types", name: "Warning Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
+        { key: "career-exit-flow", name: "Career & Exit Approval Flow — 3 Steps", actions: ["View", "Edit", "Approve", "Reject"] },
       ] },
     ],
   },

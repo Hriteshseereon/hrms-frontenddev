@@ -6,10 +6,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Eye,
   Loader2,
-  Minus,
   PackageCheck,
   RefreshCw,
   Search,
@@ -33,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { StepTrack, StepTrail } from "@/components/common/ApprovalSteps";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
 
 const PAGE_SIZE = 20;
@@ -43,14 +42,6 @@ const STATUS_TONE = {
   Approved: "border-primary/30 bg-primary/10 text-primary",
   Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
   Cancelled: "border-border bg-muted text-muted-foreground",
-};
-
-const STEP_STATE = {
-  approved: { icon: Check, text: "Approved", tone: "border-primary bg-primary text-white" },
-  rejected: { icon: X, text: "Rejected", tone: "border-destructive bg-destructive text-white" },
-  current: { icon: Clock, text: "Waiting for approval", tone: "border-gold bg-gold/10 text-gold" },
-  waiting: { icon: null, text: "Not reached yet", tone: "border-border text-muted-foreground" },
-  skipped: { icon: Minus, text: "Not needed", tone: "border-border text-muted-foreground" },
 };
 
 /** The dialog opened by each row action. `run` returns the API call. */
@@ -107,42 +98,6 @@ function useDebounced(value, delay = 300) {
     return () => clearTimeout(timer);
   }, [value, delay]);
   return debounced;
-}
-
-function StepDot({ step, className }) {
-  const state = STEP_STATE[step.state] ?? STEP_STATE.waiting;
-  const Icon = state.icon;
-  return (
-    <span
-      className={cn(
-        "grid h-6 w-6 shrink-0 place-items-center rounded-full border text-[11px] font-semibold",
-        state.tone,
-        className,
-      )}
-    >
-      {Icon ? <Icon className="h-3.5 w-3.5" /> : step.order}
-    </span>
-  );
-}
-
-/** The three steps of a request in one line. */
-function StepTrack({ steps }) {
-  return (
-    <div className="flex items-center">
-      {steps.map((step, i) => (
-        <div key={step.key} className="flex items-center">
-          {i > 0 && <span className="bg-border h-px w-3" />}
-          <span
-            title={`${step.label}: ${(STEP_STATE[step.state] ?? STEP_STATE.waiting).text}${
-              step.by ? ` by ${step.by}` : ""
-            }`}
-          >
-            <StepDot step={step} />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function Field({ label, required, hint, className, children }) {
@@ -282,23 +237,7 @@ function DetailDialog({ row, rolesOf, onClose }) {
           ))}
         </dl>
 
-        <ol className="space-y-3">
-          {row.steps.map((step) => (
-            <li key={step.key} className="flex gap-3">
-              <StepDot step={step} />
-              <div className="min-w-0 text-sm">
-                <div className="font-medium">{step.label}</div>
-                <div className="text-muted-foreground text-xs">
-                  {step.by
-                    ? `${STEP_STATE[step.state].text} by ${step.by} · ${formatDate(step.at)}`
-                    : step.state === "current"
-                      ? `Waiting for ${rolesOf(step.key) || "a role to be given this step"}`
-                      : STEP_STATE[step.state].text}
-                </div>
-                {step.remarks && <div className="mt-0.5 text-xs break-words">“{step.remarks}”</div>}
-              </div>
-            </li>
-          ))}
+        <StepTrail steps={row.steps} rolesOf={rolesOf}>
           {others.map((h) => (
             <li key={h.at} className="text-muted-foreground pl-9 text-xs">
               {h.action === "cancelled" ? "Cancelled" : "Return recorded"} by {h.by_name} ·{" "}
@@ -306,7 +245,7 @@ function DetailDialog({ row, rolesOf, onClose }) {
               {h.remarks ? ` — “${h.remarks}”` : ""}
             </li>
           ))}
-        </ol>
+        </StepTrail>
       </DialogContent>
     </Dialog>
   );

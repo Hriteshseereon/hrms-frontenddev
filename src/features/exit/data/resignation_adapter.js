@@ -105,30 +105,3 @@ export async function applyForResignation({ reason, requestedLwd, note, letter }
   const res = await Employee_resignation.apply(fd);
   return fromApi(unwrap(res));
 }
-
-/**
- * GET /resignations/{resignation_id}
- * View a resignation in the employee portal.
- */
-export async function getMyResignation(id) {
-  const res = await Employee_resignation.getById(id);
-  return fromApi(unwrap(res));
-}
-
-// The API has no "my resignation" list endpoint, so the id returned by apply is remembered
-// per browser to re-open the live record on the next visit.
-const KEY = "hrms.myResignationId";
-export const rememberResignationId = (id) => {
-  try {
-    localStorage.setItem(KEY, id);
-  } catch {
-    /* storage unavailable */
-  }
-};
-export const recalledResignationId = () => {
-  try {
-    return localStorage.getItem(KEY) || "";
-  } catch {
-    return "";
-  }
-};

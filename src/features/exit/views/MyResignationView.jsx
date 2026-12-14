@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { LogOut, Send, Info, Undo2, CalendarClock, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -47,16 +47,22 @@ import { inr } from "@/lib/store";
 import {
   LETTER_ACCEPT,
   applyForResignation,
-  getMyResignation,
   loadResignationReasons,
-  recalledResignationId,
-  rememberResignationId,
   resignationErrorMessage,
   validateLetter,
 } from "@/features/exit/data/resignation_adapter";
+import { StepTrail } from "@/components/common/ApprovalSteps";
+import { careerExitFlowApi, resignationApprovalApi } from "@/api/careerExitApi";
 
-// A resignation from the API is "open" until it is rejected, withdrawn or closed.
-const apiIsOpen = (r) => !!r && !/reject|withdraw|complet|retain|cancel/i.test(r.status);
+// A resignation from the API is "open" while it waits for approval or once it is approved (notice period).
+const apiIsOpen = (r) => r?.status === "Pending" || r?.status === "Approved";
+
+const API_STATUS_TONE = {
+  Pending: "border-gold/30 bg-gold/10 text-gold",
+  Approved: "border-primary/30 bg-primary/10 text-primary",
+  Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
+  Withdrawn: "border-border bg-muted text-muted-foreground",
+};
 
 function MyResignation() {
   const me = useCurrentUser();
@@ -65,15 +71,19 @@ function MyResignation() {
   const history = myExitHistory(all, me.id);
   const manager = userById(me.managerId);
 
-  // Live resignation from GET /resignations/{id} (id remembered after Apply).
+  // The latest resignation on the server, with its approval steps (GET /career-exit/resignation-requests/mine).
   const [apiResignation, setApiResignation] = useState(null);
+  const loadMine = useCallback(
+    () =>
+      resignationApprovalApi
+        .mine()
+        .then((res) => setApiResignation(res.items[0] ?? null))
+        .catch(() => {}),
+    [],
+  );
   useEffect(() => {
-    const id = recalledResignationId();
-    if (!id) return;
-    getMyResignation(id)
-      .then(setApiResignation)
-      .catch(() => {});
-  }, []);
+    loadMine();
+  }, [loadMine]);
 
   const apiOpen = apiIsOpen(apiResignation);
   const openRequest = active && ACTIVE_STAGES.includes(active.stage) ? active : null;
@@ -89,7 +99,7 @@ function MyResignation() {
           <p className="text-muted-foreground mt-1 text-sm">
             {openRequest
               ? "Track your resignation through manager approval, HR clearance and your notice period."
-              : "Apply for resignation here. It goes to your reporting manager first, then to HR for clearance, then your notice period."}
+              : "Apply for resignation here. It is approved in three steps, then your notice period starts."}
           </p>
         </div>
         <Button
@@ -102,7 +112,9 @@ function MyResignation() {
         </Button>
       </div>
 
-      {apiResignation && <ApiResignationCard r={apiResignation} />}
+      {apiResignation && (
+        <ApiResignationCard key={apiResignation.id} r={apiResignation} onChanged={loadMine} />
+      )}
 
       {apiOpen ? null : openRequest ? (
         <ActiveExit request={openRequest} />
@@ -170,16 +182,12 @@ function MyResignation() {
           <DialogHeader>
             <DialogTitle>Apply for resignation</DialogTitle>
             <DialogDescription>
-              Goes to {manager?.name ?? "your reporting manager"} for approval, then HR clearance.
+              Approved in three steps before your notice period starts.
             </DialogDescription>
           </DialogHeader>
           <ResignationForm
-            managerName={manager?.name ?? "your reporting manager"}
-            onSubmitted={(created) => {
-              if (created?.id) {
-                rememberResignationId(created.id);
-                setApiResignation(created);
-              }
+            onSubmitted={() => {
+              loadMine();
               setApplyOpen(false);
             }}
           />
@@ -218,26 +226,59 @@ function MyResignation() {
   );
 }
 
-// View Resignation (GET /resignations/{id}) - live record from the API.
-function ApiResignationCard({ r }) {
+// The employee's resignation on the server, with where it stands in the three approvals.
+function ApiResignationCard({ r, onChanged }) {
+  const [flow, setFlow] = useState(null);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Who each step is waiting for. The card works without it.
+  useEffect(() => {
+    careerExitFlowApi
+      .get()
+      .then(setFlow)
+      .catch(() => {});
+  }, []);
+  const rolesOf = (key) =>
+    (flow?.steps.find((s) => s.key === key)?.roles ?? []).map((role) => role.name).join(", ");
+
+  const withdraw = async () => {
+    setSaving(true);
+    try {
+      await resignationApprovalApi.withdraw(r.id, { remarks: note.trim() || null });
+      toast.success("Resignation withdrawn");
+      setWithdrawOpen(false);
+    } catch (err) {
+      toast.error(resignationErrorMessage(err, "Could not withdraw the resignation"));
+    } finally {
+      setSaving(false);
+      onChanged();
+    }
+  };
+
   return (
     <Card className="shadow-card">
       <CardHeader className="pb-3">
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
-          <FileText className="text-primary h-4 w-4" /> My Resignation · {r.code}
-          <Badge variant="outline">{r.status}</Badge>
+          <FileText className="text-primary h-4 w-4" /> My Resignation · {r.request_no}
+          <Badge variant="outline" className={API_STATUS_TONE[r.status]}>
+            {r.status === "Pending" ? `Pending · ${r.current_step_label}` : r.status}
+          </Badge>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+      <CardContent className="space-y-4 text-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <Kv k="Reason" v={r.reason} />
-          <Kv k="Applied on" v={fmtDate(String(r.submittedAt).slice(0, 10))} />
-          <Kv k="Requested last working day" v={fmtDate(r.requestedLwd)} />
-          <Kv k="Reporting manager" v={r.managerName || "—"} />
-          <Kv k="Manager approval" v={r.managerStatus || "—"} />
-          <Kv k="HR clearance" v={r.hrStatus || "—"} />
-          {r.noticeDays != null && <Kv k="Notice period" v={`${r.noticeDays} days`} />}
-          {r.finalLwd && <Kv k="Final last working day" v={fmtDate(r.finalLwd)} />}
+          <Kv k="Applied on" v={fmtDate(String(r.submitted_at).slice(0, 10))} />
+          <Kv k="Requested last working day" v={fmtDate(r.requested_last_working_day)} />
+          <Kv k="Reporting manager" v={r.reporting_manager || "—"} />
+          {r.notice_period_days != null && (
+            <Kv k="Notice period" v={`${r.notice_period_days} days`} />
+          )}
+          {r.final_last_working_day && (
+            <Kv k="Final last working day" v={fmtDate(r.final_last_working_day)} />
+          )}
           <Kv
             k="Letter"
             v={
@@ -259,18 +300,39 @@ function ApiResignationCard({ r }) {
         <p className="border-border bg-muted/30 text-muted-foreground rounded-lg border p-3">
           {r.note}
         </p>
-        {r.managerRemarks && (
-          <div className="border-border bg-muted/20 rounded-lg border p-3 text-xs">
-            <span className="text-foreground font-semibold">Manager remarks</span> —{" "}
-            {r.managerRemarks}
-          </div>
-        )}
-        {r.hrRemarks && (
-          <div className="border-border bg-muted/20 rounded-lg border p-3 text-xs">
-            <span className="text-foreground font-semibold">HR remarks</span> — {r.hrRemarks}
-          </div>
+        <StepTrail steps={r.steps} rolesOf={rolesOf} />
+        {r.actions.can_withdraw && (
+          <Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)}>
+            <Undo2 className="h-4 w-4" /> Withdraw resignation
+          </Button>
         )}
       </CardContent>
+
+      <Dialog open={withdrawOpen} onOpenChange={(open) => !saving && setWithdrawOpen(open)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Withdraw {r.request_no}?</DialogTitle>
+            <DialogDescription>
+              The approval stops and you can apply again later.
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            rows={3}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Remarks (optional)"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWithdrawOpen(false)} disabled={saving}>
+              Back
+            </Button>
+            <Button variant="destructive" onClick={withdraw} disabled={saving}>
+              {saving ? "Withdrawing…" : "Withdraw"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
@@ -452,7 +514,7 @@ function Kv({ k, v }) {
   );
 }
 
-function ResignationForm({ managerName, onSubmitted }) {
+function ResignationForm({ onSubmitted }) {
   const me = useCurrentUser();
   const [reason, setReason] = useState("");
   const [description, setDescription] = useState("");
@@ -474,15 +536,15 @@ function ResignationForm({ managerName, onSubmitted }) {
   const submit = async () => {
     setSubmitting(true);
     try {
-      const created = await applyForResignation({
+      await applyForResignation({
         reason,
         requestedLwd: lwd,
         note: description,
         letter,
       });
-      toast.success(`Resignation submitted to ${managerName}`);
+      toast.success("Resignation submitted for approval");
       setConfirm(false);
-      onSubmitted?.(created);
+      onSubmitted?.();
     } catch (err) {
       toast.error(resignationErrorMessage(err, "Could not submit resignation"));
       setConfirm(false);
@@ -561,7 +623,7 @@ function ResignationForm({ managerName, onSubmitted }) {
             disabled={!valid}
             onClick={() => setConfirm(true)}
           >
-            <Send className="h-4 w-4" /> Submit to {managerName}
+            <Send className="h-4 w-4" /> Submit resignation
           </Button>
         </CardContent>
       </Card>
@@ -573,13 +635,9 @@ function ResignationForm({ managerName, onSubmitted }) {
         <CardContent>
           <ol className="space-y-4 text-sm">
             {[
-              ["You submit", "Your resignation is recorded and routed to your reporting manager."],
-              ["Manager review", `${managerName} approves or rejects with a note.`],
-              ["HR clearance", "HR verifies finance dues, documents, project handover and assets."],
-              [
-                "Notice period",
-                "HR sets your notice period in days — the countdown and your last working day appear here.",
-              ],
+              ["You submit", "Your resignation is recorded and waits for the first approval."],
+              ["Three approvals", "First, second and final approval, each by the role your company chose."],
+              ["Notice period", "Starts with the final approval, which confirms your last working day."],
               ["Exit complete", "Exit interview and full & final settlement close the record."],
             ].map(([t, d], i) => (
               <li key={t} className="flex gap-3">
@@ -601,7 +659,7 @@ function ResignationForm({ managerName, onSubmitted }) {
           <DialogHeader>
             <DialogTitle>Confirm resignation</DialogTitle>
             <DialogDescription>
-              This sends your resignation to {managerName}. Requested last working day{" "}
+              This sends your resignation for approval. Requested last working day{" "}
               <span className="whitespace-nowrap">{fmtDate(lwd)}</span>.
             </DialogDescription>
           </DialogHeader>

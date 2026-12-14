@@ -1,0 +1,35 @@
+// Master Data → Career & Exit approval flow: which role does which of the three approval steps
+// (/career-exit/flow), and the resignations that go through them (/career-exit/resignation-requests).
+// The company comes from the signed-in user (a Super Admin's from X-Company-Id), so no scope is sent here.
+import axios from "./SuperAdmin_axios";
+
+const unwrap = (res) => res.data;
+const REQUESTS = "/career-exit/resignation-requests";
+const path = (id, action) => `${REQUESTS}/${encodeURIComponent(id)}/${action}`;
+
+export const careerExitFlowApi = {
+  /**
+   * { configured, can_edit, my_steps, steps: [{ key, label, order, roles: [{ id, name }] }], roles: [{ id, name, status }] }
+   * `steps` are the three approval steps in order: "first-approval", "second-approval", "final-approval".
+   */
+  get: () => axios.get("/career-exit/flow").then(unwrap),
+  /** `steps`: [{ key, role_ids }]. A step left out keeps its roles. Returns the saved flow. */
+  save: (steps) => axios.put("/career-exit/flow", { steps }).then(unwrap),
+};
+
+export const resignationApprovalApi = {
+  /** { status?, search?, page?, page_size? } → { items, total, page, page_size, counts } */
+  list: (params) => axios.get(REQUESTS, { params }).then(unwrap),
+  /** Resignation & Exit → the signed-in employee's own resignations, each with its approval steps. */
+  mine: () => axios.get(`${REQUESTS}/mine`).then(unwrap),
+  /**
+   * `step` is the step being decided; the server answers 409 if the request has moved on.
+   * `last_working_day` is only read on the final approval (the requested date when left out).
+   */
+  approve: (id, { step, remarks, last_working_day }) =>
+    axios.post(path(id, "approve"), { step, remarks, last_working_day }).then(unwrap),
+  reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
+  withdraw: (id, { remarks }) => axios.post(path(id, "withdraw"), { remarks }).then(unwrap),
+};
+
+export default resignationApprovalApi;
