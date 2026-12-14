@@ -63,7 +63,7 @@ export function StepTrail({ steps, rolesOf, children }) {
             <div className="font-medium">{step.label}</div>
             <div className="text-muted-foreground text-xs">
               {step.by
-                ? `${STEP_STATE[step.state].text} by ${step.by} · ${formatDate(step.at)}`
+                ? `${STEP_STATE[step.state].text} by ${step.by}${step.by_role ? ` (${step.by_role})` : ""} · ${formatDate(step.at)}`
                 : step.state === "current"
                   ? `Waiting for ${rolesOf?.(step.key) || "a role to be given this step"}`
                   : (STEP_STATE[step.state] ?? STEP_STATE.waiting).text}

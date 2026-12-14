@@ -30,6 +30,8 @@ export const resignationApprovalApi = {
     axios.post(path(id, "approve"), { step, remarks, last_working_day }).then(unwrap),
   reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
   withdraw: (id, { remarks }) => axios.post(path(id, "withdraw"), { remarks }).then(unwrap),
+  /** One request, as the list returns it. */
+  get: (id) => axios.get(`${REQUESTS}/${id}`).then(unwrap),
 };
 
 const DESK = "/career-exit/resignation-approvals";
@@ -40,6 +42,8 @@ export const resignationDeskApi = {
   summary: () => axios.get(`${DESK}/summary`).then(unwrap),
   /** { tab: "pending" | "history" | "all", status?, step?, search?, page?, page_size? } → { items, total, page } */
   list: (params) => axios.get(DESK, { params }).then(unwrap),
+  /** One request shown on any of the caller's tabs. */
+  get: (id) => axios.get(`${DESK}/${id}`).then(unwrap),
   /** "All Requests" with its filters, as a CSV blob. */
   export: (params) => axios.get(`${DESK}/export`, { params, responseType: "blob" }).then(unwrap),
 };

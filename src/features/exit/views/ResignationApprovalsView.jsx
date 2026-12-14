@@ -242,7 +242,7 @@ function RequestsTab({ tab, summary, version, onChanged }) {
                     <div className="font-mono text-xs">{row.request_no}</div>
                     <div className="text-muted-foreground text-xs">{formatDate(row.submitted_at)}</div>
                     <Badge variant="outline" className={cn("mt-1", STATUS_TONE[row.status])}>
-                      {row.status}
+                      {row.status_label}
                     </Badge>
                   </td>
                   <td className="p-3">
@@ -260,11 +260,9 @@ function RequestsTab({ tab, summary, version, onChanged }) {
                   </td>
                   <td className="p-3">
                     <StepTrack steps={row.steps} />
-                    {row.current_step && (
-                      <div className="text-muted-foreground mt-1 text-[11px]">
-                        {row.current_step_label}: {rolesOf(row.current_step) || "no role"}
-                      </div>
-                    )}
+                    <div className="text-muted-foreground mt-1 max-w-64 text-[11px]">
+                      {row.status_message}
+                    </div>
                   </td>
                   {isHistory && (
                     <td className="p-3">
@@ -358,7 +356,14 @@ function RequestsTab({ tab, summary, version, onChanged }) {
       </CardContent>
 
       {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={done} />}
-      {detail && <DetailDialog row={detail} rolesOf={rolesOf} onClose={() => setDetail(null)} />}
+      {detail && (
+        <DetailDialog
+          row={detail}
+          load={resignationDeskApi.get}
+          rolesOf={rolesOf}
+          onClose={() => setDetail(null)}
+        />
+      )}
     </Card>
   );
 }

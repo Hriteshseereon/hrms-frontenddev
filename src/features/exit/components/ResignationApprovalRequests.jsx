@@ -115,11 +115,9 @@ export function ActionDialog({ row, action, onClose, onDone }) {
     try {
       const saved = await config.run(row, remarks.trim() || null, lastDay);
       toast.success(
-        action === "approve" && saved.status === "Pending"
-          ? `${saved.request_no} approved and sent for ${saved.current_step_label.toLowerCase()}`
-          : action === "approve"
-            ? `${saved.request_no} approved — ${saved.employee.name} is now on notice`
-            : `${saved.request_no} ${config.done}`,
+        action === "approve" && saved.status === "Approved"
+          ? `${saved.request_no}: ${saved.status_message}. ${saved.employee.name} is now on notice`
+          : `${saved.request_no}: ${saved.status_message}`,
       );
       onDone();
     } catch (e) {
@@ -187,7 +185,21 @@ export function ActionDialog({ row, action, onClose, onDone }) {
   );
 }
 
-export function DetailDialog({ row, rolesOf, onClose }) {
+/** "View" of one request: read by id when opened; the list's row is shown until the answer arrives. */
+export function DetailDialog({ row: listed, load, rolesOf, onClose }) {
+  const [fetched, setFetched] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    load(listed.id)
+      .then((next) => alive && setFetched(next))
+      .catch((e) => alive && setError(errorText(e, "Could not load the request.")));
+    return () => {
+      alive = false;
+    };
+  }, [load, listed.id]);
+  const row = fetched ?? listed;
+
   const facts = [
     ["Employee", `${row.employee.name} (${row.employee.code})`],
     ["Designation", row.employee.designation],
@@ -221,11 +233,18 @@ export function DetailDialog({ row, rolesOf, onClose }) {
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {row.request_no}
             <Badge variant="outline" className={STATUS_TONE[row.status]}>
-              {row.status}
+              {row.status_label}
             </Badge>
           </DialogTitle>
-          <DialogDescription>Resignation request</DialogDescription>
+          <DialogDescription>{row.status_message}</DialogDescription>
         </DialogHeader>
+
+        {!fetched && !error && (
+          <div className="text-muted-foreground flex items-center gap-2 text-xs">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading the latest details…
+          </div>
+        )}
+        {error && <p className="text-destructive text-sm">{error}</p>}
 
         <dl className="divide-border divide-y text-sm">
           {facts.map(([key, value]) => (
@@ -418,7 +437,7 @@ export function ResignationApprovalRequests() {
                       {formatDate(row.submitted_at)}
                     </div>
                     <Badge variant="outline" className={cn("mt-1", STATUS_TONE[row.status])}>
-                      {row.status}
+                      {row.status_label}
                     </Badge>
                   </td>
                   <td className="p-3">
@@ -437,11 +456,9 @@ export function ResignationApprovalRequests() {
                   </td>
                   <td className="p-3">
                     <StepTrack steps={row.steps} />
-                    {row.current_step && (
-                      <div className="text-muted-foreground mt-1 text-[11px]">
-                        {row.current_step_label}: {rolesOf(row.current_step) || "no role"}
-                      </div>
-                    )}
+                    <div className="text-muted-foreground mt-1 max-w-64 text-[11px]">
+                      {row.status_message}
+                    </div>
                   </td>
                   <td className="p-3">
                     <div className="flex items-center justify-end gap-1">
@@ -522,7 +539,14 @@ export function ResignationApprovalRequests() {
       </CardContent>
 
       {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={refresh} />}
-      {detail && <DetailDialog row={detail} rolesOf={rolesOf} onClose={() => setDetail(null)} />}
+      {detail && (
+        <DetailDialog
+          row={detail}
+          load={resignationApprovalApi.get}
+          rolesOf={rolesOf}
+          onClose={() => setDetail(null)}
+        />
+      )}
     </Card>
   );
 }
