@@ -95,11 +95,21 @@ export async function loadResignationReasons() {
  * POST /resignations/apply  (multipart/form-data)
  * Employee, manager, organization, company and branch come from the employee's profile.
  */
-export async function applyForResignation({ reason, requestedLwd, note, letter }) {
+export async function applyForResignation({
+  reason,
+  requestedLwd,
+  note,
+  letter,
+  emailSubject,
+  emailMessage,
+}) {
   const fd = new FormData();
   fd.append("reason", clean(reason));
   fd.append("requested_last_working_day", requestedLwd);
   fd.append("resignation_note", clean(note));
+  // The mail to the first approvers, as the employee wrote or edited it.
+  if (clean(emailSubject)) fd.append("email_subject", clean(emailSubject));
+  if (clean(emailMessage)) fd.append("email_message", clean(emailMessage));
   if (letter) fd.append("resignation_letter", letter);
 
   const res = await Employee_resignation.apply(fd);
