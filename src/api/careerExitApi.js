@@ -26,13 +26,37 @@ export const resignationApprovalApi = {
    * `step` is the step being decided; the server answers 409 if the request has moved on.
    * `last_working_day` is only read on the final approval (the requested date when left out).
    */
-  approve: (id, { step, remarks, last_working_day }) =>
-    axios.post(path(id, "approve"), { step, remarks, last_working_day }).then(unwrap),
-  reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
-  withdraw: (id, { remarks }) => axios.post(path(id, "withdraw"), { remarks }).then(unwrap),
+  // email_subject / email_message: the mail to the employee, as the approver wrote or edited it.
+  approve: (id, { step, remarks, last_working_day, email_subject, email_message }) =>
+    axios
+      .post(path(id, "approve"), { step, remarks, last_working_day, email_subject, email_message })
+      .then(unwrap),
+  reject: (id, { step, remarks, email_subject, email_message }) =>
+    axios.post(path(id, "reject"), { step, remarks, email_subject, email_message }).then(unwrap),
+  // email_subject / email_message: the mail to the first approvers, when the employee wrote it.
+  withdraw: (id, { remarks, email_subject, email_message }) =>
+    axios.post(path(id, "withdraw"), { remarks, email_subject, email_message }).then(unwrap),
   /** One request, as the list returns it. */
   get: (id) => axios.get(`${REQUESTS}/${id}`).then(unwrap),
 };
+
+/**
+ * Open the resignation letter in a new tab. The stored address of the file is private (the browser would show an XML
+ * error), so the server sends the file and it is shown from a temporary address.
+ */
+export async function openResignationLetter(id) {
+  const tab = window.open("", "_blank"); // opened now, while the click still allows it
+  try {
+    const res = await axios.get(path(id, "letter"), { responseType: "blob" });
+    const url = URL.createObjectURL(res.data);
+    if (tab) tab.location.href = url;
+    else window.open(url, "_blank");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+}
 
 const DESK = "/career-exit/resignation-approvals";
 

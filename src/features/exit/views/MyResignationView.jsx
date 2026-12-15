@@ -52,7 +52,11 @@ import {
   validateLetter,
 } from "@/features/exit/data/resignation_adapter";
 import { StepTrail } from "@/components/common/ApprovalSteps";
-import { careerExitFlowApi, resignationApprovalApi } from "@/api/careerExitApi";
+import {
+  careerExitFlowApi,
+  openResignationLetter,
+  resignationApprovalApi,
+} from "@/api/careerExitApi";
 
 // A resignation from the API is "open" while it waits for approval or once it is approved (notice period).
 const apiIsOpen = (r) => r?.status === "Pending" || r?.status === "Approved";
@@ -228,6 +232,9 @@ function MyResignation() {
 
 // The employee's resignation on the server, with where it stands in the three approvals.
 function ApiResignationCard({ r, onChanged }) {
+  const me = useCurrentUser();
+  // The mail to the first approver, shown after the remarks: {subject, body}; null on the remarks step.
+  const [mail, setMail] = useState(null);
   const [flow, setFlow] = useState(null);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -243,6 +250,21 @@ function ApiResignationCard({ r, onChanged }) {
   const rolesOf = (key) =>
     (flow?.steps.find((s) => s.key === key)?.roles ?? []).map((role) => role.name).join(", ");
 
+  const closeWithdraw = () => {
+    setWithdrawOpen(false);
+    setMail(null);
+  };
+
+  const writeMail = () =>
+    setMail({
+      subject: `Resignation withdrawn - ${me.name}`,
+      body: [
+        `I am writing to withdraw my resignation request ${r.request_no}.`,
+        `Remarks: ${note.trim()}`,
+        "Kindly treat the request as cancelled. No further action is needed on it.",
+      ].join("\n\n"),
+    });
+
   const withdraw = async () => {
     if (!note.trim()) {
       toast.error("Remarks are required to withdraw");
@@ -250,9 +272,13 @@ function ApiResignationCard({ r, onChanged }) {
     }
     setSaving(true);
     try {
-      await resignationApprovalApi.withdraw(r.id, { remarks: note.trim() });
+      await resignationApprovalApi.withdraw(r.id, {
+        remarks: note.trim(),
+        email_subject: mail.subject.trim(),
+        email_message: mail.body.trim(),
+      });
       toast.success("Resignation withdrawn");
-      setWithdrawOpen(false);
+      closeWithdraw();
     } catch (err) {
       toast.error(resignationErrorMessage(err, "Could not withdraw the resignation"));
     } finally {
@@ -290,14 +316,15 @@ function ApiResignationCard({ r, onChanged }) {
             k="Letter"
             v={
               r.letter?.url ? (
-                <a
-                  href={r.letter.url}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
                   className="text-primary underline"
+                  onClick={() =>
+                    openResignationLetter(r.id).catch(() => toast.error("Could not open the letter."))
+                  }
                 >
                   {r.letter.name || "View letter"}
-                </a>
+                </button>
               ) : (
                 "Not attached"
               )
@@ -315,29 +342,73 @@ function ApiResignationCard({ r, onChanged }) {
         )}
       </CardContent>
 
-      <Dialog open={withdrawOpen} onOpenChange={(open) => !saving && setWithdrawOpen(open)}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog open={withdrawOpen} onOpenChange={(open) => !saving && !open && closeWithdraw()}>
+        <DialogContent className={mail ? "sm:max-w-xl" : "sm:max-w-md"}>
           <DialogHeader>
             <DialogTitle>Withdraw {r.request_no}?</DialogTitle>
             <DialogDescription>
-              The approval stops and you can apply again later.
+              {mail
+                ? "This mail goes to your first approver. You can edit it before it is sent."
+                : "The approval stops and you can apply again later."}
             </DialogDescription>
           </DialogHeader>
-          <Textarea
-            rows={3}
-            maxLength={500}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Remarks (required)"
-            aria-required="true"
-          />
+          {mail ? (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="withdraw-mail-subject">
+                  Subject <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  id="withdraw-mail-subject"
+                  maxLength={300}
+                  value={mail.subject}
+                  onChange={(e) => setMail({ ...mail, subject: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="withdraw-mail-body">
+                  Message <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  id="withdraw-mail-body"
+                  rows={9}
+                  maxLength={5000}
+                  value={mail.body}
+                  onChange={(e) => setMail({ ...mail, body: e.target.value })}
+                />
+              </div>
+            </div>
+          ) : (
+            <Textarea
+              rows={3}
+              maxLength={500}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Remarks (required)"
+              aria-required="true"
+            />
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setWithdrawOpen(false)} disabled={saving}>
+            <Button
+              variant="outline"
+              onClick={() => (mail ? setMail(null) : closeWithdraw())}
+              disabled={saving}
+            >
               Back
             </Button>
-            <Button variant="destru-ctive" onClick={withdraw} disabled={saving || !note.trim()}>
-              {saving ? "Withdrawing…" : "Withdraw"}
-            </Button>
+            {mail ? (
+              <Button
+                variant="destructive"
+                onClick={withdraw}
+                disabled={saving || !mail.subject.trim() || !mail.body.trim()}
+              >
+                {saving ? "Withdrawing…" : "Send and withdraw"}
+              </Button>
+            ) : (
+              <Button variant="destructive" onClick={writeMail} disabled={!note.trim()}>
+                Withdraw
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

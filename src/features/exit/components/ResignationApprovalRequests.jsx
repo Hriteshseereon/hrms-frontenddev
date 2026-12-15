@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { StepTrack, StepTrail } from "@/components/common/ApprovalSteps";
-import { careerExitFlowApi, resignationApprovalApi } from "@/api/careerExitApi";
+import { careerExitFlowApi, openResignationLetter, resignationApprovalApi } from "@/api/careerExitApi";
 
 const PAGE_SIZE = 20;
 const FILTERS = ["All", "Pending", "Approved", "Rejected", "Withdrawn"];
@@ -52,11 +52,13 @@ const ACTIONS = {
     done: "approved",
     remarksRequired: true,
     placeholder: "Approval remarks",
-    run: (row, remarks, lastDay) =>
+    run: (row, remarks, lastDay, mail) =>
       resignationApprovalApi.approve(row.id, {
         step: row.current_step,
         remarks,
         last_working_day: row.current_step === FINAL_STEP ? lastDay || null : null,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
       }),
   },
   reject: {
@@ -66,7 +68,13 @@ const ACTIONS = {
     destructive: true,
     remarksRequired: true,
     placeholder: "Reason for rejecting",
-    run: (row, remarks) => resignationApprovalApi.reject(row.id, { step: row.current_step, remarks }),
+    run: (row, remarks, _lastDay, mail) =>
+      resignationApprovalApi.reject(row.id, {
+        step: row.current_step,
+        remarks,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
+      }),
   },
   withdraw: {
     title: "Withdraw",
@@ -109,11 +117,38 @@ export function ActionDialog({ row, action, onClose, onDone }) {
   const [lastDay, setLastDay] = useState(requested < today() ? today() : requested);
   const [saving, setSaving] = useState(false);
   const badDate = isFinal && (!lastDay || lastDay < today());
+  // Approve and reject mail the employee: after the remarks the approver sees that mail and may edit it.
+  // {subject, body}; null on the remarks step. Withdraw sends no mail.
+  const [mail, setMail] = useState(null);
+  const sendsMail = action === "approve" || action === "reject";
+
+  const writeMail = () => {
+    const approved = action === "approve";
+    const step = row.current_step_label.toLowerCase();
+    const at = (row.steps ?? []).findIndex((s) => s.key === row.current_step);
+    const next = at >= 0 ? row.steps[at + 1]?.label : null;
+    const parts = !approved
+      ? [
+          `I regret to inform you that your resignation request ${row.request_no} has been rejected at the ${step}.`,
+          "The request is now closed.",
+        ]
+      : [
+          `I have approved your resignation request ${row.request_no} at the ${step}.`,
+          next
+            ? `It is now waiting for the ${next.toLowerCase()}.`
+            : `This was the final approval. You are now on your notice period, and your last working day is ${formatDate(lastDay)}.`,
+        ];
+    if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
+    setMail({
+      subject: `Resignation request ${row.request_no} ${approved ? "approved" : "rejected"} - ${row.current_step_label}`,
+      body: parts.join("\n\n"),
+    });
+  };
 
   const submit = async () => {
     setSaving(true);
     try {
-      const saved = await config.run(row, remarks.trim() || null, lastDay);
+      const saved = await config.run(row, remarks.trim() || null, lastDay, mail);
       toast.success(
         action === "approve" && saved.status === "Approved"
           ? `${saved.request_no}: ${saved.status_message}. ${saved.employee.name} is now on notice`
@@ -130,18 +165,47 @@ export function ActionDialog({ row, action, onClose, onDone }) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={mail ? "sm:max-w-xl" : "sm:max-w-md"}>
         <DialogHeader>
           <DialogTitle>
             {config.title} {row.request_no}
           </DialogTitle>
           <DialogDescription>
-            Resignation of {row.employee.name}
-            {action !== "withdraw" ? ` — ${row.current_step_label}` : ""}
+            {mail
+              ? `This mail goes to ${row.employee.name}. You can edit it before it is sent.`
+              : `Resignation of ${row.employee.name}${
+                  action !== "withdraw" ? ` — ${row.current_step_label}` : ""
+                }`}
           </DialogDescription>
         </DialogHeader>
 
-        {isFinal && (
+        {mail && (
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label className="text-muted-foreground text-xs font-medium">
+                Subject <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                maxLength={300}
+                value={mail.subject}
+                onChange={(e) => setMail({ ...mail, subject: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-muted-foreground text-xs font-medium">
+                Message <span className="text-destructive">*</span>
+              </Label>
+              <Textarea
+                rows={9}
+                maxLength={5000}
+                value={mail.body}
+                onChange={(e) => setMail({ ...mail, body: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+
+        {!mail && isFinal && (
           <div className="space-y-1.5">
             <Label className="text-muted-foreground text-xs font-medium">
               Last working day <span className="text-destructive">*</span>
@@ -153,31 +217,42 @@ export function ActionDialog({ row, action, onClose, onDone }) {
           </div>
         )}
 
-        <div className="space-y-1.5">
-          <Label className="text-muted-foreground text-xs font-medium">
-            Remarks {config.remarksRequired && <span className="text-destructive">*</span>}
-          </Label>
-          <Textarea
-            rows={3}
-            value={remarks}
-            maxLength={500}
-            onChange={(e) => setRemarks(e.target.value)}
-            placeholder={config.placeholder ?? "Optional"}
-          />
-        </div>
+        {!mail && (
+          <div className="space-y-1.5">
+            <Label className="text-muted-foreground text-xs font-medium">
+              Remarks {config.remarksRequired && <span className="text-destructive">*</span>}
+            </Label>
+            <Textarea
+              rows={3}
+              value={remarks}
+              maxLength={500}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder={config.placeholder ?? "Optional"}
+            />
+          </div>
+        )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>
+          <Button
+            variant="outline"
+            onClick={() => (mail ? setMail(null) : onClose())}
+            disabled={saving}
+          >
             Back
           </Button>
           <Button
             variant={config.destructive ? "destructive" : "default"}
             className={config.destructive ? "" : "bg-gradient-emerald text-white"}
-            disabled={saving || badDate || (config.remarksRequired && !remarks.trim())}
-            onClick={submit}
+            disabled={
+              saving ||
+              badDate ||
+              (config.remarksRequired && !remarks.trim()) ||
+              (mail && (!mail.subject.trim() || !mail.body.trim()))
+            }
+            onClick={sendsMail && !mail ? writeMail : submit}
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {config.button}
+            {mail ? `Send and ${action}` : config.button}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -215,9 +290,15 @@ export function DetailDialog({ row: listed, load, rolesOf, onClose }) {
     [
       "Letter",
       row.letter ? (
-        <a href={row.letter.url} target="_blank" rel="noreferrer" className="text-primary underline">
+        <button
+          type="button"
+          className="text-primary underline"
+          onClick={() =>
+            openResignationLetter(row.id).catch(() => toast.error("Could not open the letter."))
+          }
+        >
           {row.letter.name || "View letter"}
-        </a>
+        </button>
       ) : (
         "Not attached"
       ),
