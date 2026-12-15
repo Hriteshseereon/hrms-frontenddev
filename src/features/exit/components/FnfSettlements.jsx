@@ -8,6 +8,7 @@ import {
   FileText,
   Loader2,
   PackageCheck,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -26,6 +27,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -75,6 +77,7 @@ function AssetProgress({ assets }) {
 const toDraft = (rows) =>
   rows.map((r) => ({
     key: r.key ?? null,
+    saved: true, // came from the server: removing it has to be saved there
     label: r.label,
     amount: String(r.amount),
     note: r.note ?? "",
@@ -89,7 +92,8 @@ const toBody = (rows) =>
   }));
 
 /** Earnings or deductions: automatic lines keep their name, other lines can be renamed and removed. */
-function LinesTable({ title, rows, onChange, editable, extra }) {
+// `onRemove(row, index)`: when given it handles the trash button (a saved line is removed on the server).
+function LinesTable({ title, rows, onChange, editable, extra, onRemove }) {
   const set = (i, patch) => onChange(rows.map((r, n) => (n === i ? { ...r, ...patch } : r)));
   return (
     <div className="space-y-2">
@@ -147,7 +151,9 @@ function LinesTable({ title, rows, onChange, editable, extra }) {
                   variant="ghost"
                   className="h-9 w-9"
                   aria-label="Remove line"
-                  onClick={() => onChange(rows.filter((_, n) => n !== i))}
+                  onClick={() =>
+                    onRemove ? onRemove(row, i) : onChange(rows.filter((_, n) => n !== i))
+                  }
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>
@@ -310,6 +316,11 @@ function FnfForm({ id, onClose, onChanged }) {
   const [reference, setReference] = useState("");
   const [paidOn, setPaidOn] = useState(new Date().toLocaleDateString("en-CA"));
   const [remarks, setRemarks] = useState("");
+  // A settled form is read-only until the pencil is pressed; Save amounts or Cancel ends the editing.
+  // A draft is always open for editing.
+  const [editing, setEditing] = useState(false);
+  // The mail to the employee, as a draft the approver may edit before it is sent: {kind: "settle" | "revise", subject, body}.
+  const [mail, setMail] = useState(null);
 
   const take = useCallback((next) => {
     setForm(next);
@@ -353,13 +364,97 @@ function FnfForm({ id, onClose, onChanged }) {
   );
   const lineProblem = [...earnings, ...deductions].some((r) => !r.label.trim());
 
+  // Remove a line from the earnings. A line that is not saved yet (just added) only leaves the screen; a saved one is
+  // removed on the server at once (PUT /lines with the remaining lines; a new line still without a name is not sent).
+  const removeEarning = (row, i) => {
+    const shown = earnings.filter((r) => r.key !== "leave");
+    const left = earnings.filter((r) => r !== shown[i]);
+    if (!row.saved || !open) {
+      setEarnings(left);
+      return;
+    }
+    run(
+      () =>
+        fnfApi.saveLines(form.id, {
+          earnings: toBody(left.filter((r) => r.label.trim())),
+          deductions: toBody(deductions.filter((r) => r.label.trim())),
+        }),
+      "Line removed",
+    );
+  };
+
   // the figures as the form shows them now, before saving
   const sum = (rows) => rows.reduce((n, r) => n + Number(r.amount || 0), 0);
   const recovery = form?.totals.asset_recovery ?? 0;
   const net = sum(earnings) - sum(deductions) - recovery;
 
+  // The draft of the statement mail, from the figures on the screen now (the backend uses the same words by default).
+  const draftMail = (kind) => {
+    const revised = kind === "revise";
+    // a line with no amount (such as the hidden Leave encashment at 0) is left out of the mail
+    const named = (rows) =>
+      rows
+        .filter((r) => r.label.trim() && Number(r.amount) > 0)
+        .map((r) => `${r.label.trim()}: ${inr(Number(r.amount))}`);
+    const taken = [
+      ...named(deductions),
+      ...(recovery > 0 ? [`Asset recovery: ${inr(recovery)}`] : []),
+    ];
+    const parts = [
+      revised
+        ? `I have revised the amounts of your Full & Final Settlement ${form.no}. The updated statement is below.`
+        : `Your Full & Final Settlement ${form.no} has been settled. The statement is below.`,
+      `Last working day: ${formatDate(form.last_working_day)}`,
+      `Earnings\n${named(earnings).join("\n") || "None"}\nTotal earnings: ${inr(sum(earnings))}`,
+    ];
+    if (taken.length)
+      parts.push(`Deductions\n${taken.join("\n")}\nTotal deductions: ${inr(sum(deductions) + recovery)}`);
+    parts.push(`${net >= 0 ? "Net payable to you" : "Recoverable from you"}: ${inr(Math.abs(net))}`);
+    if (!revised && reference.trim())
+      parts.push(
+        `Payment reference: ${reference.trim()}${paidOn ? `\nPayment date: ${formatDate(paidOn)}` : ""}`,
+      );
+    return {
+      kind,
+      subject: `Full & Final Settlement ${form.no} - ${revised ? "revised" : "settled"}`,
+      body: parts.join("\n\n"),
+    };
+  };
+
+  const sendMail = async () => {
+    const note = { email_subject: mail.subject.trim(), email_message: mail.body.trim() };
+    const saved =
+      mail.kind === "settle"
+        ? await run(
+            () =>
+              fnfApi.settle(form.id, {
+                payment_reference: reference.trim(),
+                payment_date: paidOn || null,
+                remarks: remarks.trim() || null,
+                ...note,
+              }),
+            `${form.no} settled and the employee mailed`,
+          )
+        : await run(
+            () =>
+              fnfApi.saveLines(form.id, {
+                earnings: toBody(earnings),
+                deductions: toBody(deductions),
+                ...note,
+              }),
+            "Amounts saved and the employee mailed",
+          );
+    if (saved) {
+      setMail(null);
+      setEditing(false);
+    }
+  };
+
   const open = form?.status === "Draft";
   const canEdit = !!form?.actions.can_edit;
+  const canAmounts = !!form?.actions.can_edit_amounts;
+  const editSettled = !open && canAmounts && editing; // correcting the amounts of a settled form
+  const changing = (open && canEdit) || editSettled; // the amounts can be changed now
 
   return (
     <Dialog open onOpenChange={(o) => !o && !saving && onClose()}>
@@ -370,6 +465,23 @@ function FnfForm({ id, onClose, onChanged }) {
             {form && (
               <Badge variant="outline" className={STATUS_TONE[form.status]}>
                 {form.status}
+              </Badge>
+            )}
+            {!open && canAmounts && !editing && (
+              <Button
+                size="icon"
+                variant="outline"
+                className="ml-auto mr-8 h-8 w-8"
+                title="Edit amounts"
+                aria-label="Edit amounts"
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
+            {editSettled && (
+              <Badge variant="outline" className="border-gold/30 bg-gold/10 text-gold ml-auto mr-8">
+                Editing
               </Badge>
             )}
           </DialogTitle>
@@ -449,12 +561,15 @@ function FnfForm({ id, onClose, onChanged }) {
             </section>
 
             <section className="space-y-4">
+              {/* The "Leave encashment" line is hidden for now; it stays in the data and is saved as it is. */}
               <LinesTable
                 title="Earnings"
-                rows={earnings}
-                onChange={setEarnings}
-                editable={open && canEdit}
+                rows={earnings.filter((r) => r.key !== "leave")}
+                onRemove={removeEarning}
+                onChange={(next) => setEarnings([...next, ...earnings.filter((r) => r.key === "leave")])}
+                editable={changing}
               />
+              {/* The Deductions section is hidden for now (its lines stay in the data and are saved as they are).
               <LinesTable
                 title="Deductions"
                 rows={deductions}
@@ -474,21 +589,27 @@ function FnfForm({ id, onClose, onChanged }) {
                   )
                 }
               />
-              {open && canEdit && (
+              */}
+              {changing && (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     disabled={!dirty || lineProblem || saving}
-                    onClick={() =>
-                      run(
+                    onClick={async () => {
+                      if (editSettled) {
+                        setMail(draftMail("revise")); // the employee is told: show the mail first
+                        return;
+                      }
+                      const saved = await run(
                         () =>
                           fnfApi.saveLines(form.id, {
                             earnings: toBody(earnings),
                             deductions: toBody(deductions),
                           }),
                         "Settlement saved",
-                      )
-                    }
+                      );
+                      if (saved) setEditing(false);
+                    }}
                   >
                     {saving ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -497,15 +618,30 @@ function FnfForm({ id, onClose, onChanged }) {
                     )}{" "}
                     Save amounts
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={saving}
-                    title="Work the automatic lines out again and add assets issued since"
-                    onClick={() => run(() => fnfApi.recalculate(form.id), "Recalculated")}
-                  >
-                    <RefreshCw className="h-4 w-4" /> Recalculate
-                  </Button>
+                  {open && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={saving}
+                      title="Work the automatic lines out again and add assets issued since"
+                      onClick={() => run(() => fnfApi.recalculate(form.id), "Recalculated")}
+                    >
+                      <RefreshCw className="h-4 w-4" /> Recalculate
+                    </Button>
+                  )}
+                  {editSettled && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={saving}
+                      onClick={() => {
+                        take(form); // drop the unsaved changes
+                        setEditing(false);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  )}
                   {lineProblem && (
                     <span className="text-destructive self-center text-xs">
                       Every line needs a name.
@@ -578,26 +714,16 @@ function FnfForm({ id, onClose, onChanged }) {
                     />
                   </div>
                 </div>
-                {(form.actions.settle_blocked || dirty) && (
+                {(form.actions.settle_blocked || dirty || editing) && (
                   <p className="text-gold text-xs">
                     {form.actions.settle_blocked ? `${form.actions.settle_blocked}. ` : ""}
-                    {dirty ? "Save the amounts first." : ""}
+                    {dirty ? "Save the amounts first." : editing ? "Save or cancel your editing first." : ""}
                   </p>
                 )}
                 <Button
                   className="bg-gradient-emerald text-white"
-                  disabled={saving || dirty || !reference.trim() || !!form.actions.settle_blocked}
-                  onClick={() =>
-                    run(
-                      () =>
-                        fnfApi.settle(form.id, {
-                          payment_reference: reference.trim(),
-                          payment_date: paidOn || null,
-                          remarks: remarks.trim() || null,
-                        }),
-                      `${form.no} settled`,
-                    )
-                  }
+                  disabled={saving || dirty || editing || !reference.trim() || !!form.actions.settle_blocked}
+                  onClick={() => setMail(draftMail("settle"))}
                 >
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />} Settle Full &amp; Final
                 </Button>
@@ -634,6 +760,57 @@ function FnfForm({ id, onClose, onChanged }) {
           </div>
         )}
       </DialogContent>
+
+      <Dialog open={!!mail} onOpenChange={(o) => !o && !saving && setMail(null)}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>
+              {mail?.kind === "settle" ? "Mail the settlement" : "Mail the revised settlement"}
+            </DialogTitle>
+            <DialogDescription>
+              This mail goes to {form?.employee.name}. You can edit it before it is sent.
+            </DialogDescription>
+          </DialogHeader>
+          {mail && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-medium">
+                  Subject <span className="text-destructive">*</span>
+                </Label>
+                <Input
+                  maxLength={300}
+                  value={mail.subject}
+                  onChange={(e) => setMail({ ...mail, subject: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-muted-foreground text-xs font-medium">
+                  Message <span className="text-destructive">*</span>
+                </Label>
+                <Textarea
+                  rows={12}
+                  maxLength={5000}
+                  value={mail.body}
+                  onChange={(e) => setMail({ ...mail, body: e.target.value })}
+                />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" disabled={saving} onClick={() => setMail(null)}>
+              Back
+            </Button>
+            <Button
+              className="bg-gradient-emerald text-white"
+              disabled={saving || !mail?.subject.trim() || !mail?.body.trim()}
+              onClick={sendMail}
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              {mail?.kind === "settle" ? "Send and settle" : "Send and save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }
