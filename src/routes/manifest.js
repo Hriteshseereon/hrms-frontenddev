@@ -126,6 +126,12 @@ export const PAGES = [
     load: () => import("@/features/employees/views/MyMovementsView"),
   },
   {
+    path: "/emp/warnings",
+    shell: "emp",
+    title: "My Warnings",
+    load: () => import("@/features/employees/views/MyWarningsView"),
+  },
+  {
     path: "/emp/notices",
     shell: "emp",
     title: "Notices & Circulars",

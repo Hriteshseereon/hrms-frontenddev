@@ -34,6 +34,7 @@ import {
   Building2,
   ClipboardList,
   ListTodo,
+  ShieldAlert,
 } from "lucide-react";
 import { BrandLogo, useBrandLogo } from "@/components/brand/BrandLogo";
 import { BRAND_NAME } from "@/config/brand";
@@ -116,6 +117,7 @@ export const EMP_NAV_ITEMS = [
     icon: DoorOpen,
     children: [
       { to: "/emp/movements", label: "My Movements & Letters", icon: Repeat },
+      { to: "/emp/warnings", label: "My Warnings", icon: ShieldAlert },
       { to: "/emp/resignation", label: "Resignation & Exit", icon: DoorOpen },
     ],
   },
