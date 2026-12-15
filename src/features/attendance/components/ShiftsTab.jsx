@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
+import { AmPmTimeInput, formatAmPm, formatTimeRange } from "@/components/common/AmPmTimeInput";
 import { useScreenGate } from "@/components/common/useScreenGate";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
 import {
@@ -231,7 +232,7 @@ export function ShiftsTab() {
   <div className="flex items-center gap-2 text-sm">
     <Clock className="text-primary h-4 w-4 shrink-0" />
     <span className="font-medium whitespace-nowrap">
-      {s.start} — {s.end}
+      {formatTimeRange(s.start, s.end)}
     </span>
   </div>
 
@@ -240,7 +241,7 @@ export function ShiftsTab() {
     <Coffee className="h-4 w-4 shrink-0" />
     <span>
       {s.breakEnabled
-        ? `Break ${s.breakStart} — ${s.breakEnd}`
+        ? `Break ${formatTimeRange(s.breakStart, s.breakEnd)}`
         : "No scheduled break"}
     </span>
   </div>
@@ -319,11 +320,15 @@ export function ShiftsTab() {
                 <DetailRow label="Office" value={selectedShift.office || "—"} />
                 <DetailRow
                   label="Start Time"
-                  value={selectedShift.start || "—"}
+                  value={formatAmPm(selectedShift.start) || "—"}
                 />
                 <DetailRow
                   label="End Time"
-                  value={selectedShift.end || "—"}
+                  value={
+                    selectedShift.end
+                      ? `${formatAmPm(selectedShift.end)}${String(selectedShift.end).slice(0, 5) <= String(selectedShift.start).slice(0, 5) ? " (next day)" : ""}`
+                      : "—"
+                  }
                 />
                 <DetailRow
                   label="Break Enabled"
@@ -334,11 +339,11 @@ export function ShiftsTab() {
                   <>
                     <DetailRow
                       label="Break Start"
-                      value={selectedShift.breakStart || "—"}
+                      value={formatAmPm(selectedShift.breakStart) || "—"}
                     />
                     <DetailRow
                       label="Break End"
-                      value={selectedShift.breakEnd || "—"}
+                      value={formatAmPm(selectedShift.breakEnd) || "—"}
                     />
                   </>
                 )}
@@ -499,23 +504,23 @@ function NewShiftDialog({
             <Label className="text-muted-foreground text-xs font-medium">
               Start time *
             </Label>
-            <Input
-              type="time"
-              value={start}
-              onChange={(e) => setStart(e.target.value)}
-            />
+            <AmPmTimeInput value={start} onChange={setStart} />
           </div>
 
           <div className="space-y-1.5">
             <Label className="text-muted-foreground text-xs font-medium">
               End time *
             </Label>
-            <Input
-              type="time"
-              value={end}
-              onChange={(e) => setEnd(e.target.value)}
-            />
+            <AmPmTimeInput value={end} onChange={setEnd} />
           </div>
+          {start && end && (
+            <div className="text-muted-foreground col-span-2 text-xs">
+              Shift:{" "}
+              <span className="text-foreground font-medium">
+                {formatTimeRange(start, end)}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="border-border space-y-3 rounded-lg border p-3">
@@ -538,22 +543,14 @@ function NewShiftDialog({
                 <Label className="text-muted-foreground text-xs font-medium">
                   Break start
                 </Label>
-                <Input
-                  type="time"
-                  value={breakStart}
-                  onChange={(e) => setBreakStart(e.target.value)}
-                />
+                <AmPmTimeInput value={breakStart} onChange={setBreakStart} />
               </div>
 
               <div className="space-y-1.5">
                 <Label className="text-muted-foreground text-xs font-medium">
                   Break end
                 </Label>
-                <Input
-                  type="time"
-                  value={breakEnd}
-                  onChange={(e) => setBreakEnd(e.target.value)}
-                />
+                <AmPmTimeInput value={breakEnd} onChange={setBreakEnd} />
               </div>
             </div>
           )}

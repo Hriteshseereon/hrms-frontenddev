@@ -13,9 +13,13 @@ export const getMyRecord = async (sections) =>
     })
   ).data;
 
-export const getMyHierarchy = async () => (await SuperAdmin_axios.get("/me/hierarchy")).data;
-
 export const getMyDocuments = async () => (await SuperAdmin_axios.get("/me/documents")).data;
+
+/**
+ * PATCH /me/profile (multipart) — the employee edits their own record, everything but Job & Role: send only what
+ * changed ("null" clears an optional field), documents and prevN_ blocks like the HR form. Returns the full record.
+ */
+export const updateMyProfile = async (formData) => (await SuperAdmin_axios.patch("/me/profile", formData)).data;
 
 export const uploadMyPhoto = async (file) => {
   const fd = new FormData();

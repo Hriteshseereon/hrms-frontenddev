@@ -244,59 +244,6 @@
   background-color: var(--brand-gold);
 }
 
-/* ---------------- Personalisation: wallpaper + frosted glass ---------------- */
-.app-wallpaper {
-  position: fixed;
-  inset: -40px;
-  z-index: 0;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  pointer-events: none;
-  transform: translateZ(0);
-}
-.app-wallpaper-dim {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-}
-[data-wallpaper="on"] .glass-sidebar {
-  background-color: color-mix(in oklab, var(--sidebar) 82%, transparent);
-  backdrop-filter: blur(24px) saturate(140%);
-  -webkit-backdrop-filter: blur(24px) saturate(140%);
-}
-/* The content column stays transparent; the page itself becomes a floating frosted window. */
-[data-wallpaper="on"] .glass-main {
-  background: transparent;
-}
-[data-wallpaper="on"] main.app-main {
-  margin: 0 12px 16px;
-  border-radius: 22px;
-  background-color: color-mix(in oklab, var(--background) 58%, transparent);
-  backdrop-filter: blur(30px) saturate(150%);
-  -webkit-backdrop-filter: blur(30px) saturate(150%);
-  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
-  box-shadow:
-    0 24px 60px -24px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
-}
-@media (min-width: 768px) {
-  [data-wallpaper="on"] main.app-main {
-    margin: 0 20px 20px;
-  }
-}
-[data-wallpaper="on"] .glass-topbar {
-  background-color: color-mix(in oklab, var(--card) 45%, transparent) !important;
-  border-bottom-color: transparent !important;
-  box-shadow: none !important;
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-}
-[data-wallpaper="on"] main .shadow-card,
-[data-wallpaper="on"] main [class*="bg-card"] {
-  background-color: color-mix(in oklab, var(--card) 84%, transparent);
-}
 .dark .bg-gradient-emerald {
   background-image: linear-gradient(
     135deg,

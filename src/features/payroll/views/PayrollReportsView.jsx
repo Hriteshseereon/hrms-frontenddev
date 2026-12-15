@@ -17,6 +17,69 @@ import {
   EsiYtdStatement,
 } from "@/features/payroll/components/YtdReport";
 import { ItDeclaration, ItStatement } from "@/features/payroll/components/ItReports";
+import { SalaryRegisterPanel } from "@/features/payroll/components/SalaryRegisterPanel";
+import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
+import { ROLE_NAV } from "@/features/auth/data/auth-session";
+import { useSessionStore } from "@/features/auth/data/session-store";
+
+// Sidebar > Reports. "Payment Report" = the month's salary register (roles with the Payment Report screen ticked,
+// or payroll staff); "Employee Reports" = one employee's YTD / PF / ESI / IT reports (admins and payroll roles).
+function ReportsPage() {
+  const role = useSessionStore((s) => s.role);
+  const payment = useScreenAccess("payment-report");
+  const payrollRun = useScreenAccess("payroll-run");
+  const payslips = useScreenAccess("payslips");
+  const nav = ROLE_NAV[role];
+  const payrollStaff =
+    nav === "*" ||
+    (Array.isArray(nav) && nav.includes("/org/payroll-reports")) ||
+    payrollRun.canView ||
+    payslips.canView;
+  const tabs = useVisibleTabs([
+    ...(payment.canView || payrollStaff ? [{ value: "payment" }] : []),
+    ...(payrollStaff ? [{ value: "employee" }] : []),
+  ]);
+  const [tab, setTab] = useState("payment");
+  const current = tabs.pick(tab);
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+          <FileBarChart className="text-primary h-6 w-6" /> Reports
+        </h1>
+        {/* <p className="text-muted-foreground mt-1 text-sm">
+          Pick a month to see its payment report (salary register), or review one employee&apos;s
+          payroll reports.
+        </p> */}
+      </div>
+      {!current ? (
+        <Card className="shadow-card">
+          <CardContent className="text-muted-foreground p-10 text-center text-sm">
+            No reports are assigned to your role.
+          </CardContent>
+        </Card>
+      ) : (
+        <Tabs value={current} onValueChange={setTab}>
+          <TabsList className="flex-wrap">
+            {tabs.has("payment") && <TabsTrigger value="payment">Payment Report</TabsTrigger>}
+            {/* {tabs.has("employee") && <TabsTrigger value="employee">Employee Reports</TabsTrigger>} */}
+          </TabsList>
+          {tabs.has("payment") && (
+            <TabsContent value="payment" className="mt-5">
+              <SalaryRegisterPanel canExport={payment.can("Export") || payrollStaff} />
+            </TabsContent>
+          )}
+          {tabs.has("employee") && (
+            <TabsContent value="employee" className="mt-5">
+              <PayrollReports />
+            </TabsContent>
+          )}
+        </Tabs>
+      )}
+    </div>
+  );
+}
 
 function PayrollReports() {
   // Tenant-scoped, reactive roster (the static EMPLOYEES seed listed every entity's people and missed new hires).
@@ -27,11 +90,6 @@ function PayrollReports() {
   if (!emp) {
     return (
       <div className="space-y-6">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <FileBarChart className="text-primary h-6 w-6" /> Payroll Reports
-          </h1>
-        </div>
         <Card className="shadow-card">
           <CardContent className="text-muted-foreground p-10 text-center text-sm">
             No employees in this organisation yet.
@@ -43,16 +101,6 @@ function PayrollReports() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <FileBarChart className="text-primary h-6 w-6" /> Payroll Reports
-        </h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Pick an employee to review their YTD payroll, PF contributions, IT statement and
-          investment declaration.
-        </p>
-      </div>
-
       <Card className="shadow-card">
         <CardContent className="flex flex-wrap items-end gap-4 p-5">
           <div className="w-full min-w-0 space-y-1.5 sm:w-auto">
@@ -104,4 +152,4 @@ function PayrollReports() {
   );
 }
 
-export default PayrollReports;
+export default ReportsPage;

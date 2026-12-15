@@ -32,6 +32,7 @@ import { useScreenAccess } from "@/features/auth/data/module-access";
 import { exportCsv, exportReportPdf } from "@/lib/export-utils";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 import { PunchCorrectionsCard } from "@/features/attendance/components/PunchCorrectionsCard";
+import { ShiftReviewCard } from "@/features/attendance/components/ShiftReviewCard";
 
 /**
  * @typedef {"day" | "week" | "month"} Range
@@ -263,6 +264,7 @@ export function AttendanceLogTab() {
         </CardContent>
       </Card>
 
+      {canCorrect && <ShiftReviewCard />}
       {canCorrect && <PunchCorrectionsCard />}
 
       <Card className="shadow-card overflow-hidden">

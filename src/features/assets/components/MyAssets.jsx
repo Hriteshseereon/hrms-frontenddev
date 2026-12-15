@@ -1,6 +1,6 @@
 // Self-service assets: what I hold today, acknowledge receipt, return an asset, report a condition issue and
 // follow the issue through assessment → manager → finance → resolution. Requests with their approval trail.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Laptop,
   Plus,
@@ -34,7 +34,6 @@ import {
 } from "@/components/ui/select";
 import { useCurrentUser, can } from "@/features/auth/data/auth-session";
 import { exportReportPdf } from "@/lib/export-utils";
-import { useProjects } from "@/features/projects/data/project-data";
 import { Field, KV } from "@/features/employees/components/CasePieces";
 import {
   useMyAssets,
@@ -62,6 +61,10 @@ import {
   empName,
 } from "@/features/assets/components/AssetPieces";
 import { WorkflowStepper } from "@/features/payroll/components/PayslipBreakdown";
+import { useMyAssignedAssets } from "@/features/assets/data/useMyAssignedAssets";
+import { useMyAssetRequestsApi } from "@/features/assets/data/useMyAssetRequestsApi";
+import { assetAssignmentApi } from "@/api/assetAssignmentApi";
+import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 
 const todayLocal = () => {
   const d = new Date();
@@ -73,6 +76,9 @@ const tone = {
   Approved: "bg-primary/10 text-primary border-primary/20",
   Issued: "bg-primary/10 text-primary border-primary/20",
   Rejected: "bg-destructive/10 text-destructive border-destructive/20",
+  Cancelled: "bg-muted text-muted-foreground border-border",
+  Waiting: "bg-muted text-muted-foreground border-border",
+  Skipped: "bg-muted text-muted-foreground border-border",
 };
 
 /** Compact card for the employee profile / dashboard. */
@@ -116,7 +122,11 @@ export function MyAssetsCard({ employeeId }) {
 export function MyAssetsScreen() {
   const me = useCurrentUser();
   const assets = useMyAssets(me.id);
-  const requests = useMyAssetRequests(me.id);
+  const assigned = useMyAssignedAssets();
+  const localRequests = useMyAssetRequests(me.id);
+  // Signed in: the requests go through the Master Data approval flow and live on the server.
+  const server = useMyAssetRequestsApi();
+  const requests = server.signedIn ? server.requests : localRequests;
   const issues = useMyAssetIssues(me.id);
   const issuances = useIssuances();
   const allAssets = useAssets();
@@ -137,6 +147,7 @@ export function MyAssetsScreen() {
   const [returnFor, setReturnFor] = useState(null);
   const [issueId, setIssueId] = useState(null);
   const [requestOpen, setRequestOpen] = useState(false);
+  const [withdrawFor, setWithdrawFor] = useState(null);
   const issue = issues.find((i) => i.id === issueId) ?? null;
   const activeOf = (a) => issuances.find((i) => i.assetId === a.id && i.status === "Active");
   const openIssues = issues.filter((i) => i.status !== "Closed");
@@ -168,18 +179,29 @@ export function MyAssetsScreen() {
                   "Expected return",
                   "Condition",
                 ],
-                rows: assets.map((a) => {
-                  const i = activeOf(a);
-                  return [
+                rows: [
+                  ...assigned.assets.map((a) => [
                     a.tag,
                     a.name,
                     a.type,
-                    a.licenseKey ?? a.serial,
-                    i?.issuedOn ?? a.issuedOn ?? "—",
-                    i?.expectedReturn ?? "Until separation",
+                    a.serial,
+                    a.issuedOn,
+                    a.expectedReturn,
                     a.condition,
-                  ];
-                }),
+                  ]),
+                  ...assets.map((a) => {
+                    const i = activeOf(a);
+                    return [
+                      a.tag,
+                      a.name,
+                      a.type,
+                      a.licenseKey ?? a.serial,
+                      i?.issuedOn ?? a.issuedOn ?? "—",
+                      i?.expectedReturn ?? "Until separation",
+                      a.condition,
+                    ];
+                  }),
+                ],
               })
             }
           >
@@ -195,7 +217,14 @@ export function MyAssetsScreen() {
         </div>
       </div>
 
+      {assigned.error && (
+        <div className="text-destructive rounded-md border p-3 text-sm">{assigned.error}</div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {assigned.assets.map((a) => (
+          <AssignedAssetCard key={a.id} asset={a} />
+        ))}
         {assets.map((a) => {
           const i = activeOf(a);
           const myIssue = issues.find(
@@ -302,10 +331,12 @@ export function MyAssetsScreen() {
             </Card>
           );
         })}
-        {assets.length === 0 && (
+        {assets.length === 0 && assigned.assets.length === 0 && !assigned.error && (
           <Card className="shadow-card md:col-span-2">
             <CardContent className="text-muted-foreground p-8 text-center text-sm">
-              No assets issued to you yet. Raise a request and it routes to your HOD and HR.
+              {assigned.loading
+                ? "Loading your assets…"
+                : "No assets issued to you yet. Raise a request and it routes to your HOD and HR."}
             </CardContent>
           </Card>
         )}
@@ -410,9 +441,14 @@ export function MyAssetsScreen() {
       <Card className="shadow-card">
         <CardContent className="p-5">
           <div className="mb-3 font-semibold">My asset requests</div>
+          {server.signedIn && server.error && (
+            <div className="text-destructive mb-3 text-sm">{server.error}</div>
+          )}
           {requests.length === 0 ? (
             <div className="text-muted-foreground text-sm">
-              You haven't raised any asset requests.
+              {server.signedIn && server.loading
+                ? "Loading your requests…"
+                : "You haven't raised any asset requests."}
             </div>
           ) : (
             <div className="space-y-3">
@@ -421,14 +457,18 @@ export function MyAssetsScreen() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{r.assetType}</span>
                     <Badge variant="outline" className={tone[r.status] ?? ""}>
-                      {r.status}
+                      {r.statusLabel ?? r.status}
                     </Badge>
                     <Badge variant="outline">{r.urgency}</Badge>
                     {r.neededBy && <Badge variant="outline">Needed by {r.neededBy}</Badge>}
                     <span className="text-muted-foreground ml-auto text-xs">
-                      {r.id} · <span className="whitespace-nowrap">{r.raisedOn}</span>
+                      {r.requestNo ?? r.id} ·{" "}
+                      <span className="whitespace-nowrap">{r.raisedOn}</span>
                     </span>
                   </div>
+                  {r.statusMessage && (
+                    <div className="mt-2 text-sm font-medium">{r.statusMessage}</div>
+                  )}
                   <div className="mt-2 text-sm">{r.reason}</div>
                   {(r.purpose || r.specifications) && (
                     <div className="text-muted-foreground mt-1 text-xs">
@@ -437,12 +477,22 @@ export function MyAssetsScreen() {
                       {r.specifications ? ` · ${r.specifications}` : ""}
                     </div>
                   )}
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
                     {r.chain.map((s, i) => (
                       <Badge key={i} variant="outline" className={tone[s.status] ?? ""}>
                         {s.label}: {s.approverName} · {s.status}
                       </Badge>
                     ))}
+                    {r.canCancel && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="ml-auto"
+                        onClick={() => setWithdrawFor(r)}
+                      >
+                        Withdraw
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -452,9 +502,26 @@ export function MyAssetsScreen() {
       </Card>
 
       {/* dialogs */}
+      {withdrawFor && (
+        <WithdrawRequestDialog
+          request={withdrawFor}
+          onClose={(done) => {
+            setWithdrawFor(null);
+            if (done) server.reload();
+          }}
+        />
+      )}
       <Dialog open={requestOpen} onOpenChange={setRequestOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          {requestOpen && <RequestForm onDone={() => setRequestOpen(false)} />}
+          {requestOpen && (
+            <RequestForm
+              server={server}
+              onDone={(saved) => {
+                setRequestOpen(false);
+                if (saved) server.reload();
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
@@ -498,6 +565,67 @@ export function MyAssetsScreen() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** An asset assigned through the approval flow. Its return is recorded by the asset team. */
+function AssignedAssetCard({ asset }) {
+  return (
+    <Card className="shadow-card">
+      <CardContent className="p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate font-semibold">{asset.name}</div>
+            <div className="text-muted-foreground mt-0.5 font-mono text-xs">
+              {asset.tag}
+              {asset.model ? ` · ${asset.model}` : ""}
+            </div>
+          </div>
+          <Badge variant="outline" className={assetStatusTone.Issued}>
+            Issued
+          </Badge>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
+          <div>
+            <div className="text-muted-foreground text-xs">Type</div>
+            {asset.type}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Condition</div>
+            {asset.condition}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Issued on</div>
+            {asset.issuedOn}
+          </div>
+          <div>
+            <div className="text-muted-foreground text-xs">Return by</div>
+            {asset.expectedReturn}
+          </div>
+          <div className="col-span-2">
+            <div className="text-muted-foreground flex items-center gap-1 text-xs">
+              <KeyRound className="h-3 w-3" /> Serial / License
+            </div>
+            <span className="font-mono text-xs">{asset.serial}</span>
+          </div>
+          {[
+            ["Specifications", asset.specifications],
+            ["With", asset.accessories.join(", ")],
+            ["Purpose", asset.purpose],
+            ["Location of use", asset.location],
+            ["Renewal due", asset.renewalDate],
+            ["Remarks", asset.notes],
+          ]
+            .filter(([, value]) => value)
+            .map(([label, value]) => (
+              <div key={label} className="text-muted-foreground col-span-2 text-xs">
+                {label}: {value}
+              </div>
+            ))}
+        </div>
+        <div className="text-muted-foreground mt-3 text-xs">Request {asset.requestNo}</div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -624,25 +752,84 @@ function ReturnRequestForm({ asset, issuance, onDone }) {
   );
 }
 
-function RequestForm({ onDone }) {
+/** Withdraw a request that is still waiting for approval; the remarks are kept in its history. */
+function WithdrawRequestDialog({ request, onClose }) {
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await assetAssignmentApi.cancel(request.id, { remarks: remarks.trim() });
+      toast.success("Request withdrawn");
+      onClose(true);
+    } catch (e) {
+      setError(apiErrorMessage(e, "Could not withdraw the request."));
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose(false)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Withdraw request</DialogTitle>
+          <DialogDescription>
+            {request.requestNo} · {request.assetType}. Its approval stops here.
+          </DialogDescription>
+        </DialogHeader>
+        <Field label="Remarks" required>
+          <Textarea
+            rows={3}
+            value={remarks}
+            maxLength={500}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder="Why are you withdrawing this request?"
+          />
+        </Field>
+        {error && <div className="text-destructive text-sm">{error}</div>}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onClose(false)} disabled={saving}>
+            Back
+          </Button>
+          <Button variant="destructive" disabled={saving || !remarks.trim()} onClick={submit}>
+            Withdraw
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RequestForm({ onDone, server }) {
   const me = useCurrentUser();
-  const master = useAssetMaster().filter((t) => t.active);
-  const projects = useProjects();
-  const [assetType, setAssetType] = useState(master[0]?.name ?? "Laptop");
+  const localMaster = useAssetMaster().filter((t) => t.active);
+  // Signed in: only the asset types added in Master Data → Asset Master.
+  const master = server.signedIn
+    ? server.types.map((t) => ({ id: t.id, name: t.name, kind: t.category, description: "" }))
+    : localMaster;
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [assetType, setAssetType] = useState(master[0]?.name ?? (server.signedIn ? "" : "Laptop"));
   const [urgency, setUrgency] = useState("Normal");
   const [neededBy, setNeededBy] = useState("");
   const [purpose, setPurpose] = useState("Regular work");
-  const [project, setProject] = useState("none");
   const [duration, setDuration] = useState("Until separation");
   const [specs, setSpecs] = useState("");
   const [reason, setReason] = useState("");
+  // The types may arrive after the form opens: pick the first one then.
+  useEffect(() => {
+    if (!assetType && master[0]) setAssetType(master[0].name);
+  }, [assetType, master]);
   const type = master.find((t) => t.name === assetType);
   return (
     <>
       <DialogHeader>
         <DialogTitle>Request an asset</DialogTitle>
         <DialogDescription>
-          Routed to your HOD, then HR, then the asset manager who issues it from stock.
+          {server.signedIn
+            ? "Goes through the three-step Asset Assign Approval Flow; the asset is issued from stock once it is finally approved."
+            : "Routed to your HOD, then HR, then the asset manager who issues it from stock."}
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -704,21 +891,6 @@ function RequestForm({ onDone }) {
             onChange={(e) => setNeededBy(e.target.value)}
           />
         </Field>
-        <Field label="Concerned project">
-          <Select value={project} onValueChange={setProject}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">—</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.code}>
-                  {p.code} · {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
         <Field label="Duration needed">
           <Select value={duration} onValueChange={setDuration}>
             <SelectTrigger>
@@ -753,14 +925,43 @@ function RequestForm({ onDone }) {
           />
         </Field>
       </div>
+      {error && <div className="text-destructive text-sm">{error}</div>}
+      {server.signedIn && master.length === 0 && (
+        <div className="text-destructive text-sm">
+          No asset types are set up in Master Data → Asset Master yet.
+        </div>
+      )}
       <DialogFooter>
-        <Button variant="outline" onClick={onDone}>
+        <Button variant="outline" onClick={() => onDone(false)} disabled={saving}>
           Cancel
         </Button>
         <Button
-          disabled={!reason.trim() || (!!neededBy && neededBy < todayLocal())}
+          disabled={
+            saving || !reason.trim() || !assetType || (!!neededBy && neededBy < todayLocal())
+          }
           className="bg-gradient-emerald text-white"
-          onClick={() => {
+          onClick={async () => {
+            if (server.signedIn) {
+              setSaving(true);
+              setError("");
+              try {
+                await assetAssignmentApi.request({
+                  asset_type_id: type.id,
+                  reason: reason.trim(),
+                  urgency,
+                  needed_by: neededBy || null,
+                  purpose,
+                  duration,
+                  specifications: specs.trim() || null,
+                });
+                toast.success("Asset request submitted — tracking approvals now");
+                onDone(true);
+              } catch (e) {
+                setError(apiErrorMessage(e, "Could not submit the request."));
+                setSaving(false);
+              }
+              return;
+            }
             submitAssetRequest({
               employeeId: me.id,
               assetType,
@@ -770,11 +971,10 @@ function RequestForm({ onDone }) {
               neededBy: neededBy || undefined,
               purpose,
               specifications: specs.trim() || undefined,
-              project: project === "none" ? undefined : project,
               duration,
             });
             toast.success("Asset request submitted — tracking approvals now");
-            onDone();
+            onDone(true);
           }}
         >
           Submit request

@@ -14,7 +14,6 @@ import {
   Search,
   Download,
   AlertTriangle,
-  Pencil,
   Check,
   RotateCcw,
   History,
@@ -26,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { AmPmTimeInput, formatAmPm } from "@/components/common/AmPmTimeInput";
 import {
   Select,
   SelectContent,
@@ -37,10 +37,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { cn } from "@/lib/utils";
 import { exportCsv } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
-import { FLOW_STEP, usePayrollFlow } from "@/features/payroll/data/payroll-flow";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
+import { UpdatedAttendanceDrill } from "@/features/attendance/components/UpdatedAttendanceDrill";
 import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
+import { ShiftReviewCard } from "@/features/attendance/components/ShiftReviewCard";
 import {
   DAY_STATUS,
   applyCorrection,
@@ -94,6 +95,8 @@ const fromServerRow = (o) => {
     name: String(o.employee_name ?? ""),
     employeeId: o.employee_id ?? null,
     date,
+    shift: o.shift_name ?? "",
+    needsReview: Boolean(o.needs_review),
     punches,
     devices: o.device ?? "",
     location: o.location ?? "",
@@ -158,14 +161,12 @@ const ddmmyyyy = (iso) => iso.split("-").reverse().join("/");
 
 export function AttendanceSheetUploadTab() {
   const access = useScreenAccess("attendance.daily.attendance-upload");
-  // Uploading and correcting the sheet is the first step of the payroll flow (Master Data → Payroll flow);
-  // without a saved flow the grants on this screen decide.
-  const flow = usePayrollFlow();
-  const canUpload = flow.can(FLOW_STEP.ATTENDANCE_UPLOAD, access.can("Bulk Upload"));
+  const canUpload = access.can("Bulk Upload");
   const canExport = access.can("Export");
-  const canEdit = flow.can(FLOW_STEP.ATTENDANCE_UPLOAD, access.can("Edit"));
+  const canEdit = access.can("Edit");
   const [stored] = useState(readStore);
   const inputRef = useRef(null);
+  const dayInputRef = useRef(null); // file picker of "Upload Excel for this day" (updated data)
   const [files, setFiles] = useState(() => stored?.files ?? []); // [{ name, format, punches, rejected }]
   // Revisions on top of the sheet, oldest first: row key ("code|date") -> [{ inTime, outTime, reason, by, at, reverted }].
   const [corrections, setCorrections] = useState(() => stored?.corrections ?? {});
@@ -175,6 +176,7 @@ export function AttendanceSheetUploadTab() {
   const [person, setPerson] = useState(null); // employee whose day / week / month window is open: { id, code }
   const userName = useSessionStore((s) => s.fullName) || "You";
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(""); // month (YYYY-MM) or day whose updated data is being overwritten by a file
   const [uploadPeriod, setUploadPeriod] = useState(""); // "day" | "week" | "month": chosen before the file
   const [uploadDate, setUploadDate] = useState(todayIso); // the day, the week's from date, or a date in the month
   const [uploadTo, setUploadTo] = useState(() => addDays(todayIso(), 6)); // week wise: the to date
@@ -183,6 +185,8 @@ export function AttendanceSheetUploadTab() {
   // Attendance is uploaded one day at a time: only punches of this date are reviewed.
   const [day, setDay] = useState(() => stored?.day ?? todayIso());
   const [status, setStatus] = useState("all");
+  // Updated data is opened month first: "months" (list of months) -> "dates" (dates of drill.month) -> "day" (day table)
+  const [drill, setDrill] = useState({ level: "months", month: "" });
   const [page, setPage] = useState(1);
 
   // "server" once the database endpoints answer; "local" (this browser only) otherwise.
@@ -288,6 +292,9 @@ export function AttendanceSheetUploadTab() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  // Action only holds History / Revert of edited rows, so it shows only when a row on this page has edits.
+  const showAction =
+    mayEdit && updatedView && (Boolean(editing) || visible.some((r) => r.history.length > 0 || r.corrected));
 
   const uploadRange = uploadPeriod ? uploadWindow(uploadPeriod, uploadDate, uploadTo) : null;
   const weekProblem =
@@ -387,6 +394,28 @@ export function AttendanceSheetUploadTab() {
     }
   }
 
+  // Upload Excel on the Updated data table: the file overwrites the updated data of that month, or of that day only.
+  // Original data stays as uploaded; every changed row gets an entry in its history.
+  async function uploadUpdated(file, period, date) {
+    const label = period === "month" ? date.slice(0, 7) : date;
+    setUpdating(label);
+    try {
+      const res = await attendanceSheetApi.uploadUpdated(file, period, date);
+      setServerRejected((res.rejected ?? []).map((line) => ({ ...line, file: file.name })));
+      setReload((n) => n + 1);
+      const where = period === "month" ? "this month" : displayDate(date);
+      toast.success(
+        `${res.updated ?? 0} row(s) of ${where} overwritten from ${file.name}` +
+          (res.unchanged ? `, ${res.unchanged} already the same` : ""),
+      );
+      if (res.skipped) toast.warning(`${res.skipped} row(s) of the file were not used. See the list below the table.`);
+    } catch (error) {
+      toast.error(`${file.name}: ${errorText(error)}`);
+    } finally {
+      setUpdating("");
+    }
+  }
+
   // Adds one revision to a row (never replaces an earlier one). `reverted` puts the original sheet times back in force.
   const addRevision = async (key, { inTime = "", outTime = "", reason, reverted = false }) => {
     const revision = { inTime, outTime, reason, reverted, by: userName, at: new Date().toISOString() };
@@ -473,6 +502,8 @@ export function AttendanceSheetUploadTab() {
 
   return (
     <div className="space-y-5">
+      {/* HR only (hidden for others and when nothing waits): punch-ins that matched no shift */}
+      <ShiftReviewCard />
       {/* Step 1 — upload */}
       <Card className="shadow-card">
         <CardContent className="space-y-4 p-5">
@@ -676,6 +707,64 @@ export function AttendanceSheetUploadTab() {
             </div>
           )}
 
+          {updatedView && drill.level !== "day" ? (
+            <UpdatedAttendanceDrill
+              days={days}
+              month={drill.level === "dates" ? drill.month : ""}
+              reloadKey={reload}
+              canUpload={server && canEdit}
+              onUpload={uploadUpdated}
+              uploading={updating}
+              onOpenMonth={(m) => setDrill({ level: "dates", month: m })}
+              onOpenDate={(d) => {
+                setDay(d);
+                setPage(1);
+                setDrill({ level: "day", month: d.slice(0, 7) });
+              }}
+              onBack={() => setDrill({ level: "months", month: "" })}
+            />
+          ) : (
+          <>
+          {updatedView && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setDrill({ level: "months", month: "" })}>
+                <ChevronLeft className="h-4 w-4" /> All months
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDrill({ level: "dates", month: (day || todayIso()).slice(0, 7) })}
+              >
+                <ChevronLeft className="h-4 w-4" /> Dates of this month
+              </Button>
+              <span className="text-sm font-semibold">{displayDate(day)}</span>
+              {server && mayEdit && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto"
+                    title="Upload an Excel for this day: it overwrites the updated data of this day only"
+                    disabled={Boolean(updating)}
+                    onClick={() => dayInputRef.current?.click()}
+                  >
+                    <UploadCloud className="h-4 w-4" /> {updating === day ? "Uploading…" : "Upload Excel for this day"}
+                  </Button>
+                  <input
+                    ref={dayInputRef}
+                    type="file"
+                    accept=".xlsx,.csv,.txt"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) uploadUpdated(file, "day", day);
+                    }}
+                  />
+                </>
+              )}
+            </div>
+          )}
           <Card className="shadow-card">
             <CardContent className="flex flex-wrap items-center gap-3 p-4">
               <div className="border-border bg-muted/40 flex h-9 min-w-[220px] flex-1 items-center gap-2 rounded-lg border px-3">
@@ -729,7 +818,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Employee", "Date", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
+                    {["Employee", "Date", "Shift", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(showAction ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -739,7 +828,7 @@ export function AttendanceSheetUploadTab() {
                 <tbody className="divide-border divide-y">
                   {visible.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="text-muted-foreground p-8 text-center">
+                      <td colSpan={showAction ? 12 : 11} className="text-muted-foreground p-8 text-center">
                         {loadingDay ? "Loading…" : "No rows match these filters."}
                       </td>
                     </tr>
@@ -765,38 +854,42 @@ export function AttendanceSheetUploadTab() {
                         {r.name && <div className="text-muted-foreground text-xs">Emp ID: {r.code}</div>}
                       </td>
                       <td className="p-3 whitespace-nowrap">{displayDate(r.date)}</td>
+                      <td className="p-3 text-xs whitespace-nowrap">
+                        {r.shift || "—"}
+                        {r.needsReview && (
+                          <div className="text-amber-700" title="The punch-in matched no shift">
+                            HR review
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3">
                         {edit ? (
-                          <Input
-                            type="time"
+                          <AmPmTimeInput
                             aria-label="In time"
-                            className="h-8 w-[120px]"
                             value={edit.inTime}
-                            onChange={(e) => setEditing({ ...edit, inTime: e.target.value })}
+                            onChange={(inTime) => setEditing({ ...edit, inTime })}
                           />
                         ) : (
-                          (r.inTime ?? "—")
+                          formatAmPm(r.inTime) || "—"
                         )}
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         {edit ? (
-                          <Input
-                            type="time"
+                          <AmPmTimeInput
                             aria-label="Out time"
-                            className="h-8 w-[120px]"
                             value={edit.outTime}
-                            onChange={(e) => setEditing({ ...edit, outTime: e.target.value })}
+                            onChange={(outTime) => setEditing({ ...edit, outTime })}
                           />
                         ) : (
                           <>
-                            {r.outTime ?? "—"}
+                            {formatAmPm(r.outTime) || "—"}
                             {r.nextDay && <span className="text-muted-foreground ml-1 text-[11px]">next day</span>}
                           </>
                         )}
                       </td>
                       <td className="p-3 whitespace-nowrap">{hoursLabel(r.worked)}</td>
                       <td className="text-muted-foreground p-3 text-xs">
-                        {punchTimes(r).join(" · ")}
+                        {punchTimes(r).map(formatAmPm).join(" · ")}
                         {r.extra && (
                           <span className="text-gold ml-2 inline-flex items-center gap-1">
                             <AlertTriangle className="h-3 w-3" /> {r.punches.length} punches
@@ -816,7 +909,7 @@ export function AttendanceSheetUploadTab() {
                           </Badge>
                         )}
                       </td>
-                      {mayEdit && updatedView && (
+                      {showAction && (
                         <td className="p-3 whitespace-nowrap">
                           {edit ? (
                             <div className="flex items-center gap-1">
@@ -837,16 +930,6 @@ export function AttendanceSheetUploadTab() {
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8"
-                                onClick={() =>
-                                  setEditing({ key: r.key, inTime: r.inTime ?? "", outTime: r.outTime ?? "", reason: "" })
-                                }
-                              >
-                                <Pencil className="h-3.5 w-3.5" /> Edit
-                              </Button>
                               {r.history.length > 0 && (
                                 <Button size="sm" variant="ghost" className="h-8" onClick={() => setHistoryKey(r.key)}>
                                   <History className="h-3.5 w-3.5" /> History
@@ -892,6 +975,8 @@ export function AttendanceSheetUploadTab() {
               </Button>
             </div>
           </div>
+          </>
+          )}
 
           {rejected.length > 0 && (
             <Card className="shadow-card border-destructive/30">
@@ -938,8 +1023,8 @@ export function AttendanceSheetUploadTab() {
                 <tbody className="divide-border divide-y">
                   <tr>
                     <td className="p-2 font-medium">Original</td>
-                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetIn : historyRow.inTime) ?? "—"}</td>
-                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetOut : historyRow.outTime) ?? "—"}</td>
+                    <td className="p-2">{formatAmPm(historyRow.corrected ? historyRow.sheetIn : historyRow.inTime) || "—"}</td>
+                    <td className="p-2">{formatAmPm(historyRow.corrected ? historyRow.sheetOut : historyRow.outTime) || "—"}</td>
                     <td className="text-muted-foreground p-2">Uploaded sheet</td>
                     <td className="p-2">—</td>
                     <td className="p-2">—</td>
@@ -954,8 +1039,8 @@ export function AttendanceSheetUploadTab() {
                           </Badge>
                         )}
                       </td>
-                      <td className="p-2">{v.reverted ? "Original" : v.inTime || "—"}</td>
-                      <td className="p-2">{v.reverted ? "Original" : v.outTime || "—"}</td>
+                      <td className="p-2">{v.reverted ? "Original" : formatAmPm(v.inTime) || "—"}</td>
+                      <td className="p-2">{v.reverted ? "Original" : formatAmPm(v.outTime) || "—"}</td>
                       <td className="p-2">{v.reason || "—"}</td>
                       <td className="p-2 whitespace-nowrap">{v.by || "—"}</td>
                       <td className="p-2 whitespace-nowrap">{when(v.at)}</td>
