@@ -130,6 +130,10 @@ export const SCREEN_TABS = {
     {
       "value": "all",
       "label": "All Requests"
+    },
+    {
+      "value": "fnf",
+      "label": "Full & Final"
     }
   ],
   "/emp/reviews": [],

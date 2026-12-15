@@ -124,7 +124,12 @@ export const EMP_NAV_ITEMS = [
         to: "/emp/resignation-approvals",
         label: "Resignation Approvals",
         icon: ClipboardCheck,
-        screens: ["resignation-pending-approvals", "resignation-approval-history", "resignation-all-requests"],
+        screens: [
+          "resignation-pending-approvals",
+          "resignation-approval-history",
+          "resignation-all-requests",
+          "resignation-fnf-settlements",
+        ],
       },
     ],
   },

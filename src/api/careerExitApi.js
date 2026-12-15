@@ -72,4 +72,24 @@ export const resignationDeskApi = {
   export: (params) => axios.get(`${DESK}/export`, { params, responseType: "blob" }).then(unwrap),
 };
 
+const FNF = "/career-exit/fnf";
+
+/** Full & Final settlement of a resignation that got its final approval, with its asset return checklist. */
+export const fnfApi = {
+  /** { tab counts } `{ items, total, page, page_size, counts: { Draft, Settled } }`; `params`: status, search, page, page_size. */
+  list: (params) => axios.get(FNF, { params }).then(unwrap),
+  /** `{ item }`: the signed-in employee's own settlement (the amounts only once it is settled), or `{ item: null }`. */
+  mine: () => axios.get(`${FNF}/mine`).then(unwrap),
+  /** The whole form: employee, earnings, deductions, assets, totals, settled, history, actions. */
+  get: (id) => axios.get(`${FNF}/${encodeURIComponent(id)}`).then(unwrap),
+  /** `{ earnings, deductions }`: [{ key, label, amount, note }]. Returns the form. */
+  saveLines: (id, body) => axios.put(`${FNF}/${encodeURIComponent(id)}/lines`, body).then(unwrap),
+  /** `{ status: "Pending" | "Returned" | "Damaged" | "Lost", condition_on_return, recovery_amount, remarks }`. */
+  markAsset: (id, itemId, body) =>
+    axios.put(`${FNF}/${encodeURIComponent(id)}/assets/${encodeURIComponent(itemId)}`, body).then(unwrap),
+  recalculate: (id) => axios.post(`${FNF}/${encodeURIComponent(id)}/recalculate`).then(unwrap),
+  /** `{ payment_reference, payment_date, remarks }`. */
+  settle: (id, body) => axios.post(`${FNF}/${encodeURIComponent(id)}/settle`, body).then(unwrap),
+};
+
 export default resignationApprovalApi;

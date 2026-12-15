@@ -57,6 +57,7 @@ import {
   openResignationLetter,
   resignationApprovalApi,
 } from "@/api/careerExitApi";
+import { MyFnfCard } from "@/features/exit/components/FnfSettlements";
 
 // A resignation from the API is "open" while it waits for approval or once it is approved (notice period).
 const apiIsOpen = (r) => r?.status === "Pending" || r?.status === "Approved";
@@ -119,6 +120,7 @@ function MyResignation() {
       {apiResignation && (
         <ApiResignationCard key={apiResignation.id} r={apiResignation} onChanged={loadMine} />
       )}
+      {apiResignation?.status === "Approved" && <MyFnfCard key={`fnf-${apiResignation.id}`} />}
 
       {apiOpen ? null : openRequest ? (
         <ActiveExit request={openRequest} />

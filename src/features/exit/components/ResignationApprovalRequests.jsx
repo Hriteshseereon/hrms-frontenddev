@@ -151,7 +151,9 @@ export function ActionDialog({ row, action, onClose, onDone }) {
       const saved = await config.run(row, remarks.trim() || null, lastDay, mail);
       toast.success(
         action === "approve" && saved.status === "Approved"
-          ? `${saved.request_no}: ${saved.status_message}. ${saved.employee.name} is now on notice`
+          ? `${saved.request_no}: ${saved.status_message}. ${saved.employee.name} is now on notice${
+              saved.fnf ? `; Full & Final settlement ${saved.fnf.no} generated` : ""
+            }`
           : `${saved.request_no}: ${saved.status_message}`,
       );
       onDone();

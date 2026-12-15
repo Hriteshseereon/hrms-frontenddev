@@ -10,6 +10,7 @@ import {
   Eye,
   Hourglass,
   ListChecks,
+  PackageCheck,
   Loader2,
   RefreshCw,
   Search,
@@ -35,6 +36,7 @@ import {
   formatDate,
   useDebounced,
 } from "@/features/exit/components/ResignationApprovalRequests";
+import { FnfSettlements } from "@/features/exit/components/FnfSettlements";
 
 const PAGE_SIZE = 20;
 const STATUSES = ["Pending", "Approved", "Rejected", "Withdrawn"];
@@ -43,6 +45,7 @@ const TABS = [
   { value: "pending", label: "Pending Approvals", count: "pending", empty: "Nothing is waiting for your approval." },
   { value: "history", label: "Approval History", empty: "You have not approved or rejected a resignation yet." },
   { value: "all", label: "All Requests", count: "all", empty: "No resignation requests yet." },
+  { value: "fnf", label: "Full & Final", count: "fnf" },
 ];
 
 const STATS = [
@@ -50,6 +53,7 @@ const STATS = [
   { tab: "history", count: "approved_by_me", label: "Approved by you", icon: ThumbsUp, tone: "bg-primary/10 text-primary" },
   { tab: "history", count: "rejected_by_me", label: "Rejected by you", icon: ThumbsDown, tone: "bg-destructive/10 text-destructive" },
   { tab: "all", count: "all", label: "All requests", icon: ListChecks, tone: "bg-muted text-foreground" },
+  { tab: "fnf", count: "fnf", label: "Full & Final to settle", icon: PackageCheck, tone: "bg-primary/10 text-primary" },
 ];
 
 const selectClass = "border-input bg-background h-9 rounded-md border px-2 text-sm";
@@ -433,7 +437,7 @@ function ResignationApprovalsView() {
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(15rem,1fr))] gap-3">
             {stats.map(({ tab: target, count, label, icon: Icon, tone }) => (
               <button key={count} type="button" className="text-left" onClick={() => setTab(target)}>
                 <Card className="shadow-card hover:border-primary/40 transition">
@@ -464,7 +468,11 @@ function ResignationApprovalsView() {
             </TabsList>
             {visible.map((t) => (
               <TabsContent key={t.value} value={t.value}>
-                <RequestsTab tab={t} summary={summary} version={version} onChanged={reload} />
+                {t.value === "fnf" ? (
+                  <FnfSettlements version={version} onChanged={reload} />
+                ) : (
+                  <RequestsTab tab={t} summary={summary} version={version} onChanged={reload} />
+                )}
               </TabsContent>
             ))}
           </Tabs>
