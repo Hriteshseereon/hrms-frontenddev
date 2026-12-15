@@ -267,9 +267,12 @@ function ApiResignationCard({ r, onChanged }) {
         <CardTitle className="flex flex-wrap items-center gap-2 text-sm">
           <FileText className="text-primary h-4 w-4" /> My Resignation · {r.request_no}
           <Badge variant="outline" className={API_STATUS_TONE[r.status]}>
-            {r.status === "Pending" ? `Pending · ${r.current_step_label}` : r.status}
+            {r.status_label}
           </Badge>
         </CardTitle>
+        {r.status_message !== r.status_label && (
+          <p className="text-muted-foreground text-xs">{r.status_message}</p>
+        )}
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
