@@ -5,7 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Eye,
+  FileText,
   Loader2,
   PackageCheck,
   Plus,
@@ -791,14 +791,13 @@ export function FnfSettlements({ onChanged = () => {}, version = 0 }) {
                   <td className="p-3">
                     <div className="flex justify-end">
                       <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-8 w-8"
-                        title="Open the settlement"
-                        aria-label={`Open ${row.no}`}
+                        size="sm"
+                        variant="outline"
+                        title="Open the Full & Final settlement form"
+                        aria-label={`Open the F&F form of ${row.no}`}
                         onClick={() => setOpenId(row.id)}
                       >
-                        <Eye className="h-4 w-4" />
+                        <FileText className="h-4 w-4" /> F&F Form
                       </Button>
                     </div>
                   </td>
