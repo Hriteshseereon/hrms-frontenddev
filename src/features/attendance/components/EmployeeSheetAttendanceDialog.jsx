@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { exportCsv } from "@/lib/export-utils";
 import { attendanceSheetApi, attendanceApi, employeeAttendanceApi } from "@/api/attendanceApi";
 import { DAY_STATUS, displayDate, hoursLabel } from "@/features/attendance/data/punch-sheet";
+import { formatAmPm } from "@/components/common/AmPmTimeInput";
 
 const PERIODS = [
   { value: "day", label: "Day wise" },
@@ -72,6 +73,8 @@ function toRow(o) {
     worked,
     punches: (o.punches ?? []).map((p) => String(p.time ?? "").slice(0, 5)).filter(Boolean),
     location: o.location ?? "",
+    shift: o.shift_name ?? "",
+    needsReview: Boolean(o.needs_review),
     status: outTime ? DAY_STATUS.ok : DAY_STATUS.noOut,
     edited: Boolean(o.is_edited),
     reason: o.edit_reason ?? "",
@@ -179,16 +182,17 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
   const download = () =>
     exportCsv(
       `attendance-${employee.code}-${from}-to-${to}-${view}`,
-      ["Emp code", "Employee", "Date", "Day", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status", "Edited", "Reason"],
+      ["Emp code", "Employee", "Date", "Day", "Shift", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status", "Edited", "Reason"],
       lines.map((r) => [
         employee.code,
         who?.name ?? "",
         displayDate(r.date),
         weekday(r.date),
-        r.inTime ?? "",
-        r.outTime ?? "",
+        r.none ? "" : `${r.shift}${r.needsReview ? " (HR review)" : ""}`,
+        formatAmPm(r.inTime),
+        formatAmPm(r.outTime),
         r.none ? "" : hoursLabel(r.worked),
-        r.none ? "" : r.punches.join(" "),
+        r.none ? "" : r.punches.map(formatAmPm).join(" "),
         r.location ?? "",
         r.none ? "No attendance" : r.status,
         r.edited ? "Yes" : "",
@@ -265,7 +269,7 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
               <tr>
-                {["Date", "Day", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status"].map((h) => (
+                {["Date", "Day", "Shift", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status"].map((h) => (
                   <th key={h} className="p-2.5 text-left whitespace-nowrap">
                     {h}
                   </th>
@@ -275,7 +279,7 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
             <tbody className="divide-border divide-y">
               {!data && (
                 <tr>
-                  <td colSpan={8} className="text-muted-foreground p-6 text-center">
+                  <td colSpan={9} className="text-muted-foreground p-6 text-center">
                     {loading ? "Loading…" : "The attendance could not be loaded."}
                   </td>
                 </tr>
@@ -285,10 +289,19 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
                   <tr key={r.id} className={cn(r.none && "text-muted-foreground", r.edited && "bg-primary/5", loading && "opacity-60")}>
                     <td className="p-2.5 whitespace-nowrap">{displayDate(r.date)}</td>
                     <td className="p-2.5">{weekday(r.date)}</td>
-                    <td className="p-2.5">{r.inTime ?? "—"}</td>
-                    <td className="p-2.5">{r.outTime ?? "—"}</td>
+                    <td className="p-2.5 text-xs whitespace-nowrap">
+                      {r.none ? "—" : r.shift || "—"}
+                      {r.needsReview && <div className="text-gold text-[11px]">HR review</div>}
+                    </td>
+                    <td className="p-2.5 whitespace-nowrap">{formatAmPm(r.inTime) || "—"}</td>
+                    <td className="p-2.5 whitespace-nowrap">
+                      {formatAmPm(r.outTime) || "—"}
+                      {r.outTime && r.inTime && r.outTime <= r.inTime && (
+                        <span className="text-muted-foreground ml-1 text-[11px]">next day</span>
+                      )}
+                    </td>
                     <td className="p-2.5 whitespace-nowrap">{r.none ? "—" : hoursLabel(r.worked)}</td>
-                    <td className="text-muted-foreground p-2.5 text-xs">{r.none ? "—" : r.punches.join(" · ")}</td>
+                    <td className="text-muted-foreground p-2.5 text-xs">{r.none ? "—" : r.punches.map(formatAmPm).join(" · ")}</td>
                     <td className="p-2.5 text-xs">{r.location || "—"}</td>
                     <td className="p-2.5 whitespace-nowrap">
                       {r.none ? (
