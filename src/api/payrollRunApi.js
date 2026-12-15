@@ -74,6 +74,11 @@ export const payrollRunApi = {
     }).then((response) => response.data),
   myPayslipMonths: (employeeId) =>
     axios.get("/me/payslips/months", { params: employeeId ? { employee_id: employeeId } : {} }).then(unwrap),
+  /** GET /me/payslips?month=YYYY-MM — one published payslip: earnings, deductions, attendance, bank, totals. */
+  myPayslip: (month, employeeId) =>
+    axios
+      .get("/me/payslips", { params: { month, ...(employeeId ? { employee_id: employeeId } : {}) } })
+      .then(unwrap),
   downloadMyPayslip: (month, employeeId) =>
     downloadFile("/me/payslips/download", {
       month,

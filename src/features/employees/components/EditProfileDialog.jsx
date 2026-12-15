@@ -51,8 +51,10 @@ import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDial
 import { fmtDay, money } from "@/features/employees/components/MyRecordTabs";
 import {
   cleanInput,
+  FIRST_JOB_DATE,
   formatAmount,
   inputProblem,
+  lastJobDate,
 } from "@/features/employees/data/onboardingInputRules";
 import {
   acceptOf,
@@ -61,6 +63,7 @@ import {
   editChanges,
   editProblems,
   editValues,
+  educationRows,
   existingDoc,
   fieldMessage,
   fileProblem,
@@ -573,6 +576,8 @@ export function EditProfileDialog({
                       id={`ep-${key}`}
                       type={INPUT_TYPE[x.kind] ?? "text"}
                       inputMode={x.kind === "amount" ? "decimal" : undefined}
+                      min={x.kind === "date" ? FIRST_JOB_DATE : undefined}
+                      max={x.kind === "date" ? lastJobDate() : undefined}
                       value={b[x.key]}
                       onChange={(e) => setBlock(b.uid, i, x.key, e.target.value)}
                       className={`h-9 ${errors[key] ? "border-destructive" : ""}`}
@@ -610,6 +615,37 @@ export function EditProfileDialog({
       ))}
     </div>
   );
+
+  // Education is kept by HR (several rows, as on the HR form); shown here locked, like Job & Role.
+  const educationView = () => {
+    const rows = educationRows(record);
+    return (
+      <div className="space-y-4">
+        <SectionTitle
+          icon="education"
+          title="Education"
+          desc="Kept by HR. If something is wrong, raise a Helpdesk ticket."
+        />
+        {!rows.length && <p className="text-muted-foreground text-sm">No education on record.</p>}
+        {rows.map((items, i) => (
+          <Card key={i} className="shadow-none">
+            <CardContent className="space-y-4 p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                Education #{i + 1} <Lock className="text-muted-foreground h-3 w-3" />
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {items.map(([label, value]) => (
+                  <FieldBox key={label} label={label}>
+                    <Input value={String(value)} disabled className="h-9" />
+                  </FieldBox>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    );
+  };
 
   const jobView = () => (
     <div className="space-y-3">
@@ -691,7 +727,8 @@ export function EditProfileDialog({
                 <TabsContent key={t.id} value={t.id} className="mt-0 space-y-6">
                   {t.readOnly && jobView()}
                   {t.previous && previousView()}
-                  {t.previous && <Separator />}
+                  {t.previous && t.education && <Separator />}
+                  {t.education && educationView()}
                   {(t.sections ?? []).map(sectionView)}
                   {t.id === "legal" &&
                     docsView(
