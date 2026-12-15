@@ -139,7 +139,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
   const elapsed = useElapsed(isPunchedIn ? active : null);
   const missed = todayStatus?.missed_punch_outs ?? [];
   const dev = devices.find((d) => d.id === device);
-  const location = source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
+  const location =
+    source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
   const today = todayStatus?.date;
 
   const fail = (err, fallback) => {
@@ -159,7 +160,12 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
         note: note.trim() || undefined,
       });
       setWarning(rec?.warning || "");
-      toast.success(`Punched in at ${hhmm(rec?.in_time) || "now"} · ${rec?.source || source}`);
+      // a repeated tap is ignored by the server (the first punch comes back with a warning)
+      if (rec?.warning?.startsWith("Duplicate")) toast.info(rec.warning);
+      else
+        toast.success(
+          `Punched in at ${hhmm(rec?.in_time) || "now"} · ${rec?.source || source}${rec?.shift_name ? ` · ${rec.shift_name}` : ""}`,
+        );
       setNote("");
       await refreshAll();
     } catch (err) {
@@ -173,9 +179,11 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
     setBusy(true);
     try {
       const rec = await attendanceApi.punchOut({ note: note.trim() || undefined });
-      toast.success(
-        `Punched out at ${hhmm(rec?.out_time) || "now"}${rec?.hours != null ? ` · ${Number(rec.hours).toFixed(2)} h` : ""}${rec?.verdict ? ` · ${rec.verdict}` : ""}`,
-      );
+      if (rec?.warning) toast.info(rec.warning);
+      else
+        toast.success(
+          `Punched out at ${hhmm(rec?.out_time) || "now"}${rec?.hours != null ? ` · ${Number(rec.hours).toFixed(2)} h` : ""}${rec?.verdict ? ` · ${rec.verdict}` : ""}`,
+        );
       setNote("");
       setWarning("");
       await refreshAll();
@@ -206,9 +214,21 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
   };
   const hoursOf = (p) => (p.hours != null ? Number(p.hours).toFixed(2) : "—");
   const outOf = (p) =>
-    p.out_time ? `${hhmm(p.out_time)}${p.out_date && p.out_date !== p.date ? ` (${p.out_date})` : ""}` : "";
+    p.out_time
+      ? `${hhmm(p.out_time)}${p.out_date && p.out_date !== p.date ? ` (${p.out_date})` : ""}`
+      : "";
 
-  const punchCols = ["Date", "In", "Out", "Hours", "Source", "Location", "Verdict", "Shift Timing", "Note"];
+  const punchCols = [
+    "Date",
+    "In",
+    "Out",
+    "Hours",
+    "Source",
+    "Location",
+    "Verdict",
+    "Shift Timing",
+    "Note",
+  ];
   const punchRows = displayPunches.map((p) => [
     p.date,
     hhmm(p.in_time) || "—",
@@ -270,8 +290,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
           )}
           {isPunchedIn && active?.date && today && active.date !== today && (
             <div className="text-gold text-xs">
-              Open punch from <span className="whitespace-nowrap">{active.date}</span> (night shift) — punch
-              out to close it.
+              Open punch from <span className="whitespace-nowrap">{active.date}</span> (night shift)
+              — punch out to close it.
             </div>
           )}
 
@@ -300,7 +320,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                 <Label className="text-muted-foreground text-xs">Device / location</Label>
                 <Select value={device} onValueChange={setDevice}>
                   <SelectTrigger className="w-full sm:w-[280px]">
-                    <SelectValue placeholder={devices.length ? "Select a device" : "No devices available"} />
+                    <SelectValue
+                      placeholder={devices.length ? "Select a device" : "No devices available"}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {devices.map((d) => (
@@ -327,11 +349,23 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
               disabled={isPunchedIn || busy || locked}
               onClick={() => void punchIn()}
             >
-              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogIn className="mr-1.5 h-4 w-4" />}{" "}
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="mr-1.5 h-4 w-4" />
+              )}{" "}
               Punch in
             </Button>
-            <Button variant="outline" disabled={!isPunchedIn || busy || locked} onClick={() => void punchOut()}>
-              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogOut className="mr-1.5 h-4 w-4" />}{" "}
+            <Button
+              variant="outline"
+              disabled={!isPunchedIn || busy || locked}
+              onClick={() => void punchOut()}
+            >
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="mr-1.5 h-4 w-4" />
+              )}{" "}
               Punch out
             </Button>
             <div className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs">
@@ -348,7 +382,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
               ["Missed punches", String(totals.missed)],
             ].map(([l, v]) => (
               <div key={l} className="border-border bg-muted/40 rounded-lg border px-3 py-2">
-                <div className="text-muted-foreground text-[11px] tracking-wider uppercase">{l}</div>
+                <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
+                  {l}
+                </div>
                 <div className="text-lg font-bold">{v}</div>
               </div>
             ))}
@@ -391,7 +427,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                   columns: punchCols,
                   rows: punchRows,
                 });
-                toast[ok ? "success" : "error"](ok ? "Punch log ready — save as PDF" : "Allow pop-ups to download");
+                toast[ok ? "success" : "error"](
+                  ok ? "Punch log ready — save as PDF" : "Allow pop-ups to download",
+                );
               }}
             >
               <Download className="h-4 w-4" /> PDF
@@ -417,7 +455,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
                     <div className="flex items-center justify-center gap-2">
-                      <Loader2 className="text-primary h-4 w-4 animate-spin" /> Loading attendance logs…
+                      <Loader2 className="text-primary h-4 w-4 animate-spin" /> Loading attendance
+                      logs…
                     </div>
                   </td>
                 </tr>
@@ -445,13 +484,16 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                         {p.verdict || "—"}
                       </Badge>
                       {p.regularised && (
-                        <Badge variant="outline" className="ml-1 border-border text-[10px]">
+                        <Badge variant="outline" className="border-border ml-1 text-[10px]">
                           Regularised
                         </Badge>
                       )}
                     </td>
                     <td className="p-3">
-                      <Badge variant="outline" className={timingTone[p.shift_timing] || "border-border bg-muted"}>
+                      <Badge
+                        variant="outline"
+                        className={timingTone[p.shift_timing] || "border-border bg-muted"}
+                      >
                         {p.shift_timing || "—"}
                       </Badge>
                       {(p.late_mins > 0 || p.early_out_mins > 0) && (
@@ -494,7 +536,11 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
 
       <MyRegularisationRequests refreshKey={todayStatus} onChanged={refreshAll} />
 
-      <RegularisationDialog target={regTarget} onClose={() => setRegTarget(null)} onDone={refreshAll} />
+      <RegularisationDialog
+        target={regTarget}
+        onClose={() => setRegTarget(null)}
+        onDone={refreshAll}
+      />
 
       {detail && (
         <RecordDetailDialog
@@ -519,7 +565,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
             source: detail.source || "Manual",
             location: detail.location_name || "Self-marked",
             note: detail.note || "—",
-            shift: shift ? `${shift.name} · ${hhmm(shift.start)} – ${hhmm(shift.end)}` : "No shift assigned",
+            shift: shift
+              ? `${shift.name} · ${hhmm(shift.start)} – ${hhmm(shift.end)}`
+              : "No shift assigned",
             shiftTiming: detail.shift_timing || "—",
             lateBy: detail.late_mins > 0 ? `${detail.late_mins} min` : "—",
             earlyOutBy: detail.early_out_mins > 0 ? `${detail.early_out_mins} min` : "—",
@@ -601,7 +649,12 @@ function EmpAttendance() {
       const [sumRes, calRes, punchRes, histRes] = await Promise.allSettled([
         attendanceApi.getMySummary(selectedMonth, selectedYear),
         attendanceApi.getMyCalendar(selectedMonth, selectedYear),
-        attendanceApi.getMyPunches({ month: selectedMonth, year: selectedYear, page: 1, limit: 50 }),
+        attendanceApi.getMyPunches({
+          month: selectedMonth,
+          year: selectedYear,
+          page: 1,
+          limit: 50,
+        }),
         attendanceApi.getMyMonthlyHistory(6),
       ]);
 
@@ -680,7 +733,8 @@ function EmpAttendance() {
           disabled={loadingPunches}
           className="flex items-center gap-2 text-xs"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingPunches ? "animate-spin" : ""}`} /> Refresh Data
+          <RefreshCw className={`h-3.5 w-3.5 ${loadingPunches ? "animate-spin" : ""}`} /> Refresh
+          Data
         </Button>
       </div>
 
@@ -711,9 +765,7 @@ function EmpAttendance() {
           label="Avg. work hours"
           value={summary ? `${summary.avg_work_hours ?? 0} h` : `${p.attendance.avgHours} h`}
           sub={
-            summary
-              ? `${summary.half_days ?? 0} half days`
-              : `${p.attendance.halfDays} half days`
+            summary ? `${summary.half_days ?? 0} half days` : `${p.attendance.halfDays} half days`
           }
           icon={Clock}
         />

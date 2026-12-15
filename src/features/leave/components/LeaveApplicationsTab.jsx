@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import Link from "@/lib/router";
-import { Info, Search, Check, X, Paperclip, Download, FileText, RefreshCw } from "lucide-react";
+import { Info, Search, Check, X, Paperclip, Download, FileText, RefreshCw, ChevronRight } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { listLeaveApprovals, decideLeaveApproval } from "@/features/leave/data/leaveApprovalAdapter";
+import { LEAVE_FLOW_STEP, useLeaveFlow } from "@/features/leave/data/leave-flow";
 import { exportCsv, exportReportPdf } from "@/lib/export-utils";
 import { useScreenActions } from "@/features/auth/data/module-access";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
@@ -28,7 +29,12 @@ import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDeta
  * A manager's approval passes the request to the HR Manager ("Approved by Manager, Pending at HR Manager");
  * a manager's rejection ends it and HR never sees it. Which buttons show comes from the server
  * (`actions.can_approve` / `can_reject`), so a person only acts on the step that belongs to them.
+ * Which role holds each step is set in Master Data → Leave approval flow; once that flow is saved, a step's
+ * buttons show only to its roles (before that, the Approve / Reject grants of the role decide, as they always did).
  */
+
+/** The flow step a row is waiting at: rows of the HR list are at the second step, the others at the first. */
+const stepOf = (row) => (row._level === "hr" ? LEAVE_FLOW_STEP.FINAL_APPROVAL : LEAVE_FLOW_STEP.FIRST_APPROVAL);
 
 const leaveStatusTone = (s) =>
   s === "Approved"
@@ -52,6 +58,10 @@ export function LeaveApplicationsTab() {
   const canRejectLeave = leaveAccess.can("Reject");
   const canExportLeave = leaveAccess.can("Export");
   const canPrintLeave = leaveAccess.can("Print");
+  const flow = useLeaveFlow();
+  // The server says whether the request can be decided now; the flow (or, without one, the role grant) says by whom.
+  const mayApprove = (row) => row.canApprove && flow.can(stepOf(row), canApproveLeave);
+  const mayReject = (row) => row.canReject && flow.can(stepOf(row), canRejectLeave);
   const [rows, setRows] = useState([]);
   const [loadState, setLoadState] = useState("loading"); // loading | ready | failed
   const [decision, setDecision] = useState(null);
@@ -86,7 +96,9 @@ export function LeaveApplicationsTab() {
       toast.success(
         decision.action === "Approved"
           ? saved.stage === "hr"
-            ? `Leave request ${decision.row.id} approved and sent to the HR Manager`
+            ? flow.configured
+              ? `Leave request ${decision.row.id} approved and sent for ${(flow.labelOf(LEAVE_FLOW_STEP.FINAL_APPROVAL) || "final approval").toLowerCase()}`
+              : `Leave request ${decision.row.id} approved and sent to the HR Manager`
             : `Leave request ${decision.row.id} approved`
           : `Leave request ${decision.row.id} rejected`,
       );
@@ -181,7 +193,7 @@ export function LeaveApplicationsTab() {
             />
           </div>
           <div className="text-muted-foreground text-xs">
-            {rows.filter((r) => r.status === "Pending" && r.canApprove).length} awaiting your decision
+            {rows.filter((r) => r.status === "Pending" && mayApprove(r)).length} awaiting your decision
           </div>
           <Button
             size="sm"
@@ -217,6 +229,26 @@ export function LeaveApplicationsTab() {
               .
             </span>
           </div>
+          {flow.configured && flow.steps.length > 0 && (
+            // The two approval steps and the roles holding them (Master Data → Leave approval flow)
+            <div className="text-muted-foreground flex w-full flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium">Approval flow:</span>
+              {flow.steps.map((step, i) => (
+                <Fragment key={step.key}>
+                  {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
+                  <span
+                    className={`rounded-md border px-2 py-1 ${
+                      flow.can(i) ? "border-primary/30 bg-primary/10 text-primary" : "border-border bg-muted/40"
+                    }`}
+                    title={flow.can(i) ? "Your role does this step" : undefined}
+                  >
+                    {i + 1}. {step.label}
+                    {flow.rolesOf(i) ? ` — ${flow.rolesOf(i)}` : " — admins only"}
+                  </span>
+                </Fragment>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -307,9 +339,9 @@ export function LeaveApplicationsTab() {
                     )}
                   </td>
                   <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                    {a.status === "Pending" && ((a.canApprove && canApproveLeave) || (a.canReject && canRejectLeave)) ? (
+                    {a.status === "Pending" && (mayApprove(a) || mayReject(a)) ? (
                       <div className="flex flex-wrap justify-end gap-2">
-                        {a.canApprove && canApproveLeave && (
+                        {mayApprove(a) && (
                           <Button
                             size="sm"
                             className="bg-gradient-emerald shadow-premium text-white"
@@ -321,7 +353,7 @@ export function LeaveApplicationsTab() {
                             <Check className="h-4 w-4" /> Approve
                           </Button>
                         )}
-                        {a.canReject && canRejectLeave && (
+                        {mayReject(a) && (
                           <Button
                             size="sm"
                             variant="outline"

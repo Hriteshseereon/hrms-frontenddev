@@ -18,6 +18,7 @@ import { parseApiError } from "@/api/meApi";
 import { useCompanyScope, CompanyScopeSelect } from "@/features/organization/components/CompanyScopeSelect";
 import { todayLocalIso } from "@/features/attendance/data/attendance-live";
 import { PunchCorrectionsCard } from "@/features/attendance/components/PunchCorrectionsCard";
+import { ShiftReviewCard } from "@/features/attendance/components/ShiftReviewCard";
 import MyAttendanceView from "@/features/attendance/views/MyAttendanceView";
 
 const STATUS = {
@@ -582,6 +583,7 @@ export function EmployeeAttendanceTab({ canManage = false }) {
         </div>
       </Card>
 
+      {canManage && <ShiftReviewCard />}
       {canManage && <PunchCorrectionsCard />}
 
       {detail && (
