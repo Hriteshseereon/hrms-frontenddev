@@ -316,6 +316,8 @@ export const RBAC_MODULES = [
           { key: "resignation-pending-approvals", name: "Pending Approvals", actions: ["View", "Approve", "Reject"] },
           { key: "resignation-approval-history", name: "Approval History", actions: ["View"] },
           { key: "resignation-all-requests", name: "All Requests", actions: ["View", "Export"] },
+          // the roles of the final approval step work it; saving the flow ticks it for them
+          { key: "resignation-fnf-settlements", name: "Full & Final Settlements", actions: ["View", "Edit", "Settle"] },
         ],
       },
     ],
