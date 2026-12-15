@@ -134,6 +134,7 @@ const ASSIGNED_ICONS = {
   performance: Target,
   workplace: Megaphone,
   configuration: Building2,
+  "career-exit": DoorOpen,
 };
 
 export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = false, onClose }) {

@@ -1,6 +1,6 @@
 // Shared asset dialogs: detailed register form, issue form (with checklist), return check, condition-issue
 // tracker and the "report an issue" form. Used by the org Asset Lifecycle workspace and the employee portal.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Boxes,
   CheckCircle2,
@@ -71,6 +71,14 @@ import {
   useAssetIssues,
   assetTypeByName,
 } from "@/features/assets/data/asset-data";
+import { assetRegisterApi } from "@/api/assetAssignmentApi";
+import { useAssetIdentityCheck } from "@/features/assets/data/useAssetIdentityCheck";
+import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
+import {
+  AssignAssetFields,
+  EMPTY_ASSIGNEE,
+  useAssigneeOptions,
+} from "@/features/assets/components/AssignAssetFields";
 
 export const empName = (id) => (id ? (userById(id)?.name ?? id) : "—");
 const isoLocal = (d) =>
@@ -103,15 +111,22 @@ export const severityTone = (s) =>
       : "border-border text-muted-foreground";
 
 /* ------------------------------ Add asset ------------------------------ */
-export function NewAssetForm({ orgId, onDone }) {
+export function NewAssetForm({ orgId, existing, onDone }) {
   const me = useCurrentUser();
-  const master = useAssetMaster().filter((t) => t.active);
-  const allAssets = useAssets();
+  const localTypes = useAssetMaster().filter((t) => t.active);
+  const assigning = useAssigneeOptions();
+  // Signed in: only the types saved in Master Data → Asset master. The signed-out preview has its sample types.
+  const master = assigning.signedIn ? assigning.types : localTypes;
+  const noMasterTypes = !!assigning.options && !assigning.types.length;
+  const [assignee, setAssignee] = useState(EMPTY_ASSIGNEE);
+  const [saving, setSaving] = useState(false);
+  const localAssets = useAssets();
+  const allAssets = existing ?? localAssets; // for the next tag and the duplicate checks
   const [f, setF] = useState({
     tag: "",
     name: "",
     model: "",
-    type: master[0]?.name ?? "Laptop",
+    type: master[0]?.name ?? "",
     kind: master[0]?.kind ?? "Hardware",
     serial: "",
     specifications: "",
@@ -132,6 +147,20 @@ export function NewAssetForm({ orgId, onDone }) {
   });
   const set = (p) => setF((v) => ({ ...v, ...p }));
   const type = master.find((t) => t.name === f.type);
+  // The master types arrive after the form opens: keep the chosen type if it is one of them.
+  useEffect(() => {
+    if (!assigning.types.length) return;
+    setF((v) => {
+      const t = assigning.types.find((x) => x.name === v.type) ?? assigning.types[0];
+      return {
+        ...v,
+        type: t.name,
+        kind: t.kind,
+        custodianDept: t.custodianDept || v.custodianDept,
+        accessories: t.accessories,
+      };
+    });
+  }, [assigning.types]);
   // Next free running number for the type code (deterministic — Math.random in render re-rolled the placeholder on every keystroke).
   const nextTag = (code) => {
     const prefix = `SRN-${code}-`;
@@ -140,33 +169,121 @@ export function NewAssetForm({ orgId, onDone }) {
       .reduce((m, a) => Math.max(m, Number(a.tag.slice(prefix.length)) || 0), 0);
     return `${prefix}${String(n + 1).padStart(3, "0")}`;
   };
-  const tagTaken =
-    !!f.tag.trim() && allAssets.some((a) => a.tag.toUpperCase() === f.tag.trim().toUpperCase());
-  const serialTaken =
-    !!f.serial.trim() &&
+  // The loaded assets answer at once; the server also knows other branches and pending assignments.
+  const taken = useAssetIdentityCheck(assigning.signedIn, f.tag, f.serial);
+  const tagError =
+    f.tag.trim() && allAssets.some((a) => a.tag.toUpperCase() === f.tag.trim().toUpperCase())
+      ? "This tag is already on another asset"
+      : taken.tag;
+  const serialError =
+    f.serial.trim() &&
     f.serial.trim() !== "—" &&
-    allAssets.some((a) => a.serial.toUpperCase() === f.serial.trim().toUpperCase());
+    allAssets.some((a) => a.serial.toUpperCase() === f.serial.trim().toUpperCase())
+      ? "This serial number is already registered"
+      : taken.serial;
   const dateBad =
     !f.purchaseDate ||
     f.purchaseDate > today() ||
     (!!f.warrantyTill && f.warrantyTill < f.purchaseDate) ||
     (!!f.renewalDate && f.renewalDate < f.purchaseDate);
   const valid = !!(
+    type &&
     f.tag.trim() &&
-    !tagTaken &&
-    !serialTaken &&
+    !tagError &&
+    !serialError &&
     !dateBad &&
     f.name.trim() &&
-    f.vendor.trim() &&
-    Number(f.cost) > 0 &&
-    (!type?.requiresSerial || f.serial.trim())
+    // f.vendor.trim() &&   (Procurement & warranty is hidden)
+    // Number(f.cost) > 0 &&
+    (!type?.requiresSerial || f.serial.trim()) &&
+    (!assignee.employee || type?.serverId)
   );
+
+  // Signed in: the server keeps the register and, with an employee, opens the approval request with it.
+  const saveToServer = async () => {
+    setSaving(true);
+    try {
+      const saved = await assetRegisterApi.create({
+        asset_type_id: type.serverId,
+        tag: f.tag.trim(),
+        name: f.name.trim(),
+        category: f.kind,
+        serial_number: f.serial.trim() || null,
+        model: f.model.trim() || null,
+        specifications: f.specifications.trim() || null,
+        purchase_date: f.purchaseDate || null,
+        vendor: f.vendor.trim() || null,
+        invoice_no: f.invoiceNo.trim() || null,
+        cost: Number(f.cost) || 0,
+        warranty_till: f.warrantyTill || null,
+        condition: f.condition,
+        location: f.location || null,
+        custodian_department: f.custodianDept || null,
+        license_key: f.kind === "Software License" ? f.licenseKey || null : null,
+        seats: f.seats ? Number(f.seats) : null,
+        renewal_date: f.renewalDate || null,
+        accessories: f.accessories,
+        attachments: f.attachments,
+        notes: f.notes.trim() || null,
+        ...(assignee.employee && {
+          employee_id: assignee.employee.id,
+          purpose: assignee.joiner === "new" ? "New joiner kit" : "Regular work",
+          expected_return_date: type.defaultReturnDays
+            ? isoLocal(new Date(Date.now() + type.defaultReturnDays * 86400000))
+            : null,
+        }),
+      });
+      toast.success(
+        assignee.employee
+          ? `${saved.tag} added · ${saved.assignment.request_no} sent for first approval`
+          : `${saved.tag} added to the register`,
+      );
+      onDone(saved.id);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not add the asset."));
+      // Someone else took the tag or serial meanwhile: show it under the field.
+      if (e?.response?.status === 409) taken.recheck();
+      setSaving(false);
+    }
+  };
+
+  const submit = () => {
+    if (assigning.signedIn) return saveToServer();
+    const row = addAsset({
+      orgId,
+      tag: f.tag.trim(),
+      name: f.name.trim(),
+      model: f.model.trim() || undefined,
+      type: f.type,
+      kind: f.kind,
+      serial: f.serial.trim() || "—",
+      specifications: f.specifications.trim() || undefined,
+      purchaseDate: f.purchaseDate,
+      vendor: f.vendor.trim() || "—",
+      invoiceNo: f.invoiceNo.trim() || undefined,
+      cost: Number(f.cost),
+      warrantyTill: f.warrantyTill || undefined,
+      condition: f.condition,
+      location: f.location || undefined,
+      custodianDept: f.custodianDept || undefined,
+      licenseKey: f.kind === "Software License" ? f.licenseKey || undefined : undefined,
+      seats: f.seats ? Number(f.seats) : undefined,
+      renewalDate: f.renewalDate || undefined,
+      accessories: f.accessories,
+      attachments: f.attachments,
+      notes: f.notes.trim() || undefined,
+      usefulLifeYears: type?.usefulLifeYears,
+      by: me.name,
+    });
+    toast.success(`${row.tag} added to the register`);
+    onDone(row.id);
+  };
 
   return (
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
-          <Boxes className="text-primary h-5 w-5" /> Add asset to the register
+          <Boxes className="text-primary h-5 w-5" /> Assign Asset
         </DialogTitle>
         <DialogDescription>
           Types, checklists and accessories come from Master Data → Assets. Serial number is
@@ -174,10 +291,33 @@ export function NewAssetForm({ orgId, onDone }) {
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <SectionTitle n={1} title="Identification" />
+        {assigning.options && (
+          <>
+            <SectionTitle
+              n={1}
+              title="Assign to employee"
+              sub="Optional. The assignment goes through the three-step approval flow."
+            />
+            <AssignAssetFields
+              options={assigning.options}
+              value={assignee}
+              onChange={setAssignee}
+              typeName={f.type}
+              typeInMaster={!!type?.serverId}
+            />
+          </>
+        )}
+        {assigning.error && <p className="text-destructive text-xs">{assigning.error}</p>}
+
+        <SectionTitle n={assigning.options ? 2 : 1} title="Identification" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Asset type" required>
+          <Field
+            label="Asset type"
+            required
+            hint={noMasterTypes ? "Add one in Master Data → Asset master first." : undefined}
+          >
             <Select
+              disabled={!master.length}
               value={f.type}
               onValueChange={(v) => {
                 const t = master.find((x) => x.name === v);
@@ -191,7 +331,7 @@ export function NewAssetForm({ orgId, onDone }) {
               }}
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue placeholder={noMasterTypes ? "No asset types" : "Loading…"} />
               </SelectTrigger>
               <SelectContent>
                 {master.map((t) => (
@@ -216,12 +356,9 @@ export function NewAssetForm({ orgId, onDone }) {
               </SelectContent>
             </Select>
           </Field>
-          <Field
-            label="Asset tag"
-            required
-            hint={tagTaken ? "This tag is already on another asset" : "Unique sticker / label id"}
-          >
+          <Field label="Asset tag" required error={tagError} hint="Unique sticker / label id">
             <Input
+              aria-invalid={!!tagError}
               value={f.tag}
               onChange={(e) => set({ tag: e.target.value.toUpperCase() })}
               placeholder={nextTag(type?.code ?? "AS")}
@@ -230,9 +367,10 @@ export function NewAssetForm({ orgId, onDone }) {
           <Field
             label={type?.requiresSerial ? "Serial / IMEI / registration no." : "Serial (optional)"}
             required={type?.requiresSerial}
-            hint={serialTaken ? "This serial is already registered" : undefined}
+            error={serialError}
           >
             <Input
+              aria-invalid={!!serialError}
               value={f.serial}
               onChange={(e) => set({ serial: e.target.value })}
               className="font-mono"
@@ -263,7 +401,10 @@ export function NewAssetForm({ orgId, onDone }) {
           </Field>
         </div>
 
-        <SectionTitle n={2} title="Procurement & warranty" />
+        {/* Procurement & warranty: hidden for now. To bring it back, remove this comment, restore the vendor and
+            cost checks in `valid`, and renumber the sections. */}
+        {/*
+        <SectionTitle n={assigning.options ? 3 : 2} title="Procurement & warranty" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Vendor / supplier" required>
             <Input
@@ -382,8 +523,9 @@ export function NewAssetForm({ orgId, onDone }) {
             </>
           )}
         </div>
+        */}
 
-        <SectionTitle n={3} title="Accessories, documents & notes" />
+        <SectionTitle n={assigning.options ? 3 : 2} title="Accessories, documents & notes" />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label className="text-muted-foreground text-xs">
@@ -430,40 +572,11 @@ export function NewAssetForm({ orgId, onDone }) {
           Cancel
         </Button>
         <Button
-          disabled={!valid}
+          disabled={!valid || saving}
           className="bg-gradient-emerald shadow-premium text-white"
-          onClick={() => {
-            const row = addAsset({
-              orgId,
-              tag: f.tag.trim(),
-              name: f.name.trim(),
-              model: f.model.trim() || undefined,
-              type: f.type,
-              kind: f.kind,
-              serial: f.serial.trim() || "—",
-              specifications: f.specifications.trim() || undefined,
-              purchaseDate: f.purchaseDate,
-              vendor: f.vendor.trim() || "—",
-              invoiceNo: f.invoiceNo.trim() || undefined,
-              cost: Number(f.cost),
-              warrantyTill: f.warrantyTill || undefined,
-              condition: f.condition,
-              location: f.location || undefined,
-              custodianDept: f.custodianDept || undefined,
-              licenseKey: f.kind === "Software License" ? f.licenseKey || undefined : undefined,
-              seats: f.seats ? Number(f.seats) : undefined,
-              renewalDate: f.renewalDate || undefined,
-              accessories: f.accessories,
-              attachments: f.attachments,
-              notes: f.notes.trim() || undefined,
-              usefulLifeYears: type?.usefulLifeYears,
-              by: me.name,
-            });
-            toast.success(`${row.tag} added to the register`);
-            onDone(row.id);
-          }}
+          onClick={submit}
         >
-          Add asset
+          {saving ? "Saving…" : assignee.employee ? "Add asset & send for approval" : "Add asset"}
         </Button>
       </DialogFooter>
     </>

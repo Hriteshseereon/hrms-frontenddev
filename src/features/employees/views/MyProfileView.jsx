@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Contact, Loader2, Pencil } from "lucide-react";
+import { Camera, UserCircle, KeyRound, ShieldAlert, IdCard, Loader2, Pencil, Contact } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useCurrentUser } from "@/features/auth/data/auth-session";

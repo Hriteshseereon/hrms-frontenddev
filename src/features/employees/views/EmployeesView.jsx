@@ -155,6 +155,7 @@ import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkE
 import {
   FIRST_JOB_DATE,
   applyInputRule,
+  firstJoiningDate,
   findInputError,
   formatAmount,
   lastJobDate,
@@ -2717,6 +2718,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
       <FormErrorsContext.Provider value={shownErrors}>
       <form
         ref={formRef}
+        data-mode={isEdit ? "edit" : "create"}
         className="contents"
         onInputCapture={(e) => {
           showLiveError(e.target);
@@ -3610,7 +3612,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                   />
                 </Field>
                 <Field label="Date of Joining" required>
-                  <Input name="doj" defaultValue={init.doj} type="date" />
+                  <Input name="doj" defaultValue={init.doj} type="date" min={isEdit ? undefined : firstJoiningDate()} />
                 </Field>
               </FieldRow>
               <FieldRow>

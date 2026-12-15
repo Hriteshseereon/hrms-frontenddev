@@ -150,6 +150,11 @@ export const attendanceApi = {
     const { data } = await axios.post(`${BASE}/punches/${id}/regularise`, body);
     return data;
   },
+  /** HR review of a punch that matched no shift: { shift_id (null = accept as is), note }. */
+  reviewPunch: async (id, body) => {
+    const { data } = await axios.post(`${BASE}/punches/${id}/review`, body);
+    return data;
+  },
 
   // Payroll attendance review — reads the persisted monthly register and lock state.
   getPayrollSummary: async (month, requestOptions = {}) => {

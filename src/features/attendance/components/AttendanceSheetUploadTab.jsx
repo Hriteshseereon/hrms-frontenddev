@@ -25,6 +25,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { AmPmTimeInput, formatAmPm } from "@/components/common/AmPmTimeInput";
 import {
   Select,
   SelectContent,
@@ -40,6 +41,7 @@ import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
 import { UpdatedAttendanceDrill } from "@/features/attendance/components/UpdatedAttendanceDrill";
 import { EmployeeSheetAttendanceDialog } from "@/features/attendance/components/EmployeeSheetAttendanceDialog";
+import { ShiftReviewCard } from "@/features/attendance/components/ShiftReviewCard";
 import {
   DAY_STATUS,
   applyCorrection,
@@ -93,6 +95,8 @@ const fromServerRow = (o) => {
     name: String(o.employee_name ?? ""),
     employeeId: o.employee_id ?? null,
     date,
+    shift: o.shift_name ?? "",
+    needsReview: Boolean(o.needs_review),
     punches,
     devices: o.device ?? "",
     location: o.location ?? "",
@@ -288,6 +292,9 @@ export function AttendanceSheetUploadTab() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  // Action only holds History / Revert of edited rows, so it shows only when a row on this page has edits.
+  const showAction =
+    mayEdit && updatedView && (Boolean(editing) || visible.some((r) => r.history.length > 0 || r.corrected));
 
   const uploadRange = uploadPeriod ? uploadWindow(uploadPeriod, uploadDate, uploadTo) : null;
   const weekProblem =
@@ -495,6 +502,8 @@ export function AttendanceSheetUploadTab() {
 
   return (
     <div className="space-y-5">
+      {/* HR only (hidden for others and when nothing waits): punch-ins that matched no shift */}
+      <ShiftReviewCard />
       {/* Step 1 — upload */}
       <Card className="shadow-card">
         <CardContent className="space-y-4 p-5">
@@ -809,7 +818,7 @@ export function AttendanceSheetUploadTab() {
               <table className="w-full text-sm">
                 <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
                   <tr>
-                    {["Employee", "Date", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(mayEdit && updatedView ? ["Action"] : [])].map((h) => (
+                    {["Employee", "Date", "Shift", "punch in", "punch out", "Hours", "All punches", "Device", "Location", "Punch SNo", "Status", ...(showAction ? ["Action"] : [])].map((h) => (
                       <th key={h} className="p-3 text-left whitespace-nowrap">
                         {h}
                       </th>
@@ -819,7 +828,7 @@ export function AttendanceSheetUploadTab() {
                 <tbody className="divide-border divide-y">
                   {visible.length === 0 && (
                     <tr>
-                      <td colSpan={11} className="text-muted-foreground p-8 text-center">
+                      <td colSpan={showAction ? 12 : 11} className="text-muted-foreground p-8 text-center">
                         {loadingDay ? "Loading…" : "No rows match these filters."}
                       </td>
                     </tr>
@@ -845,38 +854,42 @@ export function AttendanceSheetUploadTab() {
                         {r.name && <div className="text-muted-foreground text-xs">Emp ID: {r.code}</div>}
                       </td>
                       <td className="p-3 whitespace-nowrap">{displayDate(r.date)}</td>
+                      <td className="p-3 text-xs whitespace-nowrap">
+                        {r.shift || "—"}
+                        {r.needsReview && (
+                          <div className="text-amber-700" title="The punch-in matched no shift">
+                            HR review
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3">
                         {edit ? (
-                          <Input
-                            type="time"
+                          <AmPmTimeInput
                             aria-label="In time"
-                            className="h-8 w-[120px]"
                             value={edit.inTime}
-                            onChange={(e) => setEditing({ ...edit, inTime: e.target.value })}
+                            onChange={(inTime) => setEditing({ ...edit, inTime })}
                           />
                         ) : (
-                          (r.inTime ?? "—")
+                          formatAmPm(r.inTime) || "—"
                         )}
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         {edit ? (
-                          <Input
-                            type="time"
+                          <AmPmTimeInput
                             aria-label="Out time"
-                            className="h-8 w-[120px]"
                             value={edit.outTime}
-                            onChange={(e) => setEditing({ ...edit, outTime: e.target.value })}
+                            onChange={(outTime) => setEditing({ ...edit, outTime })}
                           />
                         ) : (
                           <>
-                            {r.outTime ?? "—"}
+                            {formatAmPm(r.outTime) || "—"}
                             {r.nextDay && <span className="text-muted-foreground ml-1 text-[11px]">next day</span>}
                           </>
                         )}
                       </td>
                       <td className="p-3 whitespace-nowrap">{hoursLabel(r.worked)}</td>
                       <td className="text-muted-foreground p-3 text-xs">
-                        {punchTimes(r).join(" · ")}
+                        {punchTimes(r).map(formatAmPm).join(" · ")}
                         {r.extra && (
                           <span className="text-gold ml-2 inline-flex items-center gap-1">
                             <AlertTriangle className="h-3 w-3" /> {r.punches.length} punches
@@ -896,7 +909,7 @@ export function AttendanceSheetUploadTab() {
                           </Badge>
                         )}
                       </td>
-                      {mayEdit && updatedView && (
+                      {showAction && (
                         <td className="p-3 whitespace-nowrap">
                           {edit ? (
                             <div className="flex items-center gap-1">
@@ -1010,8 +1023,8 @@ export function AttendanceSheetUploadTab() {
                 <tbody className="divide-border divide-y">
                   <tr>
                     <td className="p-2 font-medium">Original</td>
-                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetIn : historyRow.inTime) ?? "—"}</td>
-                    <td className="p-2">{(historyRow.corrected ? historyRow.sheetOut : historyRow.outTime) ?? "—"}</td>
+                    <td className="p-2">{formatAmPm(historyRow.corrected ? historyRow.sheetIn : historyRow.inTime) || "—"}</td>
+                    <td className="p-2">{formatAmPm(historyRow.corrected ? historyRow.sheetOut : historyRow.outTime) || "—"}</td>
                     <td className="text-muted-foreground p-2">Uploaded sheet</td>
                     <td className="p-2">—</td>
                     <td className="p-2">—</td>
@@ -1026,8 +1039,8 @@ export function AttendanceSheetUploadTab() {
                           </Badge>
                         )}
                       </td>
-                      <td className="p-2">{v.reverted ? "Original" : v.inTime || "—"}</td>
-                      <td className="p-2">{v.reverted ? "Original" : v.outTime || "—"}</td>
+                      <td className="p-2">{v.reverted ? "Original" : formatAmPm(v.inTime) || "—"}</td>
+                      <td className="p-2">{v.reverted ? "Original" : formatAmPm(v.outTime) || "—"}</td>
                       <td className="p-2">{v.reason || "—"}</td>
                       <td className="p-2 whitespace-nowrap">{v.by || "—"}</td>
                       <td className="p-2 whitespace-nowrap">{when(v.at)}</td>

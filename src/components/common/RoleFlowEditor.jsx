@@ -33,8 +33,9 @@ const errorText = (err, fallback) => {
  * @param {string} props.name         the flow in a sentence, e.g. "payroll flow"
  * @param {string} props.savedMessage toast after a save
  * @param {string} props.noRolesHint  shown when the company has no roles yet
+ * @param {string} [props.emptyStepText] shown on a step with no role
  */
-export function RoleFlowEditor({ api, onApply, icon: Icon = Workflow, title, description, name, savedMessage, noRolesHint }) {
+export function RoleFlowEditor({ api, onApply, icon: Icon = Workflow, title, description, name, savedMessage, noRolesHint, emptyStepText = "No role — admins only" }) {
   const [flow, setFlow] = useState(null);
   // draft: { [stepKey]: [roleId] } being edited; the saved one comes from `flow`
   const [draft, setDraft] = useState({});
@@ -147,7 +148,7 @@ export function RoleFlowEditor({ api, onApply, icon: Icon = Workflow, title, des
                         </Badge>
                       ))
                     ) : (
-                      <span className="text-[11px] text-amber-700">No role — admins only</span>
+                      <span className="text-[11px] text-amber-700">{emptyStepText}</span>
                     )}
                   </div>
                 </div>
