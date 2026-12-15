@@ -332,7 +332,7 @@ function ApiResignationCard({ r, onChanged }) {
             <Button variant="outline" onClick={() => setWithdrawOpen(false)} disabled={saving}>
               Back
             </Button>
-            <Button variant="destructive" onClick={withdraw} disabled={saving || !note.trim()}>
+            <Button variant="destru-ctive" onClick={withdraw} disabled={saving || !note.trim()}>
               {saving ? "Withdrawing…" : "Withdraw"}
             </Button>
           </DialogFooter>
@@ -527,6 +527,21 @@ function ResignationForm({ onSubmitted }) {
   const [letter, setLetter] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // The mail that goes to the first approvers: filled in when the confirm box opens; the employee may edit it.
+  const [mailSubject, setMailSubject] = useState("");
+  const [mailBody, setMailBody] = useState("");
+  const openConfirm = () => {
+    setMailSubject(`Resignation request - ${me.name}`);
+    setMailBody(
+      [
+        "I am writing to formally submit my resignation.",
+        `Reason for leaving: ${reason}.\nMy requested last working day is ${fmtDate(lwd)}.`,
+        description.trim(),
+        "I will ensure a smooth handover of my responsibilities. Kindly review my request and let me know the next steps.",
+      ].join("\n\n"),
+    );
+    setConfirm(true);
+  };
   // GET /resignations/reasons - fall back to the built-in list if the call fails.
   const [reasons, setReasons] = useState(RESIGNATION_REASONS);
   useEffect(() => {
@@ -546,6 +561,8 @@ function ResignationForm({ onSubmitted }) {
         requestedLwd: lwd,
         note: description,
         letter,
+        emailSubject: mailSubject,
+        emailMessage: mailBody,
       });
       toast.success("Resignation submitted for approval");
       setConfirm(false);
@@ -626,7 +643,7 @@ function ResignationForm({ onSubmitted }) {
           <Button
             className="bg-gradient-emerald shadow-premium text-white"
             disabled={!valid}
-            onClick={() => setConfirm(true)}
+            onClick={openConfirm}
           >
             <Send className="h-4 w-4" /> Submit resignation
           </Button>
@@ -660,21 +677,47 @@ function ResignationForm({ onSubmitted }) {
       </Card>
 
       <Dialog open={confirm} onOpenChange={setConfirm}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Confirm resignation</DialogTitle>
             <DialogDescription>
-              This sends your resignation for approval. Requested last working day{" "}
-              <span className="whitespace-nowrap">{fmtDate(lwd)}</span>.
+              This sends your resignation for approval and mails your first approver. Requested last
+              working day <span className="whitespace-nowrap">{fmtDate(lwd)}</span>. You can edit the
+              mail below before it is sent.
             </DialogDescription>
           </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="resign-mail-subject">
+                Subject <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="resign-mail-subject"
+                maxLength={300}
+                value={mailSubject}
+                onChange={(e) => setMailSubject(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="resign-mail-body">
+                Message <span className="text-destructive">*</span>
+              </Label>
+              <Textarea
+                id="resign-mail-body"
+                rows={9}
+                maxLength={5000}
+                value={mailBody}
+                onChange={(e) => setMailBody(e.target.value)}
+              />
+            </div>
+          </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(false)}>
               Cancel
             </Button>
             <Button
               className="bg-gradient-emerald shadow-premium text-white"
-              disabled={submitting}
+              disabled={submitting || !mailSubject.trim() || !mailBody.trim()}
               onClick={submit}
             >
               {submitting ? "Submitting…" : "Submit resignation"}
