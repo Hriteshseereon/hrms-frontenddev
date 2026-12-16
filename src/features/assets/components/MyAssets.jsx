@@ -34,7 +34,6 @@ import {
 } from "@/components/ui/select";
 import { useCurrentUser, can } from "@/features/auth/data/auth-session";
 import { exportReportPdf } from "@/lib/export-utils";
-import { useProjects } from "@/features/projects/data/project-data";
 import { Field, KV } from "@/features/employees/components/CasePieces";
 import {
   useMyAssets,
@@ -458,7 +457,7 @@ export function MyAssetsScreen() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{r.assetType}</span>
                     <Badge variant="outline" className={tone[r.status] ?? ""}>
-                      {r.status}
+                      {r.statusLabel ?? r.status}
                     </Badge>
                     <Badge variant="outline">{r.urgency}</Badge>
                     {r.neededBy && <Badge variant="outline">Needed by {r.neededBy}</Badge>}
@@ -467,6 +466,9 @@ export function MyAssetsScreen() {
                       <span className="whitespace-nowrap">{r.raisedOn}</span>
                     </span>
                   </div>
+                  {r.statusMessage && (
+                    <div className="mt-2 text-sm font-medium">{r.statusMessage}</div>
+                  )}
                   <div className="mt-2 text-sm">{r.reason}</div>
                   {(r.purpose || r.specifications) && (
                     <div className="text-muted-foreground mt-1 text-xs">
@@ -808,12 +810,10 @@ function RequestForm({ onDone, server }) {
     : localMaster;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const projects = useProjects();
   const [assetType, setAssetType] = useState(master[0]?.name ?? (server.signedIn ? "" : "Laptop"));
   const [urgency, setUrgency] = useState("Normal");
   const [neededBy, setNeededBy] = useState("");
   const [purpose, setPurpose] = useState("Regular work");
-  const [project, setProject] = useState("none");
   const [duration, setDuration] = useState("Until separation");
   const [specs, setSpecs] = useState("");
   const [reason, setReason] = useState("");
@@ -891,21 +891,6 @@ function RequestForm({ onDone, server }) {
             onChange={(e) => setNeededBy(e.target.value)}
           />
         </Field>
-        <Field label="Concerned project">
-          <Select value={project} onValueChange={setProject}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">—</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.code}>
-                  {p.code} · {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
         <Field label="Duration needed">
           <Select value={duration} onValueChange={setDuration}>
             <SelectTrigger>
@@ -966,7 +951,6 @@ function RequestForm({ onDone, server }) {
                   urgency,
                   needed_by: neededBy || null,
                   purpose,
-                  project: project === "none" ? null : project,
                   duration,
                   specifications: specs.trim() || null,
                 });
@@ -987,7 +971,6 @@ function RequestForm({ onDone, server }) {
               neededBy: neededBy || undefined,
               purpose,
               specifications: specs.trim() || undefined,
-              project: project === "none" ? undefined : project,
               duration,
             });
             toast.success("Asset request submitted — tracking approvals now");

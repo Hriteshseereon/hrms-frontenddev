@@ -61,6 +61,8 @@ const REGISTER = "/assets/register";
 export const assetRegisterApi = {
   /** { items, asset_types } */
   list: () => axios.get(REGISTER).then(unwrap),
+  /** `{ tag?, serial_number? }` → { tag, serial_number }: why each is already taken, or null. */
+  check: (params) => axios.get(`${REGISTER}/check`, { params }).then(unwrap),
   /** My Assets: { items } assigned to the signed-in employee (finally approved, not returned). */
   mine: () => axios.get(`${REGISTER}/mine`).then(unwrap),
   /** With `employee_id` the new asset is also sent for assignment approval. */

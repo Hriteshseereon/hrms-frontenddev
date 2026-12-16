@@ -471,11 +471,7 @@ export function AssetsWorkspace() {
                       );
                       const assigned = a.assignment;
                       return (
-                        <tr
-                          key={a.id}
-                          className={`border-border/60 border-b ${clickableRow}`}
-                          onClick={() => setDetailAssetId(a.id)}
-                        >
+                        <tr key={a.id} className="border-border/60 border-b">
                           <td className="py-2.5 pr-3 font-mono text-xs whitespace-nowrap">
                             {a.tag}
                           </td>
@@ -505,11 +501,8 @@ export function AssetsWorkspace() {
                           <td className="py-2.5 pr-3">
                             {empName(a.holderId)}
                             {assigned && (
-                              <div className="text-gold text-[10px] whitespace-nowrap">
-                                {assigned.status === "Pending"
-                                  ? `${assigned.current_step_label} pending`
-                                  : "Assigned"}{" "}
-                                · {assigned.request_no}
+                              <div className="text-gold text-[10px]">
+                                {assigned.status_message} · {assigned.request_no}
                               </div>
                             )}
                             {active && !active.employeeAck && (

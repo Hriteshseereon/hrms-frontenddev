@@ -27,15 +27,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getEmployeeProfile } from "@/features/employees/data/employee-directory";
 import { useCurrentEmployee } from "@/features/auth/data/emp-session";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import {
   currentMonth,
   daysInMonth,
   monthTitle,
-  registerMonths,
-  useLiveAttendance,
   isWeekend,
 } from "@/features/attendance/data/attendance-live";
 import {
@@ -48,12 +45,15 @@ import {
 import { exportReportPdf, exportCsv } from "@/lib/export-utils";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
+// Fixed status colours (not the company theme): present green, absent red, week off gray — same as mobile.
 const palTone = {
-  P: "bg-primary/10 text-primary border-primary/30",
-  A: "bg-destructive/10 text-destructive border-destructive/30",
+  P: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-400",
+  A: "bg-red-500/10 text-red-600 border-red-500/30 dark:text-red-400",
   L: "bg-gold/15 text-gold border-gold/40",
-  MP: "bg-destructive/10 text-destructive border-destructive/30 border-dashed",
+  MP: "bg-red-500/10 text-red-600 border-red-500/30 border-dashed dark:text-red-400",
 };
+const weekOffTone =
+  "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800/60 dark:text-gray-300 dark:border-gray-700";
 const palLabel = { P: "Present", A: "Absent", L: "Leave", MP: "Missed punch-out" };
 
 const verdictTone = (v) =>
@@ -72,6 +72,15 @@ const timingTone = {
 };
 const hhmm = (t) => (t ? String(t).slice(0, 5) : "");
 
+/** The current month and the 11 before it (YYYY-MM), newest first. */
+function recentMonths(count = 12) {
+  const now = new Date();
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  });
+}
+
 /** Elapsed time of the open punch (it may belong to an earlier date: night shift). Server times are IST. */
 function useElapsed(active) {
   const [now, setNow] = useState(() => Date.now());
@@ -87,7 +96,16 @@ function useElapsed(active) {
   return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
 }
 
-function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunches }) {
+// `overview` (month KPIs, filter and calendar) is drawn between the punch card and the marked-attendance table.
+// `onToday` receives each GET /attendance/today answer (the page shows its shift).
+function MarkAttendanceCard({
+  onRefresh,
+  onToday,
+  liveSummary,
+  livePunches,
+  loadingPunches,
+  overview,
+}) {
   const me = useCurrentEmployee();
   const [todayStatus, setTodayStatus] = useState(null);
   const [loadingToday, setLoadingToday] = useState(false);
@@ -103,13 +121,15 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
   const fetchToday = useCallback(async () => {
     setLoadingToday(true);
     try {
-      setTodayStatus(await attendanceApi.getTodayStatus());
+      const status = await attendanceApi.getTodayStatus();
+      setTodayStatus(status);
+      onToday?.(status);
     } catch (err) {
       console.warn("Could not fetch today's status:", err);
     } finally {
       setLoadingToday(false);
     }
-  }, []);
+  }, [onToday]);
   useEffect(() => {
     fetchToday();
   }, [fetchToday]);
@@ -139,7 +159,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
   const elapsed = useElapsed(isPunchedIn ? active : null);
   const missed = todayStatus?.missed_punch_outs ?? [];
   const dev = devices.find((d) => d.id === device);
-  const location = source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
+  const location =
+    source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
   const today = todayStatus?.date;
 
   const fail = (err, fallback) => {
@@ -159,7 +180,12 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
         note: note.trim() || undefined,
       });
       setWarning(rec?.warning || "");
-      toast.success(`Punched in at ${hhmm(rec?.in_time) || "now"} · ${rec?.source || source}`);
+      // a repeated tap is ignored by the server (the first punch comes back with a warning)
+      if (rec?.warning?.startsWith("Duplicate")) toast.info(rec.warning);
+      else
+        toast.success(
+          `Punched in at ${hhmm(rec?.in_time) || "now"} · ${rec?.source || source}${rec?.shift_name ? ` · ${rec.shift_name}` : ""}`,
+        );
       setNote("");
       await refreshAll();
     } catch (err) {
@@ -173,9 +199,11 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
     setBusy(true);
     try {
       const rec = await attendanceApi.punchOut({ note: note.trim() || undefined });
-      toast.success(
-        `Punched out at ${hhmm(rec?.out_time) || "now"}${rec?.hours != null ? ` · ${Number(rec.hours).toFixed(2)} h` : ""}${rec?.verdict ? ` · ${rec.verdict}` : ""}`,
-      );
+      if (rec?.warning) toast.info(rec.warning);
+      else
+        toast.success(
+          `Punched out at ${hhmm(rec?.out_time) || "now"}${rec?.hours != null ? ` · ${Number(rec.hours).toFixed(2)} h` : ""}${rec?.verdict ? ` · ${rec.verdict}` : ""}`,
+        );
       setNote("");
       setWarning("");
       await refreshAll();
@@ -206,9 +234,21 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
   };
   const hoursOf = (p) => (p.hours != null ? Number(p.hours).toFixed(2) : "—");
   const outOf = (p) =>
-    p.out_time ? `${hhmm(p.out_time)}${p.out_date && p.out_date !== p.date ? ` (${p.out_date})` : ""}` : "";
+    p.out_time
+      ? `${hhmm(p.out_time)}${p.out_date && p.out_date !== p.date ? ` (${p.out_date})` : ""}`
+      : "";
 
-  const punchCols = ["Date", "In", "Out", "Hours", "Source", "Location", "Verdict", "Shift Timing", "Note"];
+  const punchCols = [
+    "Date",
+    "In",
+    "Out",
+    "Hours",
+    "Source",
+    "Location",
+    "Verdict",
+    "Shift Timing",
+    "Note",
+  ];
   const punchRows = displayPunches.map((p) => [
     p.date,
     hhmm(p.in_time) || "—",
@@ -270,8 +310,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
           )}
           {isPunchedIn && active?.date && today && active.date !== today && (
             <div className="text-gold text-xs">
-              Open punch from <span className="whitespace-nowrap">{active.date}</span> (night shift) — punch
-              out to close it.
+              Open punch from <span className="whitespace-nowrap">{active.date}</span> (night shift)
+              — punch out to close it.
             </div>
           )}
 
@@ -300,7 +340,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                 <Label className="text-muted-foreground text-xs">Device / location</Label>
                 <Select value={device} onValueChange={setDevice}>
                   <SelectTrigger className="w-full sm:w-[280px]">
-                    <SelectValue placeholder={devices.length ? "Select a device" : "No devices available"} />
+                    <SelectValue
+                      placeholder={devices.length ? "Select a device" : "No devices available"}
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {devices.map((d) => (
@@ -327,11 +369,23 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
               disabled={isPunchedIn || busy || locked}
               onClick={() => void punchIn()}
             >
-              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogIn className="mr-1.5 h-4 w-4" />}{" "}
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="mr-1.5 h-4 w-4" />
+              )}{" "}
               Punch in
             </Button>
-            <Button variant="outline" disabled={!isPunchedIn || busy || locked} onClick={() => void punchOut()}>
-              {busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LogOut className="mr-1.5 h-4 w-4" />}{" "}
+            <Button
+              variant="outline"
+              disabled={!isPunchedIn || busy || locked}
+              onClick={() => void punchOut()}
+            >
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="mr-1.5 h-4 w-4" />
+              )}{" "}
               Punch out
             </Button>
             <div className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs">
@@ -348,13 +402,17 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
               ["Missed punches", String(totals.missed)],
             ].map(([l, v]) => (
               <div key={l} className="border-border bg-muted/40 rounded-lg border px-3 py-2">
-                <div className="text-muted-foreground text-[11px] tracking-wider uppercase">{l}</div>
+                <div className="text-muted-foreground text-[11px] tracking-wider uppercase">
+                  {l}
+                </div>
                 <div className="text-lg font-bold">{v}</div>
               </div>
             ))}
           </div>
         </CardContent>
       </Card>
+
+      {overview}
 
       <Card className="shadow-card overflow-hidden">
         <div className="border-border flex flex-wrap items-center gap-2 border-b p-4">
@@ -391,7 +449,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                   columns: punchCols,
                   rows: punchRows,
                 });
-                toast[ok ? "success" : "error"](ok ? "Punch log ready — save as PDF" : "Allow pop-ups to download");
+                toast[ok ? "success" : "error"](
+                  ok ? "Punch log ready — save as PDF" : "Allow pop-ups to download",
+                );
               }}
             >
               <Download className="h-4 w-4" /> PDF
@@ -417,7 +477,8 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                 <tr>
                   <td colSpan={8} className="text-muted-foreground p-8 text-center">
                     <div className="flex items-center justify-center gap-2">
-                      <Loader2 className="text-primary h-4 w-4 animate-spin" /> Loading attendance logs…
+                      <Loader2 className="text-primary h-4 w-4 animate-spin" /> Loading attendance
+                      logs…
                     </div>
                   </td>
                 </tr>
@@ -445,13 +506,16 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
                         {p.verdict || "—"}
                       </Badge>
                       {p.regularised && (
-                        <Badge variant="outline" className="ml-1 border-border text-[10px]">
+                        <Badge variant="outline" className="border-border ml-1 text-[10px]">
                           Regularised
                         </Badge>
                       )}
                     </td>
                     <td className="p-3">
-                      <Badge variant="outline" className={timingTone[p.shift_timing] || "border-border bg-muted"}>
+                      <Badge
+                        variant="outline"
+                        className={timingTone[p.shift_timing] || "border-border bg-muted"}
+                      >
                         {p.shift_timing || "—"}
                       </Badge>
                       {(p.late_mins > 0 || p.early_out_mins > 0) && (
@@ -494,7 +558,11 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
 
       <MyRegularisationRequests refreshKey={todayStatus} onChanged={refreshAll} />
 
-      <RegularisationDialog target={regTarget} onClose={() => setRegTarget(null)} onDone={refreshAll} />
+      <RegularisationDialog
+        target={regTarget}
+        onClose={() => setRegTarget(null)}
+        onDone={refreshAll}
+      />
 
       {detail && (
         <RecordDetailDialog
@@ -519,7 +587,9 @@ function MarkAttendanceCard({ onRefresh, liveSummary, livePunches, loadingPunche
             source: detail.source || "Manual",
             location: detail.location_name || "Self-marked",
             note: detail.note || "—",
-            shift: shift ? `${shift.name} · ${hhmm(shift.start)} – ${hhmm(shift.end)}` : "No shift assigned",
+            shift: shift
+              ? `${shift.name} · ${hhmm(shift.start)} – ${hhmm(shift.end)}`
+              : "No shift assigned",
             shiftTiming: detail.shift_timing || "—",
             lateBy: detail.late_mins > 0 ? `${detail.late_mins} min` : "—",
             earlyOutBy: detail.early_out_mins > 0 ? `${detail.early_out_mins} min` : "—",
@@ -560,21 +630,10 @@ function Kpi({ label, value, sub, icon: Icon }) {
 function EmpAttendance() {
   const me = useCurrentEmployee();
   const user = useCurrentUser();
-  const p = getEmployeeProfile(me.id);
   const [month, setMonth] = useState(currentMonth);
-  const live = useLiveAttendance(month);
-  const row = useMemo(
-    () =>
-      live.find((r) => r.empId === me.id) ?? {
-        empId: me.id,
-        name: me.name,
-        designation: me.role,
-        office: me.branch,
-        shift: p.job.shift,
-        days: {},
-      },
-    [live, me.id, me.name, me.role, me.branch, p.job.shift],
-  );
+  // Shift from GET /attendance/today (the punch card loads it).
+  const [todayInfo, setTodayInfo] = useState(null);
+  const shiftName = todayInfo?.shift?.name ?? "";
   const [view, setView] = useState("month");
   const [week, setWeek] = useState("1");
   const [day, setDay] = useState(`${currentMonth()}-01`);
@@ -601,19 +660,23 @@ function EmpAttendance() {
       const [sumRes, calRes, punchRes, histRes] = await Promise.allSettled([
         attendanceApi.getMySummary(selectedMonth, selectedYear),
         attendanceApi.getMyCalendar(selectedMonth, selectedYear),
-        attendanceApi.getMyPunches({ month: selectedMonth, year: selectedYear, page: 1, limit: 50 }),
+        attendanceApi.getMyPunches({
+          month: selectedMonth,
+          year: selectedYear,
+          page: 1,
+          limit: 50,
+        }),
         attendanceApi.getMyMonthlyHistory(6),
       ]);
 
-      if (sumRes.status === "fulfilled" && sumRes.value) {
-        setSummary(sumRes.value);
-      }
-      if (calRes.status === "fulfilled" && calRes.value?.days) {
-        setCalendarData(calRes.value);
-      }
+      // A failed call clears its part (shown as "—" / empty) instead of keeping another month's numbers.
+      setSummary(sumRes.status === "fulfilled" && sumRes.value ? sumRes.value : null);
+      setCalendarData(calRes.status === "fulfilled" && calRes.value?.days ? calRes.value : null);
       if (punchRes.status === "fulfilled" && punchRes.value) {
         const items = punchRes.value.items || (Array.isArray(punchRes.value) ? punchRes.value : []);
         setLivePunches(items);
+      } else {
+        setLivePunches([]);
       }
       if (histRes.status === "fulfilled" && histRes.value) {
         const items = histRes.value.items || (Array.isArray(histRes.value) ? histRes.value : []);
@@ -630,37 +693,18 @@ function EmpAttendance() {
     loadBackendData();
   }, [loadBackendData, refreshCount]);
 
+  // Day statuses from GET /attendance/my-calendar only; nothing is shown until the server answers.
   const days = useMemo(() => {
-    if (calendarData?.days && Object.keys(calendarData.days).length > 0) {
-      const all = Object.entries(calendarData.days).sort(([a], [b]) => a.localeCompare(b));
-      if (view === "day") return all.filter(([iso]) => iso === day);
-      if (view === "week") {
-        const i = (Number(week) - 1) * 7;
-        return all.slice(i, i + 7);
-      }
-      return all;
-    }
-    const all = Object.entries(row.days).sort(([a], [b]) => a.localeCompare(b));
+    const all = Object.entries(calendarData?.days ?? {}).sort(([a], [b]) => a.localeCompare(b));
     if (view === "day") return all.filter(([iso]) => iso === day);
     if (view === "week") {
       const i = (Number(week) - 1) * 7;
       return all.slice(i, i + 7);
     }
     return all;
-  }, [calendarData, row, view, week, day]);
+  }, [calendarData, view, week, day]);
 
-  // Weekly offs are not working days — they are shown as "Week off" and never counted as present / absent / leave.
-  const fallbackCounts = days.reduce(
-    (acc, [iso, s]) => (isWeekend(iso) || s === "WO" ? acc : { ...acc, [s]: (acc[s] || 0) + 1 }),
-    { P: 0, A: 0, L: 0 },
-  );
-
-  const displayMonthlyHistory = useMemo(() => {
-    if (Array.isArray(monthlyHistory) && monthlyHistory.length > 0) {
-      return monthlyHistory;
-    }
-    return p.attendance.monthly;
-  }, [monthlyHistory, p.attendance.monthly]);
+  const displayMonthlyHistory = Array.isArray(monthlyHistory) ? monthlyHistory : [];
 
   return (
     <div className="space-y-6">
@@ -680,12 +724,160 @@ function EmpAttendance() {
           disabled={loadingPunches}
           className="flex items-center gap-2 text-xs"
         >
-          <RefreshCw className={`h-3.5 w-3.5 ${loadingPunches ? "animate-spin" : ""}`} /> Refresh Data
+          <RefreshCw className={`h-3.5 w-3.5 ${loadingPunches ? "animate-spin" : ""}`} /> Refresh
+          Data
         </Button>
       </div>
 
       <MarkAttendanceCard
         onRefresh={() => setRefreshCount((c) => c + 1)}
+        onToday={setTodayInfo}
+        overview={
+          <>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Kpi
+                label="Present (period)"
+                value={summary ? String(summary.present_days ?? 0) : "—"}
+                sub={
+                  summary
+                    ? `${summary.absent_days ?? 0} absent · ${summary.leave_days ?? 0} leave`
+                    : undefined
+                }
+                icon={CalendarCheck2}
+              />
+              <Kpi
+                label="Avg. work hours"
+                value={summary ? `${summary.avg_work_hours ?? 0} h` : "—"}
+                sub={summary ? `${summary.half_days ?? 0} half days` : undefined}
+                icon={Clock}
+              />
+              <Kpi
+                label="Overtime"
+                value={summary ? `${summary.overtime_hours ?? 0} h` : "—"}
+                sub="Eligible for overtime reward"
+                icon={TrendingUp}
+              />
+              <Kpi
+                label="Short hours"
+                value={summary ? `${summary.short_hours ?? 0} h` : "—"}
+                sub={summary ? `${summary.late_marks ?? 0} late marks` : undefined}
+                icon={AlarmClock}
+              />
+            </div>
+
+            <Card className="shadow-card">
+              <CardContent className="flex flex-wrap items-center gap-3 p-4">
+                <Select
+                  value={month}
+                  onValueChange={(m) => {
+                    setMonth(m);
+                    setDay(`${m}-01`);
+                  }}
+                >
+                  <SelectTrigger className="w-full sm:w-[150px]" aria-label="Month">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {recentMonths().map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {monthTitle(m)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={view} onValueChange={setView}>
+                  <SelectTrigger className="w-full sm:w-[160px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="day">Day wise</SelectItem>
+                    <SelectItem value="week">Week wise</SelectItem>
+                    <SelectItem value="month">Month wise</SelectItem>
+                  </SelectContent>
+                </Select>
+                {view === "day" && (
+                  <Input
+                    type="date"
+                    className="w-full sm:w-[170px]"
+                    value={day}
+                    min={`${month}-01`}
+                    max={`${month}-${String(daysInMonth(month)).padStart(2, "0")}`}
+                    onChange={(e) => e.target.value.startsWith(month) && setDay(e.target.value)}
+                  />
+                )}
+                {view === "week" && (
+                  <Select value={week} onValueChange={setWeek}>
+                    <SelectTrigger className="w-full sm:w-[150px]">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {["1", "2", "3", "4", "5"].map((w) => (
+                        <SelectItem key={w} value={w}>
+                          Week {w}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  onClick={() => setRefreshCount((c) => c + 1)}
+                  title="Refresh month attendance"
+                  disabled={loadingPunches}
+                >
+                  <RefreshCw className={`h-4 w-4 ${loadingPunches ? "animate-spin" : ""}`} />
+                </Button>
+                <Badge variant="outline" className="ml-auto">
+                  Period: {month}
+                  {shiftName ? ` · Shift ${shiftName}` : ""}
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-card">
+              <CardContent className="p-5">
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-2">
+                  {days.map(([iso, s]) => {
+                    const isWOff = s === "WO" || isWeekend(iso);
+                    const isHol = s === "H";
+                    const toneClass = isWOff
+                      ? weekOffTone
+                      : isHol
+                        ? "bg-sky-500/15 text-sky-600 border-sky-400/30"
+                        : palTone[s] || "border-border bg-muted/40";
+                    const labelText = isWOff
+                      ? "Week off"
+                      : isHol
+                        ? "Holiday"
+                        : palLabel[s] || s || "—";
+
+                    return (
+                      <div
+                        key={iso}
+                        className={`rounded-lg border p-2.5 text-center transition ${toneClass}`}
+                      >
+                        <div className="text-xs opacity-70">
+                          {iso.slice(8)}{" "}
+                          {new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", {
+                            weekday: "short",
+                          })}
+                        </div>
+                        <div className="mt-0.5 text-sm font-bold">{labelText}</div>
+                      </div>
+                    );
+                  })}
+                  {days.length === 0 && (
+                    <div className="text-muted-foreground col-span-full text-sm">
+                      No attendance recorded for this period.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        }
         liveSummary={summary}
         livePunches={livePunches}
         loadingPunches={loadingPunches}
@@ -711,9 +903,7 @@ function EmpAttendance() {
           label="Avg. work hours"
           value={summary ? `${summary.avg_work_hours ?? 0} h` : `${p.attendance.avgHours} h`}
           sub={
-            summary
-              ? `${summary.half_days ?? 0} half days`
-              : `${p.attendance.halfDays} half days`
+            summary ? `${summary.half_days ?? 0} half days` : `${p.attendance.halfDays} half days`
           }
           icon={Clock}
         />
@@ -865,6 +1055,13 @@ function EmpAttendance() {
                   <td className="p-3">{m.overtime ?? m.overtime_hours ?? 0}</td>
                 </tr>
               ))}
+              {displayMonthlyHistory.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="text-muted-foreground p-3 text-center">
+                    {loadingPunches ? "Loading…" : "No attendance history yet."}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -882,7 +1079,7 @@ function EmpAttendance() {
             <RecordDetailDialog
               onClose={() => setMonthDetail(null)}
               title={`${monthDetail.month} · ${me.name}`}
-              subtitle={`${me.id} · shift ${p.job.shift}`}
+              subtitle={shiftName ? `Shift ${shiftName}` : undefined}
               badges={<Badge variant="outline">{pct} % attendance</Badge>}
               record={{
                 month: monthDetail.month,

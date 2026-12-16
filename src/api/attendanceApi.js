@@ -125,6 +125,18 @@ export const attendanceApi = {
     return data;
   },
 
+  // In-app notifications of the signed-in user, newest first: regularisation requests / decisions,
+  // attendance added or corrected by HR, promotions. Each: { id, kind, title, message, ref_type, ref_id, read, created_at }.
+  getMyNotifications: async (params = {}) => {
+    // Asked from the top-bar bell on every page: a refusal must not cover the open screen.
+    const { data } = await axios.get(`${BASE}/notifications`, { params, suppressAccessError: true });
+    return Array.isArray(data) ? data : (data?.items ?? []);
+  },
+  markNotificationRead: async (id) => {
+    const { data } = await axios.post(`${BASE}/notifications/${encodeURIComponent(id)}/read`);
+    return data;
+  },
+
   // 12. HR direct correction
   listPunches: async (params = {}) => {
     const { data } = await axios.get(`${BASE}/punches`, { params });
@@ -136,6 +148,11 @@ export const attendanceApi = {
   },
   regularisePunch: async (id, body) => {
     const { data } = await axios.post(`${BASE}/punches/${id}/regularise`, body);
+    return data;
+  },
+  /** HR review of a punch that matched no shift: { shift_id (null = accept as is), note }. */
+  reviewPunch: async (id, body) => {
+    const { data } = await axios.post(`${BASE}/punches/${id}/review`, body);
     return data;
   },
 
