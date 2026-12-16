@@ -31,7 +31,14 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Field, SectionTitle, KV, Toolbar, EmptyRow } from "@/features/employees/components/CasePieces";
+import {
+  Field,
+  SectionTitle,
+  KV,
+  Toolbar,
+  EmptyRow,
+  EmployeeCombobox,
+} from "@/features/employees/components/CasePieces";
 import {
   FINAL,
   fmtDate,
@@ -44,7 +51,6 @@ import {
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { templatesOf, useDocTemplates } from "@/features/organization/data/doc-master";
 import { warningApi, warningError } from "@/api/warningApi";
-import axios from "@/api/SuperAdmin_axios";
 
 const todayIso = () => new Date().toLocaleDateString("en-CA");
 const addDays = (iso, n) => {
@@ -305,10 +311,8 @@ export function WarningsTab() {
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Issue warning</DialogTitle>
-            <DialogDescription>
-              The warning letter is generated from the Document Master "Warning Letter" template, e-mailed to the
-              employee as a PDF and shown on their portal (My Warnings) for acknowledgement.
-            </DialogDescription>
+            {/* for screen readers only (the dialog needs a description) */}
+            <DialogDescription className="sr-only">Issue a warning to an employee</DialogDescription>
           </DialogHeader>
           {open && (
             <WarningForm
@@ -323,46 +327,6 @@ export function WarningsTab() {
       </Dialog>
 
       <WarningDetail id={detailId} can={can} onClose={() => setDetailId(null)} onChanged={load} onOpen={setDetailId} />
-    </div>
-  );
-}
-
-/** Employees in scope, searched on the server (GET /employees?search=). */
-function EmployeeSearch({ value, onChange }) {
-  const [q, setQ] = useState("");
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    let alive = true;
-    const t = setTimeout(() => {
-      axios
-        .get("/employees", { params: { search: q.trim() || undefined, limit: 50 } })
-        .then(({ data }) => alive && setList(data?.items ?? []))
-        .catch(() => alive && setList([]));
-    }, 250);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [q]);
-  const name = (e) => [e.first_name, e.last_name].filter(Boolean).join(" ");
-  const options = value && !list.some((e) => e.id === value.id) ? [value, ...list] : list;
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, code or e-mail…" />
-      <Select value={value?.id ?? ""} onValueChange={(id) => onChange(options.find((e) => e.id === id) ?? null)}>
-        <SelectTrigger>
-          <SelectValue placeholder="Choose the employee" />
-        </SelectTrigger>
-        <SelectContent className="max-h-72">
-          {options.length === 0 && <div className="text-muted-foreground p-2 text-xs">No employees found</div>}
-          {options.map((e) => (
-            <SelectItem key={e.id} value={e.id}>
-              {name(e)} · {e.employee_code}
-              {e.department ? ` · ${e.department}` : ""}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 }
@@ -416,16 +380,40 @@ function WarningForm({ onDone }) {
     if (!templateId && templates[0]) setTemplateId(templates[0].id);
   }, [templates, templateId]);
 
-  // Master Data > Warning types; the built-in list when the company has not set any up yet.
-  const typeOptions = meta?.types?.length
-    ? meta.types.map((t) => ({ value: t.id, label: t.name, master: true }))
-    : (meta?.default_types ?? []).map((t) => ({ value: `default:${t}`, label: t, master: false }));
+  // Master Data > Warning types (active ones); picking a type fills in its defaults
+  const types = meta?.types ?? [];
+  const chosenType = types.find((t) => t.id === typeId) ?? null;
+  const applySeverity = (v) => {
+    setSeverity(v);
+    setEscalation(
+      v === "Level 1"
+        ? "Level 2 warning on recurrence"
+        : v === "Level 2"
+          ? "Level 3 (final) warning and PIP on recurrence"
+          : "Termination proceedings on recurrence",
+    );
+    setPipLinked(v !== "Level 1");
+  };
+  const applyType = (id) => {
+    setTypeId(id);
+    setErrors((e) => ({ ...e, type: undefined }));
+    const t = types.find((x) => x.id === id);
+    if (!t) return;
+    setCategory(t.category || "");
+    if (t.severity) applySeverity(t.severity);
+    if (t.improvement_plan) setImprovementPlan(t.improvement_plan);
+    if (t.review_period_days) setReviewDate(addDays(today, t.review_period_days));
+    if (t.validity_months) setValidityMonths(String(t.validity_months));
+  };
   const template = templates.find((t) => t.id === templateId) ?? templates[0] ?? null;
 
   const validate = () => {
     const e = {};
     if (!employee) e.employee = "Choose the employee";
     if (!typeId) e.type = "Choose the warning type";
+    if (chosenType?.evidence_required && files.length === 0) {
+      e.evidence = `${chosenType.name} needs evidence: attach at least one file`;
+    }
     if (!category) e.category = "Choose the category";
     if (!incidentDate || incidentDate > today) e.incidentDate = "The incident date cannot be in the future";
     if (description.trim().length < 10) e.description = "Describe the incident (at least 10 characters)";
@@ -440,12 +428,11 @@ function WarningForm({ onDone }) {
   const submit = async () => {
     if (!validate()) return;
     setSaving(true);
-    const chosen = typeOptions.find((t) => t.value === typeId);
     try {
       const w = await warningApi.issue({
         employee_id: employee.id,
-        warning_type_id: chosen?.master ? chosen.value : null,
-        type: chosen?.label ?? "",
+        warning_type_id: chosenType?.id ?? null,
+        type: chosenType?.name ?? "",
         category,
         severity,
         incident_date: incidentDate,
@@ -483,27 +470,54 @@ function WarningForm({ onDone }) {
     <div className="space-y-4">
       <SectionTitle n={1} title="Employee & incident" />
       <Field label="Employee" required error={errors.employee}>
-        <EmployeeSearch value={employee} onChange={setEmployee} />
+        <EmployeeCombobox
+          value={employee?.id ?? ""}
+          invalid={Boolean(errors.employee)}
+          onChange={(id, e) => {
+            setEmployee(id ? e : null);
+            setErrors((x) => ({ ...x, employee: undefined }));
+          }}
+        />
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Field label="Warning type" required error={errors.type} hint={meta && !meta.types?.length ? "Add your own in Master Data > Warning types" : null}>
-          <Select value={typeId} onValueChange={setTypeId}>
+        <Field
+          label="Warning type"
+          required
+          error={errors.type}
+          hint={
+            meta && types.length === 0
+              ? "No active warning types: add them in Master Data > Warning types"
+              : chosenType
+                ? `Review in ${chosenType.review_period_days} days · on record ${chosenType.validity_months} months${chosenType.evidence_required ? " · evidence required" : ""}`
+                : "Fills in category, severity, plan and review date"
+          }
+        >
+          <Select value={typeId} onValueChange={applyType} disabled={!meta || types.length === 0}>
             <SelectTrigger>
-              <SelectValue placeholder="Choose" />
+              <SelectValue placeholder={meta ? "Select warning type" : "Loading types…"} />
             </SelectTrigger>
             <SelectContent>
-              {typeOptions.map((t) => (
-                <SelectItem key={t.value} value={t.value}>
-                  {t.label}
+              {types.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name} · {t.severity}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Category" required error={errors.category}>
-          <Select value={category} onValueChange={setCategory}>
+        <Field
+          label="Category"
+          required
+          error={errors.category}
+          hint={!chosenType ? "Comes from the warning type" : chosenType.category ? "Set by the warning type" : "This type has no category: choose one"}
+        >
+          <Select
+            value={category}
+            onValueChange={setCategory}
+            disabled={!chosenType || Boolean(chosenType.category)}
+          >
             <SelectTrigger>
-              <SelectValue placeholder="Choose" />
+              <SelectValue placeholder={chosenType ? "Choose" : "Select a warning type first"} />
             </SelectTrigger>
             <SelectContent>
               {(meta?.categories ?? []).map((t) => (
@@ -514,23 +528,10 @@ function WarningForm({ onDone }) {
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Severity" required>
-          <Select
-            value={severity}
-            onValueChange={(v) => {
-              setSeverity(v);
-              setEscalation(
-                v === "Level 1"
-                  ? "Level 2 warning on recurrence"
-                  : v === "Level 2"
-                    ? "Level 3 (final) warning and PIP on recurrence"
-                    : "Termination proceedings on recurrence",
-              );
-              setPipLinked(v !== "Level 1");
-            }}
-          >
+        <Field label="Severity" required hint={chosenType ? "Set by the warning type" : "Comes from the warning type"}>
+          <Select value={chosenType ? severity : ""} onValueChange={applySeverity} disabled>
             <SelectTrigger>
-              <SelectValue />
+              <SelectValue placeholder="Select a warning type first" />
             </SelectTrigger>
             <SelectContent>
               {(meta?.severities ?? ["Level 1", "Level 2", FINAL]).map((t) => (
@@ -550,13 +551,19 @@ function WarningForm({ onDone }) {
         <Field label="Incident details (appear in the letter)" required className="sm:col-span-3" error={errors.description}>
           <Textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        <Field label="Evidence" className="sm:col-span-3" error={fileError}>
+        <Field
+          label={chosenType?.evidence_required ? "Evidence (required for this type)" : "Evidence"}
+          required={Boolean(chosenType?.evidence_required)}
+          className="sm:col-span-3"
+          error={fileError || errors.evidence}
+        >
           <FilePicker
             files={files}
             label="Attach evidence"
             onChange={(next, error) => {
               setFiles(next);
               setFileError(error);
+              setErrors((x) => ({ ...x, evidence: undefined }));
             }}
           />
         </Field>
@@ -608,7 +615,7 @@ function WarningForm({ onDone }) {
         <div className="flex items-center gap-2 pt-6 text-sm">
           <Checkbox id="send" checked={sendEmail} onCheckedChange={(v) => setSendEmail(!!v)} />
           <Label htmlFor="send" className="font-normal">
-            E-mail the letter (PDF) to the employee's work e-mail
+            E-mail the letter (PDF) to the employee
           </Label>
         </div>
         {template && (

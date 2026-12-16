@@ -12,7 +12,6 @@ import {
   fmtDate,
   SeverityBadge,
   WarningStatusBadge,
-  WarningHistory,
   WarningFiles,
   FilePicker,
 } from "@/features/employees/components/WarningPieces";
@@ -233,7 +232,6 @@ function MyWarningDetail({ id, onChanged }) {
         )
       )}
 
-      <WarningHistory history={w.history} />
     </div>
   );
 }

@@ -12,9 +12,9 @@ import awardMasterApi from "@/api/awardApi";
 import { createOnboardingDocumentApi } from "@/features/recruitment/data/onboarding_document_adapter";
 import {
   createTerminationTypeApi,
-  createWarningTypeApi,
   createComplaintTypeApi,
 } from "@/features/exit/data/terminationTypeAdapter";
+import { WarningTypeMaster } from "@/features/organization/components/WarningTypeMaster";
 import {
   createPolicyCircularApi,
   loadPolicyCategories,
@@ -186,7 +186,6 @@ import {
   DOCUMENT_MASTER,
   AWARD_MASTER,
   TERMINATION_TYPE_MASTER,
-  WARNING_TYPE_MASTER,
   COMPLAINT_TYPE_MASTER,
   PAY_COMPONENTS,
   WEEKDAYS,
@@ -2042,7 +2041,6 @@ const policyCircularApi = createPolicyCircularApi();
 // Created once (module level) so MasterTable's useEffect doesn't reload on every render.
 const terminationTypeApi = createTerminationTypeApi();
 // Created once (module level) so MasterTable's useEffect doesn't reload on every render.
-const warningTypeApi = createWarningTypeApi();
 // Created once (module level) so MasterTable's useEffect doesn't reload on every render.
 const complaintTypeApi = createComplaintTypeApi();
 
@@ -2517,18 +2515,7 @@ function Masters() {
             />
           )}
 
-                   {tab === "warning" && (
-            <MasterTable
-              icon={AlertTriangle}
-              title="Warning Types"
-              desc="Categories used when issuing warnings"
-              prefix="WTY"
-              seed={WARNING_TYPE_MASTER}
-              addLabel="Add Warning Type"
-              api={warningTypeApi}
-              screen="warning-types"
-            />
-          )}
+          {tab === "warning" && <WarningTypeMaster screen="warning-types" />}
 
           {/* HIDDEN (go-live): Complaint types
           {tab === "complaint" && (
