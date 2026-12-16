@@ -31,7 +31,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { StepTrack, StepTrail } from "@/components/common/ApprovalSteps";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
 
 const PAGE_SIZE = 20;
@@ -42,6 +41,19 @@ const STATUS_TONE = {
   Approved: "border-primary/30 bg-primary/10 text-primary",
   Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
   Cancelled: "border-border bg-muted text-muted-foreground",
+};
+
+/** Look of each approval step: label, colours and icon. */
+const STEP_STATE = {
+  approved: { text: "Approved", tone: "border-primary/30 bg-primary/10 text-primary", icon: Check },
+  rejected: {
+    text: "Rejected",
+    tone: "border-destructive/30 bg-destructive/10 text-destructive",
+    icon: X,
+  },
+  cancelled: { text: "Cancelled", tone: "border-border bg-muted text-muted-foreground", icon: Ban },
+  current: { text: "Awaiting", tone: "border-gold/30 bg-gold/10 text-gold", icon: null },
+  waiting: { text: "Waiting", tone: "border-border bg-muted text-muted-foreground", icon: null },
 };
 
 /** The dialog opened by each row action. `run` returns the API call. */
@@ -123,7 +135,7 @@ function StepDot({ step, className }) {
 function stepMessage(step) {
   const role = step.role || "a role to be given this step";
   if (step.by)
-    return `${STEP_STATE[step.state].text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
+    return `${(STEP_STATE[step.state] ?? STEP_STATE.waiting).text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
   if (step.state === "current") return `Awaiting ${role}`;
   const text = (STEP_STATE[step.state] ?? STEP_STATE.waiting).text;
   return step.role ? `${text} · ${step.role}` : text;
@@ -324,7 +336,7 @@ function DetailDialog({ row, onClose }) {
               {h.remarks ? ` — “${h.remarks}”` : ""}
             </li>
           ))}
-        </StepTrail>
+        </ol>
       </DialogContent>
     </Dialog>
   );
