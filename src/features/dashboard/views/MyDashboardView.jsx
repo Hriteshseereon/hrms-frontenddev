@@ -1,31 +1,35 @@
 /**
- * Employee portal → My Dashboard. Server data only (the mobile app's dashboard shows the same cards):
+ * Employee portal → My Dashboard, laid out like the mobile app's Home tab. Server data only:
  * GET /me, /me/record (manager), /attendance/today + /attendance/my-summary, /leave/balances/me,
- * /me/payslips/months, /emp/movements (promotion), /documents/policies-circulars and the holiday calendars.
+ * /emp/movements (promotion), /documents/policies-circulars and the holiday calendars.
  * A card whose module is switched off for the employee is not shown and its endpoint is never called.
  *
- * Layout, in full-width rows so no row is left half empty: greeting header; KPIs + this month beside today's punch
- * card; quick actions; leave balance + upcoming holidays (sharing the row by how many leave types there are);
- * promotion; notices. Neutral surfaces; colour only for the primary button and attendance status.
+ * Order, as on mobile: the home card (photo, greeting, name, manager / employee ID pills, then today's punch status),
+ * My Overview (present, absent, average hours, overtime), quick actions, the holiday calendar, leave balance,
+ * promotion, notices. On wide screens two rows, both sides lined up and the same height: home card | My Overview +
+ * quick actions, then calendar | leave balance + promotion + notices; on phones one column in the mobile order.
+ * Neutral cards; colour only on icons and numbers that carry a meaning (present green, absent red, holidays orange …).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "@/lib/router";
 import {
-  AlarmClock,
   Award,
   Briefcase,
-  CalendarCheck2,
+  Calendar,
+  CalendarDays,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   FileText,
+  Fingerprint,
   FolderOpen,
-  History,
   Hourglass,
+  IdCard,
   LogIn,
   LogOut,
-  MessageSquareWarning,
+  MessageCircleMore,
   Plane,
   Sun,
   TriangleAlert,
@@ -42,7 +46,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { attendanceApi } from "@/api/attendanceApi";
 import { leaveApi } from "@/api/leaveApi";
-import { payrollRunApi } from "@/api/payrollRunApi";
 import { getMe, getMyRecord } from "@/api/meApi";
 import { resolveApiUrl } from "@/api/employeeApi";
 import SuperAdmin_policyCircular from "@/api/policy_circular";
@@ -50,13 +53,14 @@ import { api } from "@/services/api/client";
 import { canOpen, useCurrentUser } from "@/features/auth/data/auth-session";
 import { useModuleAccess } from "@/features/auth/data/module-access";
 import { useDisplayRole } from "@/features/auth/data/session-store";
-import { fmtDay, money } from "@/features/employees/components/MyRecordTabs";
+import { fmtDay } from "@/features/employees/components/MyRecordTabs";
 import { loadEmployeeHolidays } from "@/features/organization/data/employeeHolidayAdapter";
 
 const num = (v) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
+const oneDecimal = (v) => (num(v) == null ? null : Number(v).toFixed(1));
 const round = (v) => Math.round(v * 100) / 100;
-const hours = (v) => (num(v) == null ? "—" : `${Number(v).toFixed(1)}h`);
 const up = (v) => String(v ?? "").toUpperCase();
+const pad = (n) => String(n).padStart(2, "0");
 const initials = (name) =>
   String(name ?? "")
     .split(/\s+/)
@@ -64,8 +68,7 @@ const initials = (name) =>
     .slice(0, 2)
     .map((w) => w[0].toUpperCase())
     .join("") || "?";
-const isoOf = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const isoOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
@@ -76,15 +79,19 @@ const monthName = (period) => {
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, 1) : new Date();
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 };
-/** Days from today to a YYYY-MM-DD date: "Today", "Tomorrow", "In 10 days". */
-const daysAway = (isoDate) => {
+/** Whole days from today to a YYYY-MM-DD date (negative = in the past). */
+const dayDiff = (isoDate) => {
   const [y, m, d] = String(isoDate).split("-").map(Number);
   const now = new Date();
-  const diff = Math.round(
+  return Math.round(
     (new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) /
       86_400_000,
   );
-  return diff <= 0 ? "Today" : diff === 1 ? "Tomorrow" : `In ${diff} days`;
+};
+/** "today", "tomorrow", "in 10 days" (the holiday panel's subtitle). */
+const daysAway = (isoDate) => {
+  const diff = dayDiff(isoDate);
+  return diff <= 0 ? "today" : diff === 1 ? "tomorrow" : `in ${diff} days`;
 };
 
 /** "09:30:00" → "09:30 am"; an ISO date-time → its local time. */
@@ -97,6 +104,95 @@ function fmtTime(v) {
     ? String(v)
     : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+/** The current time, refreshed every 15 seconds. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return now;
+}
+/** "12:08 PM" → { main: "12:08", suffix: "PM" } (any locale's am / pm marker). */
+function splitTime(d) {
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const m = /^(.*?)\s*([AaPp]\.?\s?[Mm]\.?)$/.exec(t);
+  return m
+    ? { main: m[1], suffix: m[2].replace(/[.\s]/g, "").toUpperCase() }
+    : { main: t, suffix: "" };
+}
+/** Minutes after midnight of "09:00", "09:00:00" or a date-time; null when there is no time in it. */
+const minutesOf = (v) => {
+  const m = /(\d{1,2}):(\d{2})/.exec(String(v ?? ""));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const span = (mins) =>
+  mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ""}` : `${mins}m`;
+/** Where now is inside today's shift: { ratio 0..1, label "Starts in 1h 10m" / "4h 12m left" / "Shift over" }. */
+function shiftProgress(shift, now) {
+  const start = minutesOf(shift?.start);
+  let end = minutesOf(shift?.end);
+  if (start == null || end == null) return null;
+  if (end <= start) end += 1440; // night shift
+  let cur = now.getHours() * 60 + now.getMinutes();
+  if (cur < start && cur + 1440 <= end) cur += 1440; // after midnight, still inside a night shift
+  const ratio = Math.min(1, Math.max(0, (cur - start) / (end - start)));
+  const label =
+    cur < start
+      ? `Starts in ${span(start - cur)}`
+      : cur >= end
+        ? "Shift over"
+        : `${span(end - cur)} left`;
+  return { ratio, label };
+}
+
+/**
+ * Fixed colours for icons and numbers that carry a meaning (the mobile app's ui/tones.js): ink, soft background
+ * and a bar fill, in light and dark mode. Full class names, so Tailwind keeps them.
+ */
+const TONES = {
+  green: {
+    ink: "text-emerald-700 dark:text-emerald-400",
+    soft: "bg-emerald-50 dark:bg-emerald-500/15",
+    fill: "bg-emerald-700 dark:bg-emerald-400",
+  },
+  red: {
+    ink: "text-red-600 dark:text-red-400",
+    soft: "bg-red-50 dark:bg-red-500/15",
+    fill: "bg-red-600 dark:bg-red-400",
+  },
+  orange: {
+    ink: "text-orange-700 dark:text-orange-400",
+    soft: "bg-orange-50 dark:bg-orange-500/15",
+    fill: "bg-orange-700 dark:bg-orange-400",
+  },
+  blue: {
+    ink: "text-blue-700 dark:text-blue-400",
+    soft: "bg-blue-50 dark:bg-blue-500/15",
+    fill: "bg-blue-700 dark:bg-blue-400",
+  },
+  violet: {
+    ink: "text-violet-600 dark:text-violet-400",
+    soft: "bg-violet-50 dark:bg-violet-500/15",
+    fill: "bg-violet-600 dark:bg-violet-400",
+  },
+  teal: {
+    ink: "text-teal-700 dark:text-teal-400",
+    soft: "bg-teal-50 dark:bg-teal-500/15",
+    fill: "bg-teal-700 dark:bg-teal-400",
+  },
+  gold: {
+    ink: "text-amber-700 dark:text-amber-300",
+    soft: "bg-amber-50 dark:bg-amber-500/15",
+    fill: "bg-amber-700 dark:bg-amber-300",
+  },
+  slate: {
+    ink: "text-slate-600 dark:text-slate-300",
+    soft: "bg-slate-100 dark:bg-slate-500/20",
+    fill: "bg-slate-600 dark:bg-slate-300",
+  },
+};
 
 /**
  * GET /leave/balances/me ({ data: [...] }) → { name, code, entitled, used, pending, available } per type, as on mobile.
@@ -129,17 +225,6 @@ function errorText(err, fallback) {
   return typeof detail === "string" && detail ? detail : err?.userMessage || fallback;
 }
 
-/** 404 until HR publishes the first payslip on some backend versions: that just means "none yet". */
-async function loadPayslipMonths(employeeId) {
-  try {
-    const data = await payrollRunApi.myPayslipMonths(employeeId);
-    return data?.items ?? (Array.isArray(data) ? data : []);
-  } catch (e) {
-    if (e?.response?.status === 404) return [];
-    throw e;
-  }
-}
-
 async function loadNotices() {
   const { data } = await SuperAdmin_policyCircular.getAll({
     page: 1,
@@ -154,33 +239,23 @@ async function loadNotices() {
 /* Building blocks                                                     */
 /* ------------------------------------------------------------------ */
 
-function LiveClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 15_000);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <div className="text-4xl font-semibold tracking-tight tabular-nums">
-      {now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-    </div>
-  );
-}
-
-/** A card with a title row (optional subtitle and link) and a body. */
+/**
+ * A card with a title row (optional subtitle and link) and a body (the mobile DashPanel). A flex column, so a body
+ * with `flex-1` can fill a card that is stretched to the height of its row.
+ */
 function Panel({ title, subtitle, to, action, className = "", children }) {
   return (
-    <Card className={`shadow-card ${className}`}>
-      <CardContent className="p-5">
-        <div className="mb-4 flex items-start justify-between gap-3">
+    <Card className={`shadow-card flex flex-col rounded-2xl ${className}`}>
+      <CardContent className="flex flex-1 flex-col p-5">
+        <div className="mb-3.5 flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold">{title}</h2>
+            <h2 className="text-[15px] font-bold">{title}</h2>
             {subtitle && <p className="text-muted-foreground mt-0.5 text-xs">{subtitle}</p>}
           </div>
           {to && action ? (
             <Link
               href={to}
-              className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-0.5 text-xs font-medium transition"
+              className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center gap-0.5 text-[12.5px] font-semibold transition"
             >
               {action} <ChevronRight className="h-3.5 w-3.5" />
             </Link>
@@ -192,54 +267,73 @@ function Panel({ title, subtitle, to, action, className = "", children }) {
   );
 }
 
-function InfoChip({ icon: Icon, label, value }) {
+/** A soft filled pill in the home card: icon and value (Manager, Employee ID). Hidden when there is no value. */
+function InfoPill({ icon: Icon, label, value }) {
+  if (!value) return null;
   return (
-    <span className="border-border bg-card inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs">
-      <Icon className="text-muted-foreground h-3.5 w-3.5" />
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{value}</span>
+    <span
+      title={`${label}: ${value}`}
+      className="bg-muted inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold"
+    >
+      <Icon className="text-primary h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">{value}</span>
     </span>
   );
 }
 
-function Kpi({ label, value, sub, icon: Icon, to }) {
+/** Check in / Check out: tinted icon, label, time. */
+function TimeBox({ icon: Icon, tone, label, value }) {
+  const t = TONES[tone];
   return (
-    <Link href={to} className="group block h-full">
-      <Card className="shadow-card group-hover:border-primary/40 h-full transition">
-        <CardContent className="flex items-start gap-3 p-4">
-          <div className="bg-primary/10 text-primary grid h-10 w-10 shrink-0 place-items-center rounded-lg">
-            <Icon className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-muted-foreground text-xs font-medium">{label}</div>
-            <div className="mt-0.5 text-2xl font-bold tracking-tight tabular-nums">{value}</div>
-            {sub && <div className="text-muted-foreground mt-0.5 truncate text-xs">{sub}</div>}
-          </div>
-        </CardContent>
-      </Card>
+    <div className="bg-background border-border flex items-center gap-2 rounded-xl border px-2.5 py-2">
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ${t.soft} ${t.ink}`}>
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <div className="min-w-0">
+        <div className="text-muted-foreground truncate text-[11px]">{label}</div>
+        <div className="truncate text-sm font-extrabold tabular-nums">{value}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A My Overview card: neutral background, the label with a tinted icon bubble, the big number (with its unit) and an
+ * optional bar (share of the working days) in the tone colour, and a short note. Opens My Attendance.
+ */
+function OverviewTile({ icon: Icon, tone, label, value, unit, ratio, note, to }) {
+  // Also the leave summary tiles (Available / Used / On hold / Total), which open My Leave.
+  const t = TONES[tone];
+  const shown = value != null && value !== "";
+  return (
+    <Link
+      href={to}
+      className="bg-background border-border hover:border-primary/40 block space-y-1 rounded-2xl border p-3 transition"
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold">{label}</span>
+        <span
+          className={`grid h-[26px] w-[26px] shrink-0 place-items-center rounded-full ${t.soft} ${t.ink}`}
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
+      </div>
+      <div className={`truncate text-2xl font-extrabold tracking-tight tabular-nums ${t.ink}`}>
+        {shown ? value : "—"}
+        {shown && unit ? <span className="text-[12.5px] font-bold">{unit}</span> : null}
+      </div>
+      {ratio != null ? (
+        <div className="bg-muted h-[5px] overflow-hidden rounded-full">
+          <div
+            className={`h-full rounded-full ${t.fill}`}
+            style={{ width: `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%` }}
+          />
+        </div>
+      ) : null}
+      {note ? (
+        <div className="text-muted-foreground truncate text-[11px] font-medium">{note}</div>
+      ) : null}
     </Link>
-  );
-}
-
-function MonthStat({ icon: Icon, tone = "text-muted-foreground", label, value }) {
-  return (
-    <div className="bg-muted/40 rounded-lg px-4 py-3">
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        <Icon className={`h-3.5 w-3.5 ${tone}`} /> {label}
-      </div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value ?? "—"}</div>
-    </div>
-  );
-}
-
-function TimeBox({ icon: Icon, label, value }) {
-  return (
-    <div className="border-border rounded-lg border px-3 py-2.5">
-      <div className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        <Icon className="h-3.5 w-3.5" /> {label}
-      </div>
-      <div className="mt-0.5 text-base font-semibold tabular-nums">{value}</div>
-    </div>
   );
 }
 
@@ -247,8 +341,12 @@ function TimeBox({ icon: Icon, label, value }) {
 /* Cards                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Today's punch status (GET /attendance/today) with a link to the punch card on My Attendance. */
-function TodayCard({ query }) {
+/**
+ * Today's punch status (GET /attendance/today), the lower half of the home card: the date, the time with the status
+ * pill, where now is in the shift, check in / check out and a link to the punch card on My Attendance.
+ */
+function TodaySection({ query }) {
+  const now = useNow();
   const t = query.data;
   const punchedIn = Boolean(t?.is_punched_in);
   const punches = t?.today_punches ?? [];
@@ -260,80 +358,266 @@ function TodayCard({ query }) {
   const missed = t?.missed_punch_outs?.length ?? 0;
   const status = punchedIn ? "Checked in" : t?.locked ? "Locked" : "Not checked in";
   const statusTone = punchedIn
-    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+    ? `${TONES.green.soft} ${TONES.green.ink}`
     : t?.locked
-      ? "border-gold/40 bg-gold/15 text-gold"
-      : "border-border bg-muted text-muted-foreground";
+      ? "bg-gold/15 text-gold"
+      : "bg-muted text-muted-foreground";
+  const time = splitTime(now);
+  const progress = shiftProgress(t?.shift, now);
   return (
-    <Card className="shadow-card h-full">
-      <CardContent className="flex h-full flex-col gap-4 p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="text-[15px] font-semibold">Today</h2>
-            <p className="text-muted-foreground mt-0.5 text-xs">
-              {new Date().toLocaleDateString(undefined, {
-                weekday: "long",
-                day: "numeric",
-                month: "short",
-              })}
-            </p>
+    <div className="space-y-3.5">
+      <div className="space-y-0.5">
+        <div className="text-muted-foreground flex items-center gap-1.5 text-[12.5px] font-semibold">
+          <CalendarDays className="text-primary h-3.5 w-3.5" />
+          <span className="truncate">
+            Today ·{" "}
+            {now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}
+          </span>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <div className="flex flex-1 items-end gap-1.5">
+            <span className="text-4xl leading-[42px] font-extrabold tracking-tight tabular-nums">
+              {time.main}
+            </span>
+            {time.suffix && (
+              <span className="text-muted-foreground mb-1.5 text-sm font-bold">{time.suffix}</span>
+            )}
           </div>
           {!query.isLoading && !query.error && (
-            <Badge variant="outline" className={`gap-1.5 ${statusTone}`}>
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${punchedIn ? "bg-emerald-500" : "bg-muted-foreground/60"}`}
-              />
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ${statusTone}`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
               {status}
-            </Badge>
+            </span>
           )}
         </div>
+      </div>
 
-        <LiveClock />
+      {t?.shift ? (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[13px]">
+            <Briefcase className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate font-semibold">{t.shift.name}</span>
+            {progress && (
+              <span className="text-muted-foreground shrink-0 text-xs font-semibold">
+                {progress.label}
+              </span>
+            )}
+          </div>
+          {progress && (
+            <div className="bg-muted h-2 overflow-hidden rounded-full">
+              <div
+                className="bg-primary h-full rounded-full"
+                style={{ width: `${Math.round(progress.ratio * 100)}%` }}
+              />
+            </div>
+          )}
+          <div className="text-muted-foreground flex justify-between text-[11.5px]">
+            <span>{fmtTime(t.shift.start)}</span>
+            <span>{fmtTime(t.shift.end)}</span>
+          </div>
+        </div>
+      ) : null}
 
-        {query.isLoading ? (
-          <Skeleton className="h-16 w-full rounded-lg" />
-        ) : query.error ? (
-          <p className="text-destructive text-sm">
-            {errorText(query.error, "Could not load today’s status.")}
-          </p>
+      {query.isLoading ? (
+        <Skeleton className="h-[52px] w-full rounded-xl" />
+      ) : query.error ? (
+        <p className="text-destructive text-sm">
+          {errorText(query.error, "Could not load today’s status.")}
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5">
+          <TimeBox icon={LogIn} tone="green" label="Check in" value={checkIn} />
+          <TimeBox
+            icon={LogOut}
+            tone="orange"
+            label="Check out"
+            value={punchedIn ? "—" : fmtTime(lastOut?.out_time)}
+          />
+        </div>
+      )}
+
+      {missed ? (
+        <Link
+          href="/emp/attendance"
+          className="bg-gold/15 text-gold flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold transition hover:opacity-90"
+        >
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+          <span className="flex-1">
+            {missed} missed punch-out{missed > 1 ? "s" : ""} — regularise
+          </span>
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Link>
+      ) : null}
+
+      <Button
+        asChild
+        variant={punchedIn ? "outline" : "default"}
+        className="h-[42px] w-full rounded-xl text-[15px]"
+      >
+        <Link href="/emp/attendance">
+          <Fingerprint className="h-[18px] w-[18px]" />
+          {punchedIn ? "Go to punch out" : "Go to punch in"}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Holiday calendar (the mobile HolidayMonth): a tinted month header, holiday dates filled orange, today ringed in the
+ * brand colour, Sat / Sun dimmed (week off), a small legend, and that month's holidays listed under the grid with an
+ * "In N days" pill.
+ */
+const DOW = ["M", "T", "W", "T", "F", "S", "S"];
+
+function HolidayMonth({ holidays }) {
+  const [cursor, setCursor] = useState(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const byDate = useMemo(() => {
+    const map = new Map();
+    holidays.forEach((h) => map.set(h.from, [...(map.get(h.from) ?? []), h]));
+    return map;
+  }, [holidays]);
+  const mark = TONES.orange;
+  const todayIso = isoOf(new Date());
+
+  const year = cursor.getFullYear();
+  const month = cursor.getMonth();
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7; // Monday first
+  const days = new Date(year, month + 1, 0).getDate();
+  const cells = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  const prefix = `${year}-${pad(month + 1)}`;
+  const inMonth = holidays.filter((h) => String(h.from).startsWith(prefix));
+  const shift = (dir) => setCursor(new Date(year, month + dir, 1));
+
+  return (
+    <div className="space-y-3">
+      <div className={`flex items-center gap-2 rounded-xl p-1.5 ${mark.soft}`}>
+        <button
+          type="button"
+          onClick={() => shift(-1)}
+          aria-label="Previous month"
+          className={`bg-card grid h-[30px] w-[30px] place-items-center rounded-lg transition hover:opacity-80 ${mark.ink}`}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <span className={`flex-1 text-center text-[14.5px] font-extrabold ${mark.ink}`}>
+          {cursor.toLocaleDateString(undefined, { month: "long" })} {year}
+        </span>
+        <button
+          type="button"
+          onClick={() => shift(1)}
+          aria-label="Next month"
+          className={`bg-card grid h-[30px] w-[30px] place-items-center rounded-lg transition hover:opacity-80 ${mark.ink}`}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div>
+        <div className="grid grid-cols-7">
+          {DOW.map((d, i) => (
+            <span
+              key={`${d}${i}`}
+              className={`pb-1.5 text-center text-[11.5px] font-bold ${i > 4 ? mark.ink : "text-muted-foreground"}`}
+            >
+              {d}
+            </span>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {cells.map((day, i) => {
+            if (!day) return <span key={`blank-${i}`} />;
+            const iso = `${prefix}-${pad(day)}`;
+            const hol = byDate.get(iso);
+            const today = iso === todayIso;
+            const weekend = i % 7 > 4;
+            const names = hol ? hol.map((h) => h.name).join(", ") : "";
+            return (
+              <div key={iso} className="flex justify-center py-[3px]">
+                <span
+                  title={names || undefined}
+                  aria-label={`${day}${names ? `, ${names}` : ""}${today ? ", today" : ""}`}
+                  className={`grid h-[34px] w-[34px] place-items-center rounded-full text-[13px] tabular-nums ${
+                    hol
+                      ? `${mark.fill} font-extrabold text-white dark:text-[#1C1007]`
+                      : today
+                        ? "border-primary bg-primary/10 text-primary border-[1.5px] font-extrabold"
+                        : weekend
+                          ? "text-muted-foreground font-medium"
+                          : "font-medium"
+                  }`}
+                >
+                  {day}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="text-muted-foreground flex justify-center gap-4 pt-2 text-[11.5px]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2.5 w-2.5 rounded-full ${mark.fill}`} /> Holiday
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="border-primary bg-primary/10 h-2.5 w-2.5 rounded-full border-[1.5px]" />{" "}
+            Today
+          </span>
+        </div>
+      </div>
+
+      <div className="border-border space-y-2.5 border-t pt-3">
+        {inMonth.length ? (
+          inMonth.map((h) => {
+            const d = new Date(`${h.from}T00:00:00`);
+            const diff = dayDiff(h.from);
+            const when =
+              diff < 0
+                ? "Passed"
+                : diff === 0
+                  ? "Today"
+                  : diff === 1
+                    ? "Tomorrow"
+                    : `In ${diff} days`;
+            return (
+              <div key={`${h.id}-${h.from}`} className="flex items-center gap-3">
+                <div
+                  className={`grid h-[42px] w-[42px] shrink-0 place-content-center rounded-xl text-center ${mark.soft} ${mark.ink}`}
+                >
+                  <div className="text-[15px] leading-none font-extrabold">{d.getDate()}</div>
+                  <div className="mt-0.5 text-[9px] font-bold uppercase">
+                    {d.toLocaleDateString(undefined, { weekday: "short" })}
+                  </div>
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13.5px] font-semibold">{h.name}</div>
+                  <div className="text-muted-foreground truncate text-xs">
+                    {[h.type, h.paid ? "Paid" : "Unpaid"].filter(Boolean).join(" · ")}
+                  </div>
+                </div>
+                {when === "Passed" ? (
+                  <span className="text-muted-foreground shrink-0 text-xs font-semibold">
+                    {when}
+                  </span>
+                ) : (
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-bold ${mark.soft} ${mark.ink}`}
+                  >
+                    {when}
+                  </span>
+                )}
+              </div>
+            );
+          })
         ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <TimeBox icon={LogIn} label="Check in" value={checkIn} />
-            <TimeBox
-              icon={LogOut}
-              label="Check out"
-              value={punchedIn ? "—" : fmtTime(lastOut?.out_time)}
-            />
-          </div>
+          <p className="text-muted-foreground text-[13px]">No holidays this month.</p>
         )}
-
-        {t?.shift ? (
-          <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            <Briefcase className="h-3.5 w-3.5" />
-            <span>
-              {t.shift.name} · {fmtTime(t.shift.start)} – {fmtTime(t.shift.end)}
-            </span>
-          </div>
-        ) : null}
-
-        {missed ? (
-          <Link
-            href="/emp/attendance"
-            className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 transition hover:bg-amber-500/15 dark:text-amber-300"
-          >
-            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-            <span className="flex-1">
-              {missed} missed punch-out{missed > 1 ? "s" : ""} — regularise
-            </span>
-            <ChevronRight className="h-3.5 w-3.5" />
-          </Link>
-        ) : null}
-
-        <Button asChild variant={punchedIn ? "outline" : "default"} className="mt-auto w-full">
-          <Link href="/emp/attendance">{punchedIn ? "Go to punch out" : "Go to punch in"}</Link>
-        </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
@@ -352,12 +636,12 @@ function promotionsOf(movements) {
 }
 
 /** The promotion card. Hidden when there is no promotion. */
-function PromotionCard({ done, live }) {
+function PromotionCard({ done, live, className = "" }) {
   if (!done && !live) return null;
   const grade = (p) =>
     p.from_grade || p.to_grade ? `${p.from_grade ?? "—"} → ${p.to_grade ?? "—"}` : "";
   return (
-    <Panel title="Promotion" to="/emp/movements" action="Open">
+    <Panel title="Promotion" to="/emp/movements" action="Open" className={className}>
       <div className="space-y-3">
         {done ? (
           <div className="flex items-start gap-3">
@@ -400,76 +684,75 @@ function PromotionCard({ done, live }) {
   );
 }
 
-/** Columns for the leave cards and holiday tiles by how many there are, so a row is never left half empty. */
+/** Columns for the leave cards by how many there are, so a row is never left half empty. */
 const LEAVE_GRID = {
   1: "grid-cols-1",
   2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-3",
+  3: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
   4: "grid-cols-1 sm:grid-cols-2",
-  6: "grid-cols-1 sm:grid-cols-3",
-};
-const HOLIDAY_GRID_WIDE = {
-  1: "grid-cols-1",
-  2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-3",
-  4: "grid-cols-1 sm:grid-cols-2",
-};
-const HOLIDAY_GRID_FULL = {
-  1: "grid-cols-1",
-  2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-3",
-  4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  6: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
 };
 
-function LeaveCard({ line: l }) {
+/** A ring filled to `ratio` (0..1) in the brand colour, with `children` in the middle. */
+function Ring({ ratio, children }) {
+  const r = 40;
+  const length = 2 * Math.PI * r;
+  const share = Math.min(1, Math.max(0, ratio || 0));
   return (
-    <div className="border-border space-y-2.5 rounded-lg border p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium">{l.name}</span>
-        {l.code && (
-          <span className="text-muted-foreground text-[11px] font-semibold">{l.code}</span>
+    <div className="relative h-[88px] w-[88px] shrink-0">
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-muted" />
+        {share > 0 && (
+          <circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={length}
+            strokeDashoffset={length * (1 - share)}
+            className="stroke-primary"
+          />
         )}
-      </div>
-      <div className="flex items-baseline gap-1">
-        <span className="text-2xl font-bold tabular-nums">{round(l.available)}</span>
-        <span className="text-muted-foreground text-xs">
-          {l.entitled ? `of ${round(l.entitled)} left` : "left"}
-        </span>
-      </div>
-      <Progress value={l.entitled ? (l.available / l.entitled) * 100 : 0} className="h-1.5" />
-      <div className="text-muted-foreground text-xs">
-        {round(l.used)} used{l.pending ? ` · ${round(l.pending)} on hold` : ""}
-      </div>
+      </svg>
+      <div className="absolute inset-0 grid place-content-center text-center">{children}</div>
     </div>
   );
 }
 
-/** One holiday: date chip, name, weekday · type · paid, and how far away it is. `boxed` draws it as a tile. */
-function HolidayRow({ holiday: h, boxed = false }) {
-  const d = new Date(`${h.from}T00:00:00`);
+/**
+ * One leave type: a ring of the days left out of the entitlement, then name + code, days left and used / on hold.
+ * The card grows with its grid row, its content centred, so a tall leave panel has no blank space at the bottom.
+ */
+function LeaveCard({ line: l }) {
   return (
-    <div
-      className={`flex items-center gap-3 ${boxed ? "border-border rounded-lg border p-3" : ""}`}
-    >
-      <div className="bg-gold/15 text-gold w-11 shrink-0 rounded-lg py-1.5 text-center">
-        <div className="text-base leading-none font-bold">{d.getDate()}</div>
-        <div className="mt-0.5 text-[10px] font-semibold uppercase">
-          {d.toLocaleDateString(undefined, { month: "short" })}
+    <div className="border-border flex items-center gap-4 rounded-xl border p-4">
+      <Ring ratio={l.entitled ? l.available / l.entitled : 0}>
+        <div className="text-2xl leading-none font-extrabold tabular-nums">
+          {round(l.available)}
+        </div>
+        <div className="text-muted-foreground mt-0.5 text-[10px] font-semibold">
+          {l.entitled ? `of ${round(l.entitled)}` : "left"}
+        </div>
+      </Ring>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-start justify-between gap-2">
+          <span className="text-sm font-semibold">{l.name}</span>
+          {l.code && (
+            <span className="text-muted-foreground mt-0.5 text-[10.5px] font-bold">{l.code}</span>
+          )}
+        </div>
+        <div className="text-[13px]">
+          <span className="font-bold tabular-nums">{round(l.available)}</span>
+          <span className="text-muted-foreground">
+            {l.entitled ? ` of ${round(l.entitled)} days left` : " days left"}
+          </span>
+        </div>
+        <div className="text-muted-foreground text-xs">
+          {round(l.used)} used{l.pending ? ` · ${round(l.pending)} on hold` : ""}
         </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium">{h.name}</div>
-        <div className="text-muted-foreground truncate text-xs">
-          {[
-            d.toLocaleDateString(undefined, { weekday: "long" }),
-            h.type,
-            h.paid ? "Paid" : "Unpaid",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
-      </div>
-      <span className="text-muted-foreground shrink-0 text-xs">{daysAway(h.from)}</span>
     </div>
   );
 }
@@ -492,7 +775,6 @@ function EmpDashboard() {
   const ready = Boolean(employeeId);
   const attendanceOn = ready && can("/emp/attendance");
   const leaveOn = ready && can("/emp/leave");
-  const payOn = ready && can("/emp/payslips");
   const holidaysOn = can("/emp/holidays");
   const noticesOn = can("/emp/notices");
 
@@ -513,11 +795,6 @@ function EmpDashboard() {
     queryKey: ["emp-dashboard", "leave-balances"],
     queryFn: () => leaveApi.getMyBalances(),
     enabled: leaveOn,
-  });
-  const payslips = useQuery({
-    queryKey: ["emp-dashboard", "payslip-months", employeeId],
-    queryFn: () => loadPayslipMonths(employeeId),
-    enabled: payOn,
   });
   const record = useQuery({
     queryKey: ["emp-dashboard", "record-job"],
@@ -541,132 +818,108 @@ function EmpDashboard() {
   });
 
   const name = profile?.full_name || user.name || "";
-  const firstName = name.split(" ")[0];
   const subtitle =
-    [profile?.designation, profile?.department, profile?.branch_name].filter(Boolean).join(" · ") ||
+    [profile?.designation, profile?.department].filter(Boolean).join(" · ") ||
     profile?.company_name ||
     roleLabel;
   const photo = resolveApiUrl(profile?.profile_photo_url);
   const rec = record.data?.record ?? record.data;
   const managerName = rec?.reporting_manager?.name ?? null;
+  const employeeCode = profile?.employee_code ?? null;
   const s = summary.data;
+  const workDays = num(s?.working_days);
 
-  const leave = balanceLines(balances.data);
+  const leave = leaveOn ? balanceLines(balances.data) : [];
   const leaveTotal = leave.reduce((sum, l) => sum + l.entitled, 0);
-  const leaveUsed = leave.reduce((sum, l) => sum + l.used + l.pending, 0);
-
-  const lastPaid = [...(payslips.data ?? [])].sort((a, b) =>
-    String(b.month).localeCompare(String(a.month)),
-  )[0];
+  const leaveUsed = leave.reduce((sum, l) => sum + l.used, 0);
+  const leavePending = leave.reduce((sum, l) => sum + l.pending, 0);
+  const leaveLeft = leaveTotal - leaveUsed - leavePending;
+  const leaveGrid = LEAVE_GRID[leave.length] ?? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
 
   const todayIso = isoOf(new Date());
-  const upcoming = (holidays.data ?? []).filter((h) => (h.to ?? h.from) >= todayIso).slice(0, 4);
+  const nextHoliday = (holidays.data ?? []).find((h) => (h.to ?? h.from) >= todayIso);
   const noticeList = noticesOn ? (notices.data ?? []) : [];
-
-  const actions = [
-    { label: "Apply leave", to: "/emp/leave", icon: Plane },
-    { label: "Attendance", to: "/emp/attendance", icon: History },
-    { label: "Regularise", to: "/emp/attendance", icon: Clock },
-    { label: "Timesheets", to: "/emp/timesheets", icon: FileText },
-    { label: "Payslips", to: "/emp/payslips", icon: Wallet },
-    { label: "Holidays", to: "/emp/holidays", icon: Sun },
-    { label: "Documents", to: "/emp/profile", icon: FolderOpen },
-    { label: "Grievance", to: "/emp/complaints", icon: MessageSquareWarning },
-  ].filter((a) => can(a.to));
-
-  const kpis = [
-    attendanceOn && {
-      label: "Present days",
-      value: s ? String(s.present_days ?? 0) : "—",
-      sub: s ? `${s.absent_days ?? 0} absent · ${s.leave_days ?? 0} leave` : undefined,
-      icon: CalendarCheck2,
-      to: "/emp/attendance",
-    },
-    leaveOn && {
-      label: "Leave balance",
-      value: leave.length ? `${round(leaveTotal - leaveUsed)} days` : "—",
-      sub: leave.length ? `${round(leaveUsed)} of ${round(leaveTotal)} used` : undefined,
-      icon: Plane,
-      to: "/emp/leave",
-    },
-    payOn && {
-      label: "Last net pay",
-      value: lastPaid?.net_pay != null ? money(lastPaid.net_pay) : "—",
-      sub: lastPaid ? (lastPaid.label ?? lastPaid.month) : "No processed payroll yet",
-      icon: Wallet,
-      to: "/emp/payslips",
-    },
-  ].filter(Boolean);
-
-  const hasTopRow = attendanceOn || kpis.length > 0;
   const promotion = promotionsOf(movements.data);
 
-  // Leave cards and holidays share one row. One leave type leaves most of the row free, so the holidays take ⅔
-  // (as tiles); with more types the leave cards take ⅔ and the holidays list ⅓. Alone, either takes the full row.
-  const leaveShown = leaveOn && leave.length > 0;
-  const holidayCount = upcoming.length;
-  const holidayTiles = !leaveShown || leave.length === 1;
-  const leaveSpan = !holidaysOn
-    ? "lg:col-span-3"
-    : leave.length === 1
-      ? "lg:col-span-1"
-      : "lg:col-span-2";
-  const holidaySpan = !leaveShown
-    ? "lg:col-span-3"
-    : leave.length === 1
-      ? "lg:col-span-2"
-      : "lg:col-span-1";
-  const leaveGrid = LEAVE_GRID[leave.length] ?? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
-  const holidayGrid =
-    (!leaveShown ? HOLIDAY_GRID_FULL : HOLIDAY_GRID_WIDE)[holidayCount] ?? "grid-cols-1";
+  const actions = [
+    { label: "Apply leave", to: "/emp/leave", icon: Plane, tone: "orange" },
+    { label: "History", to: "/emp/attendance", icon: Calendar, tone: "blue" },
+    { label: "Regularise", to: "/emp/attendance", icon: Clock, tone: "teal" },
+    { label: "Timesheets", to: "/emp/timesheets", icon: FileText, tone: "slate" },
+    { label: "Payslips", to: "/emp/payslips", icon: Wallet, tone: "violet" },
+    { label: "Holidays", to: "/emp/holidays", icon: Sun, tone: "gold" },
+    { label: "Documents", to: "/emp/profile", icon: FolderOpen, tone: "blue" },
+    { label: "Grievance", to: "/emp/complaints", icon: MessageCircleMore, tone: "teal" },
+  ].filter((a) => can(a.to));
+
+  // Two rows on wide screens, each lined up at the top with both sides stretched to the same height (the last card
+  // of a stack grows): home card | My Overview + quick actions, then the holiday calendar | leave balance, promotion
+  // and notices. On phones it is one column in the mobile order.
+  const upperRight = attendanceOn || actions.length > 0;
+  const lowerRight =
+    leave.length > 0 || Boolean(promotion.done || promotion.live) || noticeList.length > 0;
+  const stack = "flex flex-col gap-6 [&>*:last-child]:flex-1";
 
   return (
     <div className="space-y-6">
-      {/* Greeting */}
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex min-w-0 flex-1 items-center gap-4">
-          <Avatar className="border-border h-12 w-12 shrink-0 border sm:h-14 sm:w-14">
-            {photo && <AvatarImage src={photo} alt={name} />}
-            <AvatarFallback className="bg-muted text-foreground text-lg font-semibold">
-              {initials(name)}
-            </AvatarFallback>
-          </Avatar>
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
-              {greeting()}
-              {firstName ? `, ${firstName}` : ""}
-            </h1>
-            {subtitle && <p className="text-muted-foreground mt-0.5 text-sm">{subtitle}</p>}
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <InfoChip icon={Clock} label="Shift" value={today.data?.shift?.name ?? "—"} />
-          <InfoChip icon={UserRound} label="Manager" value={managerName ?? "—"} />
-        </div>
-      </div>
-
       {!linked && (
-        <Card className="shadow-card">
+        <Card className="shadow-card rounded-2xl">
           <CardContent className="text-muted-foreground p-5 text-center text-sm">
             Your employee profile is not linked yet — ask HR.
           </CardContent>
         </Card>
       )}
 
-      {/* KPIs + this month | today */}
-      {hasTopRow && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          <div className={`space-y-6 ${attendanceOn ? "lg:col-span-2" : "lg:col-span-3"}`}>
-            {kpis.length > 0 && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {kpis.map((k) => (
-                  <Kpi key={k.label} {...k} />
-                ))}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Home card: photo, greeting, name, designation · department, manager and ID pills; a divider; then today's
+            punch status. Soft shadow and no border in light mode; a border in dark mode, where a shadow does not show. */}
+        <Card
+          className={`dark:border-border rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${upperRight ? "" : "lg:col-span-3"}`}
+        >
+          <CardContent className="space-y-3.5 p-5">
+            <Link href="/emp/profile" className="group flex items-center gap-3">
+              <span className="border-primary/15 shrink-0 rounded-full border-[3px]">
+                <Avatar className="border-card h-14 w-14 border-2">
+                  {photo && <AvatarImage src={photo} alt={name} />}
+                  <AvatarFallback className="bg-muted text-foreground text-lg font-bold">
+                    {initials(name)}
+                  </AvatarFallback>
+                </Avatar>
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-muted-foreground truncate text-[13px]">{greeting()} 👋</p>
+                <h1 className="truncate text-[21px] leading-tight font-extrabold tracking-tight">
+                  {name}
+                </h1>
+                {subtitle && (
+                  <p className="text-muted-foreground line-clamp-2 text-[13px]">{subtitle}</p>
+                )}
+              </div>
+              <span className="bg-muted text-muted-foreground group-hover:text-foreground grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full transition">
+                <ChevronRight className="h-4 w-4" />
+              </span>
+            </Link>
+            {(managerName || employeeCode) && (
+              <div className="flex flex-wrap gap-2">
+                <InfoPill icon={UserRound} label="Manager" value={managerName} />
+                <InfoPill icon={IdCard} label="Employee ID" value={employeeCode} />
               </div>
             )}
             {attendanceOn && (
+              <>
+                <div className="border-border -mx-5 border-t" />
+                <TodaySection query={today} />
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {upperRight && (
+          <div className={`${stack} lg:col-span-2`}>
+            {/* My Overview: this month's attendance */}
+            {attendanceOn && (
               <Panel
-                title="This month"
+                title="My Overview"
                 subtitle={
                   s
                     ? `${monthName(s.period)}${s.working_days != null ? ` · ${s.working_days} working days` : ""}`
@@ -676,153 +929,200 @@ function EmpDashboard() {
                 action="History"
               >
                 {summary.isLoading ? (
-                  <Skeleton className="h-36 w-full rounded-lg" />
+                  <Skeleton className="h-36 w-full rounded-xl" />
                 ) : summary.error ? (
                   <p className="text-destructive text-sm">
                     {errorText(summary.error, "Could not load this month’s attendance.")}
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    <MonthStat
+                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                    <OverviewTile
                       icon={CheckCircle2}
-                      tone="text-emerald-600 dark:text-emerald-400"
+                      tone="green"
                       label="Present"
-                      value={s?.present_days}
+                      value={num(s?.present_days)}
+                      ratio={workDays ? num(s?.present_days) / workDays : null}
+                      note={workDays ? `of ${workDays} working days` : "days this month"}
+                      to="/emp/attendance"
                     />
-                    <MonthStat
+                    <OverviewTile
                       icon={XCircle}
-                      tone="text-red-500 dark:text-red-400"
+                      tone="red"
                       label="Absent"
-                      value={s?.absent_days}
+                      value={num(s?.absent_days)}
+                      ratio={workDays ? num(s?.absent_days) / workDays : null}
+                      note={workDays ? `of ${workDays} working days` : "days this month"}
+                      to="/emp/attendance"
                     />
-                    <MonthStat
-                      icon={Plane}
-                      tone="text-gold"
-                      label="On leave"
-                      value={s?.leave_days}
-                    />
-                    <MonthStat icon={AlarmClock} label="Late marks" value={s?.late_marks} />
-                    <MonthStat
+                    <OverviewTile
                       icon={Hourglass}
+                      tone="blue"
                       label="Avg hours"
-                      value={hours(s?.avg_work_hours)}
+                      value={oneDecimal(s?.avg_work_hours)}
+                      unit=" h"
+                      note="per working day"
+                      to="/emp/attendance"
                     />
-                    <MonthStat icon={Zap} label="Overtime" value={hours(s?.overtime_hours)} />
+                    <OverviewTile
+                      icon={Zap}
+                      tone="violet"
+                      label="Overtime"
+                      value={oneDecimal(s?.overtime_hours)}
+                      unit=" h"
+                      note="this month"
+                      to="/emp/attendance"
+                    />
                   </div>
                 )}
               </Panel>
             )}
-          </div>
-          {attendanceOn && (
-            <div className="order-first lg:order-none">
-              <TodayCard query={today} />
-            </div>
-          )}
-        </div>
-      )}
 
-      {/* Quick actions */}
-      {actions.length > 0 && (
-        <Panel title="Quick actions">
-          <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
-            {actions.map((a) => (
-              <Link
-                key={a.label}
-                href={a.to}
-                className="group hover:bg-muted/60 flex flex-col items-center gap-1.5 rounded-lg px-1 py-2.5 text-center transition"
-              >
-                <span className="bg-muted group-hover:bg-primary/10 group-hover:text-primary grid h-10 w-10 place-items-center rounded-lg transition">
-                  <a.icon className="h-[18px] w-[18px]" />
-                </span>
-                <span className="text-[11px] leading-tight font-medium">{a.label}</span>
-              </Link>
-            ))}
+            {/* Quick actions */}
+            {actions.length > 0 && (
+              <Panel title="Quick actions">
+                <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
+                  {actions.map((a) => (
+                    <Link
+                      key={a.label}
+                      href={a.to}
+                      className="group hover:bg-muted/60 flex flex-col items-center gap-2 rounded-xl px-1 py-2 text-center transition"
+                    >
+                      <span
+                        className={`grid h-12 w-12 place-items-center rounded-2xl transition group-hover:scale-105 ${TONES[a.tone].soft} ${TONES[a.tone].ink}`}
+                      >
+                        <a.icon className="h-5 w-5" />
+                      </span>
+                      <span className="truncate text-[11.5px] leading-tight font-semibold">
+                        {a.label}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </Panel>
+            )}
           </div>
-        </Panel>
-      )}
+        )}
+      </div>
 
-      {/* Leave balance | upcoming holidays: the holidays take whatever width the leave cards leave free */}
-      {(leaveShown || holidaysOn) && (
+      {(holidaysOn || lowerRight) && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {leaveShown && (
-            <Panel
-              className={leaveSpan}
-              title="Leave balance"
-              subtitle={`${round(leaveTotal - leaveUsed)} of ${round(leaveTotal)} days left this year`}
-              to="/emp/leave"
-              action="Apply leave"
-            >
-              <div className={`grid gap-3 ${leaveGrid}`}>
-                {leave.map((l) => (
-                  <LeaveCard key={`${l.code}-${l.name}`} line={l} />
-                ))}
-              </div>
-            </Panel>
-          )}
+          {/* Holidays as a month calendar */}
           {holidaysOn && (
             <Panel
-              className={holidaySpan}
               title="Upcoming holidays"
+              subtitle={
+                nextHoliday
+                  ? `Next: ${nextHoliday.name}, ${daysAway(nextHoliday.from)}`
+                  : "No upcoming holidays"
+              }
               to="/emp/holidays"
               action="See all"
             >
               {holidays.isLoading ? (
-                <Skeleton className="h-24 w-full rounded-lg" />
+                <Skeleton className="h-80 w-full rounded-xl" />
               ) : holidays.error ? (
                 <p className="text-destructive text-sm">
                   {errorText(holidays.error, "Could not load holidays.")}
                 </p>
-              ) : upcoming.length === 0 ? (
-                <p className="text-muted-foreground text-sm">No upcoming holidays.</p>
-              ) : holidayTiles ? (
-                <div className={`grid gap-3 ${holidayGrid}`}>
-                  {upcoming.map((h) => (
-                    <HolidayRow key={h.id} holiday={h} boxed />
-                  ))}
-                </div>
               ) : (
-                <ul className="space-y-3">
-                  {upcoming.map((h) => (
-                    <li key={h.id}>
-                      <HolidayRow holiday={h} />
-                    </li>
-                  ))}
-                </ul>
+                <HolidayMonth holidays={holidays.data ?? []} />
               )}
             </Panel>
           )}
-        </div>
-      )}
 
-      <PromotionCard {...promotion} />
-
-      {noticeList.length > 0 && (
-        <Panel title="Notices & circulars" to="/emp/notices" action="View all">
-          <ul className="divide-border -my-3 divide-y">
-            {noticeList.map((d) => (
-              <li key={d.id} className="flex items-start gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-medium break-words">{d.document_name}</span>
-                    {d.category && (
-                      <Badge variant="outline" className="text-[10px] font-medium">
-                        {d.category}
-                      </Badge>
-                    )}
+          {lowerRight && (
+            <div className={`${stack} ${holidaysOn ? "lg:col-span-2" : "lg:col-span-3"}`}>
+              {/* Leave balance */}
+              {leave.length > 0 && (
+                <Panel
+                  title="Leave balance"
+                  subtitle={`${round(leaveLeft)} of ${round(leaveTotal)} days left this year`}
+                  to="/emp/leave"
+                  action="Apply leave"
+                >
+                  {/* All types together, then one card per type; the cards fill the rest of the panel */}
+                  <div className="flex flex-1 flex-col gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                      <OverviewTile
+                        icon={CheckCircle2}
+                        tone="green"
+                        label="Available"
+                        value={round(leaveLeft)}
+                        ratio={leaveTotal ? leaveLeft / leaveTotal : null}
+                        note="days left"
+                        to="/emp/leave"
+                      />
+                      <OverviewTile
+                        icon={Plane}
+                        tone="orange"
+                        label="Used"
+                        value={round(leaveUsed)}
+                        ratio={leaveTotal ? leaveUsed / leaveTotal : null}
+                        note="days taken"
+                        to="/emp/leave"
+                      />
+                      <OverviewTile
+                        icon={Hourglass}
+                        tone="gold"
+                        label="On hold"
+                        value={round(leavePending)}
+                        ratio={leaveTotal ? leavePending / leaveTotal : null}
+                        note="days awaiting approval"
+                        to="/emp/leave"
+                      />
+                      <OverviewTile
+                        icon={CalendarDays}
+                        tone="slate"
+                        label="Total"
+                        value={round(leaveTotal)}
+                        note="days this year"
+                        to="/emp/leave"
+                      />
+                    </div>
+                    <div className={`grid flex-1 gap-2.5 ${leaveGrid}`}>
+                      {leave.map((l) => (
+                        <LeaveCard key={`${l.code}-${l.name}`} line={l} />
+                      ))}
+                    </div>
                   </div>
-                  {d.description && (
-                    <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
-                      {d.description}
-                    </p>
-                  )}
-                </div>
-                <span className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
-                  {d.effective_date ? fmtDay(d.effective_date) : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
+                </Panel>
+              )}
+
+              <PromotionCard {...promotion} />
+
+              {noticeList.length > 0 && (
+                <Panel title="Notices & circulars" to="/emp/notices" action="View all">
+                  <ul className="divide-border -my-3 divide-y">
+                    {noticeList.map((d) => (
+                      <li key={d.id} className="flex items-start gap-3 py-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium break-words">
+                              {d.document_name}
+                            </span>
+                            {d.category && (
+                              <Badge variant="outline" className="text-[10px] font-medium">
+                                {d.category}
+                              </Badge>
+                            )}
+                          </div>
+                          {d.description && (
+                            <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
+                              {d.description}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
+                          {d.effective_date ? fmtDay(d.effective_date) : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
