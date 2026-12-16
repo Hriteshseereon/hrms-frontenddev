@@ -10,6 +10,7 @@ import {
   Landmark,
   Link2,
   Lock,
+  Pencil,
   Phone,
   Plus,
   ShieldCheck,
@@ -51,8 +52,10 @@ import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDial
 import { fmtDay, money } from "@/features/employees/components/MyRecordTabs";
 import {
   cleanInput,
+  FIRST_JOB_DATE,
   formatAmount,
   inputProblem,
+  lastJobDate,
 } from "@/features/employees/data/onboardingInputRules";
 import {
   acceptOf,
@@ -61,6 +64,7 @@ import {
   editChanges,
   editProblems,
   editValues,
+  educationRows,
   existingDoc,
   fieldMessage,
   fileProblem,
@@ -134,6 +138,41 @@ function FieldBox({ id, label, required, error, hint, action, wide, children }) 
       ) : hint ? (
         <p className="text-muted-foreground text-[11px]">{hint}</p>
       ) : null}
+    </div>
+  );
+}
+
+// A pen at the right of every editable box, so it reads as editable next to the grey "Set by HR" boxes (as on mobile).
+// The pen ignores the mouse: a click on it reaches the box under it.
+const PEN = "text-muted-foreground pointer-events-none absolute right-3 h-3.5 w-3.5";
+
+/**
+ * Input with the pen. Date and month boxes: the browser's calendar button becomes invisible (still clickable) and the
+ * pen is drawn in its place. Firefox draws its own calendar icon there, so it keeps that and shows no pen.
+ */
+function PenInput({ type, className = "", ...props }) {
+  const picker = type === "date" || type === "month";
+  return (
+    <div className="relative">
+      <Input
+        type={type}
+        className={`${className} ${picker ? "[&::-webkit-calendar-picker-indicator]:opacity-0" : "pr-9"}`}
+        {...props}
+      />
+      <Pencil
+        aria-hidden
+        className={`${PEN} top-1/2 -translate-y-1/2 ${picker ? "supports-[-moz-appearance:none]:hidden" : ""}`}
+      />
+    </div>
+  );
+}
+
+/** Textarea with the pen at its top right. */
+function PenTextarea({ className = "", ...props }) {
+  return (
+    <div className="relative">
+      <Textarea className={`pr-9 ${className}`} {...props} />
+      <Pencil aria-hidden className={`${PEN} top-3`} />
     </div>
   );
 }
@@ -426,8 +465,10 @@ export function EditProfileDialog({
     if (field.kind === "choice")
       return (
         <Select value={value || NONE} onValueChange={(v) => set(field, v === NONE ? "" : v)}>
-          <SelectTrigger id={id} className={`h-9 w-full ${bad}`}>
+          {/* The pen takes the place of the arrow (the trigger's last icon). */}
+          <SelectTrigger id={id} className={`h-9 w-full [&>svg:last-child]:hidden ${bad}`}>
             <SelectValue />
+            <Pencil aria-hidden className="text-muted-foreground h-3.5 w-3.5" />
           </SelectTrigger>
           <SelectContent>
             {(!field.required || !value) && (
@@ -443,7 +484,7 @@ export function EditProfileDialog({
       );
     if (field.kind === "address" || field.kind === "note")
       return (
-        <Textarea
+        <PenTextarea
           id={id}
           rows={2}
           maxLength={field.max}
@@ -454,7 +495,7 @@ export function EditProfileDialog({
       );
     const masked = field.sensitive ? maskedHint(record, field.key) : "";
     return (
-      <Input
+      <PenInput
         id={id}
         type={INPUT_TYPE[field.kind] ?? "text"}
         inputMode={field.numeric ? "numeric" : undefined}
@@ -569,10 +610,12 @@ export function EditProfileDialog({
                     required={x.required}
                     error={errors[key]}
                   >
-                    <Input
+                    <PenInput
                       id={`ep-${key}`}
                       type={INPUT_TYPE[x.kind] ?? "text"}
                       inputMode={x.kind === "amount" ? "decimal" : undefined}
+                      min={x.kind === "date" ? FIRST_JOB_DATE : undefined}
+                      max={x.kind === "date" ? lastJobDate() : undefined}
                       value={b[x.key]}
                       onChange={(e) => setBlock(b.uid, i, x.key, e.target.value)}
                       className={`h-9 ${errors[key] ? "border-destructive" : ""}`}
@@ -610,6 +653,37 @@ export function EditProfileDialog({
       ))}
     </div>
   );
+
+  // Education is kept by HR (several rows, as on the HR form); shown here locked, like Job & Role.
+  const educationView = () => {
+    const rows = educationRows(record);
+    return (
+      <div className="space-y-4">
+        <SectionTitle
+          icon="education"
+          title="Education"
+          desc="Kept by HR. If something is wrong, raise a Helpdesk ticket."
+        />
+        {!rows.length && <p className="text-muted-foreground text-sm">No education on record.</p>}
+        {rows.map((items, i) => (
+          <Card key={i} className="shadow-none">
+            <CardContent className="space-y-4 p-4">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                Education #{i + 1} <Lock className="text-muted-foreground h-3 w-3" />
+              </div>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {items.map(([label, value]) => (
+                  <FieldBox key={label} label={label}>
+                    <Input value={String(value)} disabled className="h-9" />
+                  </FieldBox>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    );
+  };
 
   const jobView = () => (
     <div className="space-y-3">
@@ -691,7 +765,8 @@ export function EditProfileDialog({
                 <TabsContent key={t.id} value={t.id} className="mt-0 space-y-6">
                   {t.readOnly && jobView()}
                   {t.previous && previousView()}
-                  {t.previous && <Separator />}
+                  {t.previous && t.education && <Separator />}
+                  {t.education && educationView()}
                   {(t.sections ?? []).map(sectionView)}
                   {t.id === "legal" &&
                     docsView(

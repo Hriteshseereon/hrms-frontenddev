@@ -21,16 +21,86 @@ import { workspaceLoginPath } from "@/features/organization/data/tenancy";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { markAlertsRead, useMyAlerts } from "@/features/communications/data/employee-alerts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { attendanceApi } from "@/api/attendanceApi";
 
-/** In-app alerts: comp-off credited, quarterly leave credit, loan decisions, grievance updates, review launched. */
+const NOTIFICATIONS_KEY = ["my-notifications"];
+
+/** Where a server notification leads, by what it is about (employee portal / admin portal). */
+function alertHref(refType, orgPortal) {
+  if (refType === "attendance_regularisation" || refType === "attendance_record")
+    return orgPortal ? "/org/attendance" : "/emp/attendance";
+  if (refType === "promotion" && !orgPortal) return "/emp/movements";
+  return null;
+}
+
+/** In-app alerts. Signed in through the API: the server's notifications; otherwise the demo alerts store. */
 export function AlertsBell({ empId }) {
-  const alerts = useMyAlerts(empId);
-  const unread = alerts.filter((a) => !a.read).length;
+  const apiSession = useSessionStore((s) => s.isAuthenticated);
+  return apiSession ? <ServerAlertsBell /> : <LocalAlertsBell empId={empId} />;
+}
+
+/**
+ * GET /attendance/notifications: regularisation requests and decisions, attendance added or corrected by HR,
+ * promotions. Asked only when attendance is on for the user: a "module not enabled" 403 would cover the open page.
+ * Opening an alert marks it read (POST /attendance/notifications/{id}/read).
+ */
+function ServerAlertsBell() {
+  const permitted = useSessionStore((s) => s.permittedModules);
+  const enabled = (permitted ?? []).includes("attendance");
+  const orgPortal = usePathname().startsWith("/org");
   const router = useRouter();
+  const qc = useQueryClient();
+  const query = useQuery({
+    queryKey: NOTIFICATIONS_KEY,
+    queryFn: () => attendanceApi.getMyNotifications({ limit: 50 }),
+    enabled,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  const read = useMutation({
+    mutationFn: attendanceApi.markNotificationRead,
+    onSuccess: () => qc.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+  });
+  const alerts = (enabled ? (query.data ?? []) : []).map((n) => ({
+    id: n.id,
+    title: n.title,
+    body: n.message,
+    at: n.created_at,
+    read: n.read,
+    href: alertHref(n.ref_type, orgPortal),
+  }));
+  return (
+    <AlertsMenu
+      alerts={alerts}
+      onPick={(a) => {
+        if (!a.read) read.mutate(a.id);
+        if (a.href) router.push(a.href);
+      }}
+    />
+  );
+}
+
+/** Demo mode: comp-off credited, quarterly leave credit, loan decisions, grievance updates, review launched. */
+function LocalAlertsBell({ empId }) {
+  const alerts = useMyAlerts(empId);
+  const router = useRouter();
+  return (
+    <AlertsMenu
+      alerts={alerts}
+      onClosed={(unread) => unread && markAlertsRead(empId)}
+      onPick={(a) => a.to && router.push(buildHref({ to: a.to }))}
+    />
+  );
+}
+
+/** The bell and its dropdown. alerts: [{ id, title, body, at, read }]. */
+function AlertsMenu({ alerts, onPick, onClosed }) {
+  const unread = alerts.filter((a) => !a.read).length;
   return (
     <DropdownMenu
       onOpenChange={(o) => {
-        if (!o && unread) markAlertsRead(empId);
+        if (!o) onClosed?.(unread);
       }}
     >
       <DropdownMenuTrigger
@@ -54,7 +124,7 @@ export function AlertsBell({ empId }) {
           <DropdownMenuItem
             key={a.id}
             className="flex-col items-start gap-0.5"
-            onClick={() => a.to && router.push(buildHref({ to: a.to }))}
+            onClick={() => onPick(a)}
           >
             <div className="flex w-full items-center gap-2">
               <span className={a.read ? "font-medium" : "font-semibold"}>{a.title}</span>
