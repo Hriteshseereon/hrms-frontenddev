@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronsUpDown, ClipboardList, Paperclip, Users, XCircle } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -651,13 +652,9 @@ export function TaskDetail({ task, mineOnly }) {
               variant="outline"
               className="text-destructive"
               disabled={busy}
-              onClick={() =>
-                confirming
-                  ? run(() => deleteServerTask(task.id), "Task deleted")
-                  : setConfirming(true)
-              }
+              onClick={() => setConfirming(true)}
             >
-              {confirming ? "Click again to delete" : "Delete"}
+              Delete
             </Button>
           )}
           {can.edit && (
@@ -667,6 +664,16 @@ export function TaskDetail({ task, mineOnly }) {
           )}
         </DialogFooter>
       )}
+      <ConfirmDeleteDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Delete ${task.code}?`}
+        description={`"${task.name}" and its attachments will be removed. This action cannot be undone.`}
+        onConfirm={() => {
+          setConfirming(false);
+          run(() => deleteServerTask(task.id), "Task deleted");
+        }}
+      />
     </>
   );
 }
