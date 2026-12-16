@@ -569,6 +569,8 @@ const SEED = [
 ];
 
 export const taskStore = createPersistentStore("seereon.tasks.v2", SEED);
+/** Names of backend employees picked as assignees, so tasks can show them instead of their ids. */
+export const taskPeopleStore = createPersistentStore("seereon.tasks.people.v1", {});
 export const getTasks = () => taskStore.get();
 /** Entity the record belongs to (older records without orgId are the Seereon entity's). */
 export const orgOfRecord = (r) => r.orgId ?? ORGANIZATION.id;

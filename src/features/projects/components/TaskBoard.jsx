@@ -8,7 +8,6 @@ import {
   ListTodo,
   Download,
   FileText,
-  Users,
   FolderKanban,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,7 +15,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -115,41 +113,17 @@ export function TaskBoard({
   };
   const projectLabel = (t) => {
     const p = projects.find((x) => x.id === t.projectId);
-    return p ? `${p.code} · ${p.name}` : "Miscellaneous";
+    return p ? `${p.code} · ${p.name}` : "No project";
   };
 
-  const columns = [
-    "Task",
-    "Name",
-    "Project",
-    "Assignees",
-    "Team task",
-    "Concerned manager",
-    "Priority",
-    "Start",
-    "End",
-    "Due",
-    "Est. delivery",
-    "Est. hrs",
-    "Logged hrs",
-    "Progress %",
-    "Status",
-  ];
+  const columns = ["Task", "Name", "Project", "Assigned to", "Priority", "Due date", "Status"];
   const reportRows = rows.map((t) => [
     t.id,
     t.name,
     projectLabel(t),
     t.assignees.map(nameOf).join(", "),
-    t.teamTask ? "Yes" : "No",
-    t.concernedManager ?? "—",
     t.priority,
-    t.startDate,
-    t.endDate,
     t.dueDate,
-    t.deadline.replace("T", " "),
-    t.estimatedHours,
-    t.loggedHours,
-    Math.round(t.progress),
     t.status,
   ]);
 
@@ -158,7 +132,7 @@ export function TaskBoard({
       title: `${title} — Register`,
       subtitle: scopeEmployeeId
         ? `Tasks assigned to ${nameOf(scopeEmployeeId)}`
-        : "All assigned tasks with effort and progress",
+        : "All assigned tasks",
       filters: [
         { label: "Status", value: status === "all" ? "All statuses" : status },
         { label: "Priority", value: priority === "all" ? "All priorities" : priority },
@@ -168,7 +142,7 @@ export function TaskBoard({
             project === "all"
               ? "All projects"
               : project === "none"
-                ? "Miscellaneous"
+                ? "No project"
                 : (projects.find((p) => p.id === project)?.name ?? project),
         },
       ],
@@ -216,7 +190,7 @@ export function TaskBoard({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All projects</SelectItem>
-              <SelectItem value="none">Miscellaneous only</SelectItem>
+              <SelectItem value="none">No project</SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.code} · {p.name}
@@ -287,11 +261,9 @@ export function TaskBoard({
               <tr>
                 <th className="p-3 text-left">Task</th>
                 <th className="p-3 text-left">Project</th>
-                <th className="p-3 text-left">Assignees</th>
+                <th className="p-3 text-left">Assigned to</th>
                 <th className="p-3 text-left">Priority</th>
-                <th className="p-3 text-left">Due / Est. delivery</th>
-                <th className="p-3 text-left">Est. / Logged</th>
-                <th className="p-3 text-left">Progress</th>
+                <th className="p-3 text-left">Due date</th>
                 <th className="p-3 text-left">Status</th>
               </tr>
             </thead>
@@ -308,7 +280,6 @@ export function TaskBoard({
                       {(t.attachment || (t.attachments?.length ?? 0) > 0) && (
                         <Paperclip className="text-muted-foreground h-3.5 w-3.5" />
                       )}
-                      {t.teamTask && <Users className="text-primary h-3.5 w-3.5" />}
                     </div>
                     <div className="text-muted-foreground truncate text-xs">
                       {t.id} · {t.description}
@@ -344,19 +315,6 @@ export function TaskBoard({
                       <span className="whitespace-nowrap">{t.dueDate}</span>
                       {isDelayed(t) ? " · delayed" : ""}
                     </div>
-                    <div className="text-muted-foreground text-xs">
-                      {t.deadline.replace("T", " ")}
-                    </div>
-                  </td>
-                  <td className="p-3 whitespace-nowrap">
-                    {t.estimatedHours} h /{" "}
-                    <span className="text-muted-foreground">{t.loggedHours} h</span>
-                  </td>
-                  <td className="min-w-[140px] p-3">
-                    <div className="flex items-center gap-2">
-                      <Progress value={t.progress} className="h-2 flex-1" />
-                      <span className="text-xs font-semibold">{t.progress}%</span>
-                    </div>
                   </td>
                   <td className="p-3">
                     <div className="flex flex-col items-start gap-1">
@@ -374,7 +332,7 @@ export function TaskBoard({
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="text-muted-foreground p-8 text-center text-sm">
+                  <td colSpan={6} className="text-muted-foreground p-8 text-center text-sm">
                     No tasks match the current filters.
                   </td>
                 </tr>
@@ -385,7 +343,7 @@ export function TaskBoard({
       </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           {open && <TaskForm restrictAssignees={restrictAssignees} onDone={() => setOpen(false)} />}
         </DialogContent>
       </Dialog>

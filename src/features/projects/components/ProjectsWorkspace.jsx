@@ -729,7 +729,7 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
 
       {/* New task (project locked when opened from a project) */}
       <Dialog open={newTaskFor !== false} onOpenChange={(o) => !o && setNewTaskFor(false)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           {newTaskFor !== false && canCreateTask && (
             <TaskForm
               projectId={newTaskFor}
@@ -742,7 +742,7 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
       </Dialog>
 
       <Dialog open={!!editTask} onOpenChange={(o) => !o && setEditTaskId(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           {editTask && canEditTask && <TaskEditForm task={editTask} onDone={() => setEditTaskId(null)} />}
         </DialogContent>
       </Dialog>

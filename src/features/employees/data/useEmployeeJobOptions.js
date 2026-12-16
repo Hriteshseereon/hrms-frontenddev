@@ -164,3 +164,60 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
 
   return { departments, designations, designationsReady, roles, shifts, staff };
 }
+
+/* ------------------------------------------------------------------ Task assignment */
+
+/**
+ * Departments, designations and active employees of the working company, for the task "Assign to" picker.
+ * The company scope is attached to each call by the axios interceptor.
+ */
+export function useAssignableStaff() {
+  const [state, setState] = useState({
+    loading: true,
+    error: "",
+    departments: [],
+    designations: [],
+    staff: [],
+  });
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([
+      departmentApi.getDepartments({ page_size: 100 }),
+      designationApi.getDesignations({ page_size: 200, is_active: true }),
+      getAllEmployees({}),
+    ]).then(([departments, designations, staff]) => {
+      if (!alive) return;
+      const rows = (r, keys) => (r.status === "fulfilled" ? listOf(r.value, keys) : []);
+      setState({
+        loading: false,
+        // Without the employee list nobody can be picked; a missing master only loses its filter.
+        error: staff.status === "rejected" ? "The employee list could not be loaded." : "",
+        departments: rows(departments, ["items", "departments", "data"])
+          .filter((d) => d.is_active !== false)
+          .map((d) => ({ id: String(d.id), name: d.department_name ?? d.name ?? "" })),
+        designations: rows(designations, ["items", "results", "designations", "data"]).map((d) => ({
+          id: String(d.id),
+          name: d.designation_name ?? d.name ?? "",
+          departmentId: String(d.department_id ?? ""),
+        })),
+        staff: (staff.status === "fulfilled" ? staff.value : [])
+          .filter((e) => e.is_active !== false)
+          .map((e) => ({
+            id: String(e.id),
+            code: e.employee_code ?? "",
+            name: staffName(e),
+            email: e.work_email ?? "",
+            managerId: String(e.manager_id ?? ""),
+            departmentId: String(e.department_id ?? ""),
+            department: e.department ?? "",
+            designationId: String(e.designation_id ?? ""),
+            designation: e.designation ?? "",
+          })),
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return state;
+}

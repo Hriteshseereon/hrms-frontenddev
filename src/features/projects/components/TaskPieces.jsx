@@ -1,14 +1,12 @@
 // Shared detailed task form + detail popup — used by the Tasks module, Projects & Assignments (tasks under a
 // project and inline while creating a project), My Team and the employee portal. Every task lands in the one
 // task store, so a task created here shows up everywhere.
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
-  Plus,
-  Trash2,
-  Link2,
   Paperclip,
   Users,
-  ListChecks,
+  Check,
+  ChevronsUpDown,
   CheckCircle2,
   XCircle,
   FileDown,
@@ -24,13 +22,21 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn, safeUrl } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { canOpenPath, useCurrentUser, userById } from "@/features/auth/data/auth-session";
 import { findEmployee } from "@/features/employees/data/employee-directory";
 import { useManagerMap } from "@/features/organization/data/manager-data";
@@ -38,9 +44,7 @@ import { pushAlert } from "@/features/communications/data/employee-alerts";
 import { exportReportPdf } from "@/lib/export-utils";
 import { useProjects, projectStore } from "@/features/projects/data/project-data";
 import {
-  TASK_CATEGORIES,
   TASK_PRIORITIES,
-  TASK_PURPOSES,
   TASK_STATUSES,
   addTask,
   addTaskUpdate,
@@ -53,21 +57,19 @@ import {
   priorityClass,
   rejectTaskUpdate,
   statusToneClass,
+  taskPeopleStore,
   todayIso,
   toggleChecklist,
   updateTask,
 } from "@/features/projects/data/task-data";
 import {
   Field,
-  SectionTitle,
-  EmployeePicker,
   AttachmentsInput,
   KV,
-  useScopedEmployees,
 } from "@/features/employees/components/CasePieces";
+import { useAssignableStaff } from "@/features/employees/data/useEmployeeJobOptions";
 
-const uid = (p) => `${p}-${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-export const nameOf = (id) => findEmployee(id)?.name ?? id;
+export const nameOf = (id) => findEmployee(id)?.name ?? taskPeopleStore.get()[id] ?? id;
 /** Only web links — a free-text URL rendered as <a href> must not be a javascript: / data: URI. */
 export const isWebUrl = (u) => /^https?:\/\/[^\s]+$/i.test(u.trim());
 
@@ -104,8 +106,8 @@ export const blankTaskDraft = (projectId = null) => ({
   name: "",
   description: "",
   details: "",
-  purpose: "Client deliverable",
-  category: "Development",
+  purpose: "",
+  category: "",
   projectId,
   assignees: [],
   teamTask: false,
@@ -114,7 +116,7 @@ export const blankTaskDraft = (projectId = null) => ({
   concernedPersonId: "",
   client: "",
   priority: "Medium",
-  estimatedHours: "8",
+  estimatedHours: "0",
   startDate: "",
   endDate: "",
   dueDate: "",
@@ -134,18 +136,11 @@ export function taskDraftErrors(d) {
   if (!name) e.name = "Task name is required";
   else if (name.length < 3) e.name = "Task name must be at least 3 characters";
   else if (name.length > 120) e.name = "Task name must be 120 characters or fewer";
-  if (d.description.length > 300) e.description = "Keep the short description under 300 characters";
-  if (d.details.length > 3000) e.details = "Details must be 3000 characters or fewer";
-  if (d.assignees.length === 0) e.assignees = "Select at least one assignee";
-  if (d.teamTask && !d.teamName.trim()) e.teamName = "Enter the team / squad name";
-  if (!d.startDate) e.startDate = "Start date is required";
+  if (d.description.length > 3000) e.description = "Keep the description under 3000 characters";
+  if (d.assignees.length === 0) e.assignees = "Select at least one person";
   if (!d.dueDate) e.dueDate = "Due date is required";
-  else if (d.startDate && d.dueDate < d.startDate) e.dueDate = "Due date cannot be before the start date";
-  if (d.endDate && d.startDate && d.endDate < d.startDate)
-    e.endDate = "End date cannot be before the start date";
-  const hrs = Number(d.estimatedHours);
-  if (d.estimatedHours !== "" && (!Number.isFinite(hrs) || hrs < 0 || hrs > 10000))
-    e.estimatedHours = "Enter hours between 0 and 10000";
+  else if (d.dueDate < (d.startDate || todayIso()))
+    e.dueDate = d.startDate ? "Due date cannot be before the start date" : "Due date cannot be in the past";
   return e;
 }
 export const taskDraftValid = (d) => Object.keys(taskDraftErrors(d)).length === 0;
@@ -155,8 +150,8 @@ export function draftToInput(d, by) {
     name: d.name.trim(),
     description: d.description.trim(),
     details: d.details.trim() || undefined,
-    purpose: d.purpose,
-    category: d.category,
+    purpose: d.purpose || undefined,
+    category: d.category || undefined,
     projectId: d.projectId,
     assignees: d.assignees,
     teamTask: d.teamTask,
@@ -168,10 +163,11 @@ export function draftToInput(d, by) {
     client: d.client.trim() || undefined,
     priority: d.priority,
     estimatedHours: Number(d.estimatedHours) || 0,
-    startDate: d.startDate,
-    endDate: d.endDate || d.dueDate,
+    startDate: d.startDate || todayIso(),
+    // Only the due date is asked for; end date and delivery time follow it.
+    endDate: d.dueDate,
     dueDate: d.dueDate,
-    deadline: d.deadline || `${d.dueDate}T18:00`,
+    deadline: `${d.dueDate}T18:00`,
     deliverables: d.deliverables.trim() || undefined,
     acceptanceCriteria: d.acceptanceCriteria.trim() || undefined,
     checklist: d.checklist.filter((c) => c.title.trim()),
@@ -198,7 +194,7 @@ export function createTaskFromDraft(d, by) {
       kind: "general",
       to: "/emp/tasks",
       title: `New task assigned — ${d.name.trim()}`,
-      body: `${proj ? `${proj.name} · ` : ""}due ${d.dueDate}${d.deadline ? ` ${d.deadline.slice(11)}` : ""} · ${d.priority} priority · assigned by ${by.name}.`,
+      body: `${proj ? `${proj.name} · ` : ""}due ${d.dueDate} · ${d.priority} priority · assigned by ${by.name}.`,
     }),
   );
   [d.concernedManagerId, d.concernedPersonId]
@@ -227,145 +223,175 @@ export function TaskFields({ d, set, lockProject, restrictAssignees, compact, sh
   // Inline errors appear only after the first submit attempt (showErrors).
   const errs = showErrors ? taskDraftErrors(d) : {};
   const bad = (k) => (errs[k] ? "border-destructive focus-visible:ring-destructive/30" : "");
-  // Only people in the working scope (company / branch) — never another company's employees.
-  const directory = useScopedEmployees();
   const projects = useProjects();
-  const managerMap = useManagerMap();
+  const me = useCurrentUser();
+  // The company's real departments, designations and employees.
+  const { staff, departments, designations, loading, error } = useAssignableStaff();
+  // A line manager is limited to themselves and the people who report to them.
+  const mine = staff.find((e) => e.email && e.email.toLowerCase() === me.email?.toLowerCase());
   const people = restrictAssignees
-    ? directory.filter((e) => restrictAssignees.includes(e.id))
-    : directory;
-  const [q, setQ] = useState("");
-  const [linkLabel, setLinkLabel] = useState("");
-  const [linkUrl, setLinkUrl] = useState("");
-  const shown = useMemo(
-    () =>
-      people
-        .filter(
-          (e) =>
-            !q || `${e.name} ${e.id} ${e.dept} ${e.role}`.toLowerCase().includes(q.toLowerCase()),
-        )
-        .slice(0, 60),
-    [people, q],
+    ? staff.filter(
+        (e) =>
+          restrictAssignees.includes(e.id) ||
+          (mine && (e.id === mine.id || e.managerId === mine.id)),
+      )
+    : staff;
+  const [open, setOpen] = useState(false);
+  const [dept, setDept] = useState("all");
+  const [designation, setDesignation] = useState("all");
+  // Designations follow the chosen department, so the two filters never contradict each other.
+  const designationOptions = designations.filter(
+    (x) => dept === "all" || x.departmentId === dept,
+  );
+  // Older employee records carry only the name of their department / designation, not its id.
+  const isOf = (option, id, name) =>
+    !!option && (id === option.id || name.toLowerCase() === option.name.toLowerCase());
+  const deptOption = departments.find((x) => x.id === dept);
+  const designationOption = designations.find((x) => x.id === designation);
+  const shown = people.filter(
+    (e) =>
+      (dept === "all" || isOf(deptOption, e.departmentId, e.department)) &&
+      (designation === "all" || isOf(designationOption, e.designationId, e.designation)),
   );
   const project = projects.find((p) => p.id === d.projectId);
-  // Default the concerned manager to the project manager or the first assignee's reporting manager.
-  const suggestedManager =
-    project?.managerId ?? (d.assignees[0] ? managerMap[d.assignees[0]] : undefined);
-  const toggleAssignee = (id, on) =>
+  const toggleAssignee = (id, on) => {
+    const picked = staff.find((e) => e.id === id);
+    if (picked) taskPeopleStore.set((p) => ({ ...p, [id]: picked.name }));
     set({ assignees: on ? [...d.assignees, id] : d.assignees.filter((x) => x !== id) });
+  };
 
   return (
     <div className="space-y-4">
-      <section className="border-border bg-muted/20 space-y-3 rounded-xl border p-4">
-      <SectionTitle n={1} title="What is the task" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Task name" required className="sm:col-span-2" error={errs.name}>
-          <Input
-            className={bad("name")}
-            maxLength={120}
-            value={d.name}
-            onChange={(e) => set({ name: e.target.value })}
-            placeholder="e.g. Build account-balance reconciliation service"
-          />
-        </Field>
-        <Field label="Short description" className="sm:col-span-2" error={errs.description}>
-          <Textarea
-            className={bad("description")}
-            rows={2}
-            value={d.description}
-            onChange={(e) => set({ description: e.target.value })}
-            placeholder="One or two lines — what needs to be done"
-          />
-        </Field>
-        <Field
-          label="Details"
-          className="sm:col-span-2"
-          hint="Scope, approach, references — everything the assignee needs"
-          error={errs.details}
-        >
-          <Textarea
-            className={bad("details")}
-            rows={compact ? 2 : 4}
-            value={d.details}
-            onChange={(e) => set({ details: e.target.value })}
-          />
-        </Field>
-        <Field label="Purpose" required>
-          <Select value={d.purpose} onValueChange={(v) => set({ purpose: v })}>
-            <SelectTrigger>
+      <Field label="Task title" required error={errs.name}>
+        <Input
+          className={bad("name")}
+          maxLength={120}
+          value={d.name}
+          onChange={(e) => set({ name: e.target.value })}
+          placeholder="e.g. Inspect the inverters at site 2"
+        />
+      </Field>
+      <Field label="Description" error={errs.description}>
+        <Textarea
+          className={bad("description")}
+          rows={compact ? 2 : 3}
+          value={d.description}
+          onChange={(e) => set({ description: e.target.value })}
+          placeholder="What needs to be done"
+        />
+      </Field>
+
+      <div className="space-y-2">
+        <Label className="text-muted-foreground flex items-center gap-2 text-xs">
+          <Users className="h-3.5 w-3.5" /> Assign to <span className="text-destructive">*</span>
+        </Label>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Select
+            value={dept}
+            onValueChange={(v) => {
+              setDept(v);
+              setDesignation("all");
+            }}
+          >
+            <SelectTrigger className="h-8" aria-label="Department">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TASK_PURPOSES.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p}
+              <SelectItem value="all">All departments</SelectItem>
+              {departments.map((x) => (
+                <SelectItem key={x.id} value={x.id}>
+                  {x.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </Field>
-        <Field label="Category">
-          <Select value={d.category} onValueChange={(v) => set({ category: v })}>
-            <SelectTrigger>
+          <Select value={designation} onValueChange={setDesignation}>
+            <SelectTrigger className="h-8" aria-label="Designation">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {TASK_CATEGORIES.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {p}
+              <SelectItem value="all">All designations</SelectItem>
+              {designationOptions.map((x) => (
+                <SelectItem key={x.id} value={x.id}>
+                  {x.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </Field>
-        <Field
-          label="Concerned project"
-          hint={
-            lockProject
-              ? "Fixed — this task belongs to this project"
-              : "Leave as Miscellaneous for stand-alone work"
-          }
-        >
-          {lockProject ? (
-            <Input
-              value={project ? `${project.code} · ${project.name}` : "This project (being created)"}
-              disabled
-            />
-          ) : (
-            <Select
-              value={d.projectId ?? "none"}
-              onValueChange={(v) =>
-                set({
-                  projectId: v === "none" ? null : v,
-                  client:
-                    v === "none"
-                      ? d.client
-                      : (projects.find((p) => p.id === v)?.client ?? d.client),
-                })
-              }
+        </div>
+        {/* modal: lets the list scroll with the mouse wheel while the task dialog is open */}
+        <Popover open={open} onOpenChange={setOpen} modal>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              role="combobox"
+              aria-expanded={open}
+              className={cn(
+                "w-full justify-between font-normal",
+                errs.assignees && "border-destructive",
+              )}
             >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Miscellaneous (no project)</SelectItem>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.code} · {p.name}
-                  </SelectItem>
+              <span className={cn("truncate", !d.assignees.length && "text-muted-foreground")}>
+                {d.assignees.length ? `${d.assignees.length} selected` : "Select employee"}
+              </span>
+              <ChevronsUpDown className="h-4 w-4 opacity-50" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+            <Command>
+              <CommandInput placeholder="Search by name or ID…" />
+              <CommandList className="max-h-60">
+                <CommandEmpty>{loading ? "Loading employees…" : error || "No one matches."}</CommandEmpty>
+                {shown.map((e) => (
+                  <CommandItem
+                    key={e.id}
+                    value={`${e.name} ${e.code}`}
+                    onSelect={() => toggleAssignee(e.id, !d.assignees.includes(e.id))}
+                  >
+                    <Check className={d.assignees.includes(e.id) ? "opacity-100" : "opacity-0"} />
+                    <span className="min-w-0 truncate">
+                      {e.name}{" "}
+                      <span className="text-muted-foreground text-xs">
+                        · {[e.designation, e.department].filter(Boolean).join(", ") || e.code}
+                      </span>
+                    </span>
+                  </CommandItem>
                 ))}
-              </SelectContent>
-            </Select>
-          )}
-        </Field>
-        <Field label="Client">
+              </CommandList>
+            </Command>
+          </PopoverContent>
+        </Popover>
+        {d.assignees.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {d.assignees.map((id) => (
+              <Badge key={id} variant="outline" className="gap-1 font-normal">
+                {nameOf(id)}
+                <button
+                  type="button"
+                  aria-label={`Remove ${nameOf(id)}`}
+                  onClick={() => toggleAssignee(id, false)}
+                >
+                  <XCircle className="h-3 w-3" />
+                </button>
+              </Badge>
+            ))}
+          </div>
+        )}
+        {errs.assignees && <div className="text-destructive text-xs">{errs.assignees}</div>}
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Due date" required error={errs.dueDate}>
           <Input
-            value={d.client}
-            onChange={(e) => set({ client: e.target.value })}
-            placeholder={project?.client ?? "Internal"}
+            className={bad("dueDate")}
+            type="date"
+            value={d.dueDate}
+            min={d.startDate || todayIso()}
+            onChange={(e) => set({ dueDate: e.target.value })}
           />
         </Field>
-        <Field label="Priority">
+        <Field label="Priority" required>
           <Select value={d.priority} onValueChange={(v) => set({ priority: v })}>
             <SelectTrigger>
               <SelectValue />
@@ -379,275 +405,45 @@ export function TaskFields({ d, set, lockProject, restrictAssignees, compact, sh
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Tags" hint="comma separated">
-          <Input
-            value={d.tags}
-            onChange={(e) => set({ tags: e.target.value })}
-            placeholder="backend, uat, client"
-          />
-        </Field>
       </div>
-      </section>
 
-      <section className="border-border bg-muted/20 space-y-3 rounded-xl border p-4">
-      <SectionTitle
-        n={2}
-        title="Who"
-        sub="Assignees, whether it is a team task, and the people concerned"
-      />
-      <div className="space-y-2">
-        <Label className="text-muted-foreground flex items-center gap-2 text-xs">
-          <Users className="h-3.5 w-3.5" /> Assign to (one or many){" "}
-          <span className="text-destructive">*</span>
-        </Label>
-        <Input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Filter people…"
-          className="h-8"
-        />
-        <div
-          className={cn(
-            "bg-background grid max-h-44 grid-cols-1 gap-1.5 overflow-y-auto rounded-lg border p-2 sm:grid-cols-2 lg:grid-cols-3",
-            errs.assignees ? "border-destructive" : "border-border",
-          )}
-        >
-          {shown.map((e) => (
-            <label
-              key={e.id}
-              className="flex min-h-9 min-w-0 items-center gap-2 text-sm sm:min-h-0"
-            >
-              <Checkbox
-                checked={d.assignees.includes(e.id)}
-                onCheckedChange={(v) => toggleAssignee(e.id, !!v)}
-              />
-              <span className="min-w-0 truncate">
-                {e.name} <span className="text-muted-foreground text-xs">· {e.role}</span>
-              </span>
-            </label>
-          ))}
-          {shown.length === 0 && (
-            <div className="text-muted-foreground p-2 text-xs">No one matches.</div>
-          )}
-        </div>
-        <div className={cn("text-xs", errs.assignees ? "text-destructive" : "text-muted-foreground")}>
-          {errs.assignees
-            ? errs.assignees
-            : d.assignees.length
-              ? `${d.assignees.length} selected: ${d.assignees.map(nameOf).join(", ")}`
-              : "Nobody selected yet"}
-        </div>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="border-border bg-background flex items-center gap-2 rounded-lg border p-3 text-sm">
-          <Checkbox checked={d.teamTask} onCheckedChange={(v) => set({ teamTask: !!v })} /> This is
-          a team task (shared ownership, one progress)
-        </label>
-        <Field label="Team / squad name" required={d.teamTask} error={errs.teamName}>
+      <Field label="Project">
+        {lockProject ? (
           <Input
-            className={bad("teamName")}
-            value={d.teamName}
-            disabled={!d.teamTask}
-            onChange={(e) => set({ teamName: e.target.value })}
-            placeholder="e.g. Ledger squad"
+            value={project ? `${project.code} · ${project.name}` : "This project (being created)"}
+            disabled
           />
-        </Field>
-        <Field
-          label="Concerned manager"
-          hint={
-            suggestedManager && !d.concernedManagerId
-              ? `Suggested: ${nameOf(suggestedManager)}`
-              : undefined
-          }
-        >
-          <EmployeePicker
-            value={d.concernedManagerId}
-            onChange={(id) => set({ concernedManagerId: id })}
-          />
-        </Field>
-        <Field label="Concerned person (reviewer / client-side owner / SME)">
-          <EmployeePicker
-            value={d.concernedPersonId}
-            onChange={(id) => set({ concernedPersonId: id })}
-          />
-        </Field>
-      </div>
-      </section>
-
-      <section className="border-border bg-muted/20 space-y-3 rounded-xl border p-4">
-      <SectionTitle n={3} title="Timeline & effort" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Field label="Start date" required error={errs.startDate}>
-          <Input
-            className={bad("startDate")}
-            type="date"
-            value={d.startDate}
-            onChange={(e) => set({ startDate: e.target.value })}
-          />
-        </Field>
-        <Field label="End date" error={errs.endDate}>
-          <Input
-            className={bad("endDate")}
-            type="date"
-            value={d.endDate}
-            min={d.startDate}
-            onChange={(e) => set({ endDate: e.target.value })}
-          />
-        </Field>
-        <Field label="Due date" required error={errs.dueDate}>
-          <Input
-            className={bad("dueDate")}
-            type="date"
-            value={d.dueDate}
-            min={d.startDate}
-            onChange={(e) =>
+        ) : (
+          <Select
+            value={d.projectId ?? "none"}
+            onValueChange={(v) =>
               set({
-                dueDate: e.target.value,
-                deadline: d.deadline || (e.target.value ? `${e.target.value}T18:00` : ""),
+                projectId: v === "none" ? null : v,
+                client: projects.find((p) => p.id === v)?.client ?? "",
               })
             }
-          />
-        </Field>
-        <Field label="Est. delivery (date & time)">
-          <Input
-            type="datetime-local"
-            value={d.deadline}
-            onChange={(e) => set({ deadline: e.target.value })}
-          />
-        </Field>
-        <Field label="Estimated hours" error={errs.estimatedHours}>
-          <Input
-            className={bad("estimatedHours")}
-            type="number"
-            step="0.5"
-            min={0}
-            value={d.estimatedHours}
-            onChange={(e) => set({ estimatedHours: e.target.value })}
-          />
-        </Field>
-        <label className="flex items-center gap-2 self-end pb-2 text-sm">
-          <Checkbox checked={d.billable} onCheckedChange={(v) => set({ billable: !!v })} /> Billable
-        </label>
-      </div>
-      </section>
-
-      <section className="border-border bg-muted/20 space-y-3 rounded-xl border p-4">
-      <SectionTitle n={4} title="Deliverables, checklist, links & documents" />
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Deliverables">
-          <Textarea
-            rows={2}
-            value={d.deliverables}
-            onChange={(e) => set({ deliverables: e.target.value })}
-            placeholder="What is handed over when done"
-          />
-        </Field>
-        <Field label="Acceptance criteria (definition of done)">
-          <Textarea
-            rows={2}
-            value={d.acceptanceCriteria}
-            onChange={(e) => set({ acceptanceCriteria: e.target.value })}
-          />
-        </Field>
-      </div>
-      <div className="space-y-2">
-        <Label className="text-muted-foreground flex items-center gap-2 text-xs">
-          <ListChecks className="h-3.5 w-3.5" /> Checklist / sub-tasks
-        </Label>
-        {d.checklist.map((c, i) => (
-          <div key={c.id} className="flex gap-2">
-            <Input
-              value={c.title}
-              onChange={(e) =>
-                set({
-                  checklist: d.checklist.map((x, j) =>
-                    j === i ? { ...x, title: e.target.value } : x,
-                  ),
-                })
-              }
-              placeholder="Sub-task"
-            />
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              onClick={() => set({ checklist: d.checklist.filter((_, j) => j !== i) })}
-            >
-              <Trash2 className="text-destructive h-4 w-4" />
-            </Button>
-          </div>
-        ))}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() =>
-            set({ checklist: [...d.checklist, { id: uid("CL"), title: "", done: false }] })
-          }
-        >
-          <Plus className="h-4 w-4" /> Add sub-task
-        </Button>
-      </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Link label">
-          <Input
-            className="w-full sm:w-44"
-            value={linkLabel}
-            onChange={(e) => setLinkLabel(e.target.value)}
-            placeholder="Jira / design / doc"
-          />
-        </Field>
-        <Field label="URL">
-          <Input
-            className="w-full sm:w-72"
-            value={linkUrl}
-            onChange={(e) => setLinkUrl(e.target.value)}
-            placeholder="https://…"
-          />
-        </Field>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!isWebUrl(linkUrl) || d.links.some((l) => l.url === linkUrl.trim())}
-          onClick={() => {
-            set({
-              links: [
-                ...d.links,
-                { label: linkLabel.trim() || linkUrl.trim(), url: linkUrl.trim() },
-              ],
-            });
-            setLinkLabel("");
-            setLinkUrl("");
-          }}
-        >
-          <Link2 className="h-4 w-4" /> Add link
-        </Button>
-        {linkUrl.trim() && !isWebUrl(linkUrl) && (
-          <span className="text-destructive text-xs">Enter a full http(s):// link</span>
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">No project</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.code} · {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
-        <div className="flex flex-wrap gap-1.5">
-          {d.links.map((l) => (
-            <Badge key={l.url} variant="outline" className="gap-1 font-normal">
-              <Link2 className="h-3 w-3" />
-              {l.label}
-              <button
-                type="button"
-                onClick={() => set({ links: d.links.filter((x) => x.url !== l.url) })}
-              >
-                <XCircle className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      </div>
+      </Field>
+
       <AttachmentsInput
         value={d.attachments}
         onChange={(v) => set({ attachments: v })}
-        label="Documents"
-        hint="Specs, references, input files"
+        label="Attachments"
+        hint="Photos, drawings or documents"
       />
-      </section>
     </div>
   );
 }
@@ -667,8 +463,7 @@ export function TaskForm({ projectId, lockProject, restrictAssignees, presetAssi
       <DialogHeader>
         <DialogTitle>Create task</DialogTitle>
         <DialogDescription>
-          What the task is, why, who owns it, the concerned manager / person, timeline and estimated
-          delivery. It appears in Tasks, in the project's Tasks tab and on each assignee's portal.
+          Fill in the work, who will do it and by when.
         </DialogDescription>
       </DialogHeader>
       <TaskFields
@@ -679,9 +474,6 @@ export function TaskForm({ projectId, lockProject, restrictAssignees, presetAssi
         showErrors={submitted}
       />
       <DialogFooter className="border-border border-t pt-4">
-        <span className="text-muted-foreground mr-auto self-center text-xs">
-          <span className="text-destructive">*</span> Required
-        </span>
         <Button variant="outline" onClick={() => onDone()}>
           Cancel
         </Button>
@@ -709,10 +501,11 @@ export function TaskForm({ projectId, lockProject, restrictAssignees, presetAssi
 export function draftFromTask(t) {
   return {
     name: t.name,
-    description: t.description,
-    details: t.details ?? "",
-    purpose: t.purpose ?? "Client deliverable",
-    category: t.category ?? "Development",
+    // The form has one description box, so older "details" text is folded into it.
+    description: [t.description, t.details].filter(Boolean).join("\n\n"),
+    details: "",
+    purpose: t.purpose ?? "",
+    category: t.category ?? "",
     projectId: t.projectId,
     assignees: t.assignees,
     teamTask: !!t.teamTask,
@@ -752,9 +545,6 @@ export function TaskEditForm({ task, onDone }) {
       </DialogHeader>
       <TaskFields d={d} set={set} showErrors={submitted} />
       <DialogFooter className="border-border border-t pt-4">
-        <span className="text-muted-foreground mr-auto self-center text-xs">
-          <span className="text-destructive">*</span> Required
-        </span>
         <Button variant="outline" onClick={onDone}>
           Cancel
         </Button>
@@ -834,7 +624,6 @@ export function TaskDetail({ task, mode: requestedMode }) {
           "Checklist",
           (task.checklist ?? []).map((c) => `${c.done ? "✓" : "○"} ${c.title}`).join("; ") || "—",
         ],
-        ["Links", (task.links ?? []).map((l) => `${l.label}: ${l.url}`).join("; ") || "—"],
         ...task.updates.map((u) => [
           `Update ${u.at} · ${u.by}`,
           `${u.note}${u.hours !== undefined ? ` · ${u.hours} h` : ""}${u.progress !== undefined ? ` · ${u.progress} %` : ""}`,
@@ -872,7 +661,7 @@ export function TaskDetail({ task, mode: requestedMode }) {
           {task.category && <Badge variant="outline">{task.category}</Badge>}
           {task.billable === false && <Badge variant="outline">Non-billable</Badge>}
         </div>
-        <p className="text-sm">{task.description}</p>
+        <p className="text-sm whitespace-pre-wrap">{task.description}</p>
         {task.details && (
           <div className="bg-muted/40 rounded-lg p-3 text-sm whitespace-pre-wrap">
             {task.details}
@@ -937,18 +726,8 @@ export function TaskDetail({ task, mode: requestedMode }) {
             ))}
           </div>
         )}
-        {((task.links?.length ?? 0) > 0 ||
-          (task.attachments?.length ?? 0) > 0 ||
-          task.attachment) && (
+        {((task.attachments?.length ?? 0) > 0 || task.attachment) && (
           <div className="flex flex-wrap gap-1.5">
-            {(task.links ?? []).map((l) => (
-              <a key={l.url} href={safeUrl(l.url) ?? undefined} target="_blank" rel="noreferrer">
-                <Badge variant="outline" className="text-primary gap-1 font-normal">
-                  <Link2 className="h-3 w-3" />
-                  {l.label}
-                </Badge>
-              </a>
-            ))}
             {[
               ...new Set([
                 ...(task.attachments ?? []),
