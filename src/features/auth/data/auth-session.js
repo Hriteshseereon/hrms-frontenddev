@@ -851,6 +851,7 @@ const EMP_COMMON = [
   "/emp/notices",
   "/emp/holidays",
   "/emp/movements",
+  "/emp/warnings",
   "/emp/referrals",
   "/emp/complaints",
   "/emp/grievances",

@@ -176,7 +176,7 @@ export const RBAC_MODULES = [
         { key: "employee-transfers", name: "Transfers", actions: ["Create", "View", "Edit", "Approve"] },
         { key: "employee-resignations", name: "Resignations", actions: ["Create", "View", "Edit", "Approve"] },
         { key: "employee-terminations", name: "Terminations", actions: ["Create", "View", "Edit", "Approve"] },
-        { key: "employee-warnings", name: "Warnings", actions: ["Create", "View", "Edit", "Delete"] },
+        { key: "employee-warnings", name: "Warnings", actions: ["Create", "View", "Edit", "Delete", "Review", "Close", "Escalate"] },
         { key: "employee-complaints", name: "Complaints", actions: ["Create", "View", "Edit", "Delete", "Approve"] },
         { key: "employee-referrals", name: "Referrals", actions: ["Create", "View", "Edit", "Delete"] },
         { key: "employee-insurance", name: "Insurance", actions: ["Create", "View", "Edit", "Approve","Export"] },
@@ -288,7 +288,7 @@ export const RBAC_MODULES = [
         screens: [
           { key: "my-promotions", name: "Promotions", actions: ["View", "Accept", "Raise Query", "Download"] },
           { key: "my-transfers", name: "Transfers", actions: ["View", "Download"] },
-          { key: "my-warnings", name: "Warnings", actions: ["View", "Acknowledge", "Download"] },
+          { key: "my-warnings", name: "Warnings", actions: ["View", "Acknowledge", "Download", "Explain"] },
           { key: "my-separation-records", name: "Resignation & Termination Records", actions: ["View", "Download"] },
           { key: "my-referral-records", name: "Referrals Made", actions: ["View"] },
           { key: "my-insurance-retirement", name: "Insurance & Retirement", actions: ["View"] },
