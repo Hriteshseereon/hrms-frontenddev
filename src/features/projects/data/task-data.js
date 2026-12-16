@@ -4,15 +4,15 @@
 // module, My Team and the employee portal all read from here, so a task added
 // under a project appears in every list and vice-versa.
 // -----------------------------------------------------------------------------
-import { useMemo } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import SuperAdmin_axios from "@/api/SuperAdmin_axios";
 import { createPersistentStore } from "@/lib/persist";
-import { activeOrgStore } from "@/features/organization/data/group-data";
 import { ORGANIZATION } from "@/features/auth/data/auth-session";
-import { pushAlert } from "@/features/communications/data/employee-alerts";
-import { useScopeMatch } from "@/features/organization/data/tenancy";
+/** Entity a project record belongs to (older records without orgId are the Seereon entity's). */
+export const orgOfRecord = (r) => r.orgId ?? ORGANIZATION.id;
 
 export const TASK_PRIORITIES = ["Low", "Medium", "High", "Critical"];
-export const TASK_STATUSES = ["Not Started", "In Progress", "On Hold", "Completed"];
+export const TASK_STATUSES = ["To Do", "In Progress", "Submitted", "Completed"];
 export const TASK_CATEGORIES = [
   "Development",
   "Testing / QA",
@@ -110,476 +110,230 @@ export const TASK_PURPOSES = [
  * @property {string} [orgId] - Owning entity (company). Seeds without it belong to the Seereon entity.
  */
 
-const SEED = [
-  {
-    id: "TSK-1001",
-    projectId: null,
-    name: "Q3 payroll data reconciliation",
-    description:
-      "Reconcile the June payroll register against the bank advice and flag any variance above ₹500.",
-    assignees: ["SRN-0145", "SRN-0142"],
-    priority: "High",
-    status: "In Progress",
-    estimatedHours: 16,
-    loggedHours: 9,
-    startDate: "2026-07-20",
-    endDate: "2026-07-31",
-    dueDate: "2026-07-31",
-    deadline: "2026-07-31T18:00",
-    attachment: "june-payroll-register.xlsx",
-    createdBy: "Varen Mishra",
-    createdById: "SRN-0004",
-    progress: 55,
-    approval: "Approved",
-    purpose: "Compliance / statutory",
-    category: "Data / reporting",
-    details:
-      "Use the bank advice export from HDFC CMS; variances above ₹500 go to Finance with the employee ID and reason.",
-    deliverables: "Reconciliation sheet + variance list",
-    acceptanceCriteria: "Zero unexplained variances; CFO sign-off",
-    teamTask: true,
-    teamName: "Payroll ops",
-    concernedManagerId: "SRN-0002",
-    concernedManager: "Saras Venkatesh",
-    concernedPersonId: "SRN-0004",
-    concernedPerson: "Varen Mishra",
-    tags: ["payroll", "finance"],
-    createdOn: "2026-07-19",
-    updates: [
-      {
-        at: "2026-07-24",
-        by: "Rohit Deshmukh",
-        note: "4 variances identified, awaiting bank statement.",
-      },
-    ],
-  },
-  {
-    id: "TSK-1002",
-    projectId: null,
-    name: "Onboarding kit revamp",
-    description:
-      "Refresh the onboarding checklist, welcome deck and day-one email templates for FY27.",
-    assignees: ["SRN-0144"],
-    priority: "Medium",
-    status: "Not Started",
-    estimatedHours: 24,
-    loggedHours: 0,
-    startDate: "2026-08-01",
-    endDate: "2026-08-20",
-    dueDate: "2026-08-20",
-    deadline: "2026-08-20T17:30",
-    createdBy: "Varen Mishra",
-    createdById: "SRN-0004",
-    progress: 0,
-    approval: "Not Submitted",
-    purpose: "Onboarding / enablement",
-    category: "Documentation",
-    concernedManagerId: "SRN-0004",
-    concernedManager: "Varen Mishra",
-    tags: ["onboarding"],
-    createdOn: "2026-07-28",
-    updates: [],
-  },
-  {
-    id: "TSK-1003",
-    projectId: null,
-    name: "Latency fix for attendance sync",
-    description:
-      "Biometric sync from Chennai office is delayed by ~20 mins. Investigate and patch the ingest worker.",
-    assignees: ["SRN-0142", "SRN-0147", "SRN-0149"],
-    priority: "Critical",
-    status: "In Progress",
-    estimatedHours: 12,
-    loggedHours: 7.5,
-    startDate: "2026-07-27",
-    endDate: "2026-07-30",
-    dueDate: "2026-07-30",
-    deadline: "2026-07-30T12:00",
-    attachment: "sync-trace.log",
-    createdBy: "Manish Patel",
-    createdById: "SRN-0149",
-    progress: 70,
-    approval: "Approved",
-    purpose: "Bug fix / incident",
-    category: "Support / maintenance",
-    teamTask: true,
-    teamName: "Platform",
-    concernedManagerId: "SRN-0149",
-    concernedManager: "Manish Patel",
-    concernedPersonId: "SRN-0017",
-    concernedPerson: "Kiran Shetty",
-    tags: ["attendance", "incident"],
-    createdOn: "2026-07-27",
-    updates: [
-      {
-        at: "2026-07-28",
-        by: "Ananya Sharma",
-        note: "Root caused to batch window; fix in review.",
-      },
-    ],
-  },
-  {
-    id: "TSK-1004",
-    projectId: null,
-    name: "Regional holiday calendar sign-off",
-    description:
-      "Collect regional holiday inputs from all five offices and publish the FY27 calendar.",
-    assignees: ["SRN-0144", "SRN-0146"],
-    priority: "Low",
-    status: "Completed",
-    estimatedHours: 8,
-    loggedHours: 8,
-    startDate: "2026-06-15",
-    endDate: "2026-07-10",
-    dueDate: "2026-07-10",
-    deadline: "2026-07-10T18:00",
-    createdBy: "Varen Mishra",
-    createdById: "SRN-0004",
-    progress: 100,
-    approval: "Approved",
-    purpose: "Operations",
-    category: "Internal / admin",
-    concernedManagerId: "SRN-0004",
-    concernedManager: "Varen Mishra",
-    createdOn: "2026-06-14",
-    updates: [{ at: "2026-07-09", by: "Kavya Menon", note: "All offices confirmed. Published." }],
-  },
-  {
-    id: "PTK-001",
-    projectId: "PRJ-001",
-    name: "Design ledger event-sourcing schema",
-    description: "Finalise the append-only event schema for the double-entry ledger microservice.",
-    assignees: ["SRN-0006"],
-    priority: "Critical",
-    status: "Completed",
-    estimatedHours: 40,
-    loggedHours: 42,
-    startDate: "2026-03-05",
-    endDate: "2026-03-25",
-    dueDate: "2026-03-25",
-    deadline: "2026-03-25T18:00",
-    progress: 100,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Approved",
-    purpose: "Client deliverable",
-    category: "Design",
-    client: "Royal Commission for AlUla (RCU)",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    deliverables: "Event schema doc + ADR",
-    createdOn: "2026-03-04",
-    updates: [
-      {
-        at: "2026-03-24",
-        by: "Subham Das",
-        note: "Schema reviewed with the client architecture board and signed off.",
-        hours: 42,
-        progress: 100,
-        status: "Completed",
-      },
-    ],
-  },
-  {
-    id: "PTK-002",
-    projectId: "PRJ-001",
-    name: "Build account-balance reconciliation service",
-    description:
-      "Implement the nightly reconciliation batch that compares new ledger balances against the legacy mainframe extract.",
-    assignees: ["SRN-0006", "SRN-0008"],
-    priority: "High",
-    status: "In Progress",
-    estimatedHours: 60,
-    loggedHours: 34,
-    startDate: "2026-04-01",
-    endDate: "2026-07-20",
-    dueDate: "2026-07-20",
-    deadline: "2026-07-20T18:00",
-    progress: 55,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Approved",
-    purpose: "Client deliverable",
-    category: "Development",
-    client: "Royal Commission for AlUla (RCU)",
-    teamTask: true,
-    teamName: "Ledger squad",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-03-30",
-    updates: [
-      {
-        at: "2026-07-10",
-        by: "Rakesh Menon",
-        note: "Batch job processes 2M records/night; tuning the diff algorithm next.",
-        hours: 30,
-        progress: 50,
-        status: "In Progress",
-      },
-    ],
-  },
-  {
-    id: "PTK-003",
-    projectId: "PRJ-001",
-    name: "Cutover rehearsal — dry run 2",
-    description: "Execute the second dry-run cutover in the UAT environment and log timing gaps.",
-    assignees: ["SRN-0008"],
-    priority: "Critical",
-    status: "Not Started",
-    estimatedHours: 20,
-    loggedHours: 0,
-    startDate: "2026-07-15",
-    endDate: "2026-07-28",
-    dueDate: "2026-07-28",
-    deadline: "2026-07-28T20:00",
-    progress: 0,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Not Submitted",
-    purpose: "Client deliverable",
-    category: "Testing / QA",
-    client: "Royal Commission for AlUla (RCU)",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-07-12",
-    updates: [],
-  },
-  {
-    id: "PTK-004",
-    projectId: "PRJ-002",
-    name: "Store inventory sync service",
-    description:
-      "Build the near-real-time inventory sync between store POS terminals and the central ERP.",
-    assignees: ["SRN-0006"],
-    priority: "High",
-    status: "In Progress",
-    estimatedHours: 50,
-    loggedHours: 38,
-    startDate: "2026-05-15",
-    endDate: "2026-08-01",
-    dueDate: "2026-08-01",
-    deadline: "2026-08-01T18:00",
-    progress: 70,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Approved",
-    purpose: "Client deliverable",
-    category: "Development",
-    client: "ZooPlus SE (Germany)",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-05-12",
-    updates: [
-      {
-        at: "2026-07-20",
-        by: "Subham Das",
-        note: "Sync latency down to 4s; load-testing across 30 concurrent stores.",
-        hours: 12,
-        progress: 70,
-        status: "In Progress",
-      },
-    ],
-  },
-  {
-    id: "PTK-005",
-    projectId: "PRJ-002",
-    name: "UAT sign-off for pilot stores",
-    description: "Run UAT scripts across the 5 pilot stores and capture defects for triage.",
-    assignees: ["SRN-0007"],
-    priority: "Medium",
-    status: "In Progress",
-    estimatedHours: 30,
-    loggedHours: 14,
-    startDate: "2026-06-20",
-    endDate: "2026-07-30",
-    dueDate: "2026-07-30",
-    deadline: "2026-07-30T18:00",
-    progress: 40,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Pending",
-    purpose: "Client deliverable",
-    category: "Testing / QA",
-    client: "ZooPlus SE (Germany)",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-06-18",
-    updates: [
-      {
-        at: "2026-07-27",
-        by: "Neha Kulkarni",
-        note: "3 pilot stores UAT complete, 2 remaining with minor barcode-scan defects.",
-        hours: 6,
-        progress: 45,
-        status: "In Progress",
-      },
-    ],
-  },
-  {
-    id: "PTK-006",
-    projectId: "PRJ-002",
-    name: "Store manager training rollout",
-    description: "Conduct POS training sessions for store managers ahead of go-live.",
-    assignees: ["SRN-0007", "SRN-0006"],
-    priority: "Low",
-    status: "Not Started",
-    estimatedHours: 24,
-    loggedHours: 0,
-    startDate: "2026-07-05",
-    endDate: "2026-07-18",
-    dueDate: "2026-07-18",
-    deadline: "2026-07-18T17:00",
-    progress: 0,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Not Submitted",
-    purpose: "Onboarding / enablement",
-    category: "Client deliverable",
-    client: "ZooPlus SE (Germany)",
-    teamTask: true,
-    teamName: "Rollout",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-07-02",
-    updates: [],
-  },
-  {
-    id: "PTK-007",
-    projectId: "PRJ-003",
-    name: "Appointment booking module QA",
-    description: "Full regression pass on the appointment booking and reminder-notification flows.",
-    assignees: ["SRN-0007"],
-    priority: "Medium",
-    status: "Completed",
-    estimatedHours: 26,
-    loggedHours: 27,
-    startDate: "2026-05-20",
-    endDate: "2026-06-15",
-    dueDate: "2026-06-15",
-    deadline: "2026-06-15T18:00",
-    progress: 100,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Approved",
-    purpose: "Client deliverable",
-    category: "Testing / QA",
-    client: "Semtech Corporation",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-05-18",
-    updates: [
-      {
-        at: "2026-06-14",
-        by: "Neha Kulkarni",
-        note: "All 48 test cases passed; signed off for release.",
-        hours: 27,
-        progress: 100,
-        status: "Completed",
-      },
-    ],
-  },
-  {
-    id: "PTK-008",
-    projectId: null,
-    name: "Internal — refresh onboarding tech stack wiki",
-    description:
-      "Update the internal engineering wiki with the current tech stack and setup guide for new joiners.",
-    assignees: ["SRN-0006"],
-    priority: "Low",
-    status: "In Progress",
-    estimatedHours: 8,
-    loggedHours: 3,
-    startDate: "2026-07-01",
-    endDate: "2026-07-10",
-    dueDate: "2026-07-10",
-    deadline: "2026-07-10T18:00",
-    progress: 30,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Not Submitted",
-    purpose: "Internal improvement",
-    category: "Documentation",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-06-30",
-    updates: [],
-  },
-  {
-    id: "PTK-009",
-    projectId: null,
-    name: "Internal — client demo environment refresh",
-    description:
-      "Reset and refresh the shared client-demo sandbox environment with the latest release build.",
-    assignees: ["SRN-0008"],
-    priority: "Medium",
-    status: "Not Started",
-    estimatedHours: 6,
-    loggedHours: 0,
-    startDate: "2026-07-18",
-    endDate: "2026-07-22",
-    dueDate: "2026-07-22",
-    deadline: "2026-07-22T18:00",
-    progress: 0,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Not Submitted",
-    purpose: "Sales / pre-sales",
-    category: "Support / maintenance",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-07-16",
-    updates: [],
-  },
-  {
-    id: "PTK-010",
-    projectId: null,
-    name: "Internal — annual security awareness training",
-    description: "Complete the mandatory annual security-awareness training module and quiz.",
-    assignees: ["SRN-0007", "SRN-0006", "SRN-0008"],
-    priority: "Low",
-    status: "On Hold",
-    estimatedHours: 4,
-    loggedHours: 1,
-    startDate: "2026-06-01",
-    endDate: "2026-06-25",
-    dueDate: "2026-06-25",
-    deadline: "2026-06-25T18:00",
-    progress: 15,
-    createdBy: "Subh Sahoo",
-    createdById: "SRN-0005",
-    approval: "Rejected",
-    purpose: "Compliance / statutory",
-    category: "Compliance",
-    teamTask: true,
-    teamName: "Engineering",
-    concernedManagerId: "SRN-0005",
-    concernedManager: "Subh Sahoo",
-    createdOn: "2026-05-30",
-    updates: [
-      {
-        at: "2026-06-24",
-        by: "Rakesh Menon",
-        note: "Marked complete but quiz score below passing threshold.",
-        hours: 1,
-        progress: 100,
-        status: "Completed",
-      },
-    ],
-  },
-];
+/* ------------------------------------------------------------------ Backend (/tasks) */
 
-export const taskStore = createPersistentStore("seereon.tasks.v2", SEED);
-/** Names of backend employees picked as assignees, so tasks can show them instead of their ids. */
-export const taskPeopleStore = createPersistentStore("seereon.tasks.people.v1", {});
-export const getTasks = () => taskStore.get();
-/** Entity the record belongs to (older records without orgId are the Seereon entity's). */
-export const orgOfRecord = (r) => r.orgId ?? ORGANIZATION.id;
-/** Tasks of the entity in view (all entities in the Super Admin group view). */
-export const useTasks = () => {
-  const all = taskStore.use();
-  const inScope = useScopeMatch();
-  return useMemo(() => all.filter((t) => inScope(orgOfRecord(t))), [all, inScope]);
+// What the server returned for the signed-in user. Kept in memory only, so one login never sees another's.
+let rows = [];
+let meta = { loading: false, error: "", canCreate: false };
+const listeners = new Set();
+const emit = () => listeners.forEach((l) => l());
+const subscribe = (l) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
 };
+export const taskStore = {
+  get: () => rows,
+  set: (next) => {
+    rows = typeof next === "function" ? next(rows) : next;
+    emit();
+  },
+  use: () => useSyncExternalStore(subscribe, () => rows, () => rows),
+};
+/** Loading / error state of the list, and whether this user may assign tasks. */
+export const useTaskMeta = () => useSyncExternalStore(subscribe, () => meta, () => meta);
+
+/** Names of backend employees, so tasks can show them instead of their ids. */
+export const taskPeopleStore = createPersistentStore("seereon.tasks.people.v1", {});
+
+export const taskErrorText = (err, fallback = "Something went wrong") => {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg.replace(/^Value error, /, "");
+  return fallback;
+};
+
+const day = (iso) => (iso ? new Date(iso).toLocaleDateString("en-CA") : "");
+
+/** A server task in the shape the screens (tasks, projects, team, reports, search) read. */
+const fromServer = (t) => ({
+  id: t.id,
+  code: t.code,
+  name: t.title,
+  description: t.description,
+  projectId: t.project_ref,
+  assignees: t.assignees.map((a) => a.id),
+  mine: t.assigned_to_me,
+  myName: t.my_name,
+  priority: t.priority,
+  status: t.status,
+  dueDate: t.due_date,
+  startDate: day(t.created_at),
+  endDate: t.due_date,
+  deadline: `${t.due_date}T18:00`,
+  estimatedHours: 0,
+  loggedHours: 0,
+  progress: t.status === "Completed" ? 100 : 0,
+  approval:
+    t.status === "Submitted" ? "Pending" : t.status === "Completed" ? "Approved" : "Not Submitted",
+  createdBy: t.created_by_name,
+  createdOn: day(t.created_at),
+  submissionNote: t.submission_note,
+  reviewNote: t.review_note,
+  submittedAt: day(t.submitted_at),
+  attachments: t.attachments.map((a) => a.name),
+  files: t.attachments,
+  updates: t.history.map((h) => ({
+    at: day(h.at),
+    by: h.by,
+    note: h.note ? `${h.action}: ${h.note}` : h.action,
+  })),
+  can: t.can,
+});
+
+const rememberPeople = (tasks) => {
+  const names = Object.fromEntries(tasks.flatMap((t) => t.assignees.map((a) => [a.id, a.name])));
+  if (Object.keys(names).length) taskPeopleStore.set((p) => ({ ...p, ...names }));
+};
+
+let pending = null;
+let loadedFor = null;
+export function loadTasks() {
+  const token =
+    localStorage.getItem("super_admin_access_token") || localStorage.getItem("access_token");
+  if (!token) return Promise.resolve();
+  if (pending && loadedFor === token) return pending;
+  if (loadedFor !== token) rows = [];
+  loadedFor = token;
+  meta = { ...meta, loading: true, error: "" };
+  emit();
+  const read = async () => {
+    const all = [];
+    for (let page = 1; ; page += 1) {
+      const { data } = await SuperAdmin_axios.get("/tasks", { params: { page, page_size: 100 } });
+      all.push(...data.items);
+      if (!data.items.length || all.length >= data.total) return { all, canCreate: data.can_create };
+    }
+  };
+  const run = read()
+    .then(({ all, canCreate }) => {
+      if (pending !== run) return;
+      rememberPeople(all);
+      rows = all.map(fromServer);
+      meta = { loading: false, error: "", canCreate };
+    })
+    .catch((err) => {
+      if (pending !== run) return;
+      const error = taskErrorText(err, "Tasks could not be loaded.");
+      meta = { loading: false, error, canCreate: false };
+    })
+    .finally(() => {
+      if (pending !== run) return;
+      pending = null;
+      emit();
+    });
+  pending = run;
+  return run;
+}
+
+/** Tasks the signed-in user may see (the server does the scoping). */
+export const useTasks = () => {
+  useEffect(() => {
+    loadTasks();
+    return keepFresh();
+  }, []);
+  return taskStore.use();
+};
+
+// The assigner and the employee work on different computers: while a screen shows tasks, read them again every
+// 30 seconds and when the window is focused. One timer, however many components are using the list.
+let watchers = 0;
+let timer = null;
+const keepFresh = () => {
+  if (++watchers === 1) {
+    timer = setInterval(loadTasks, 30000);
+    window.addEventListener("focus", loadTasks);
+  }
+  return () => {
+    if (--watchers === 0) {
+      clearInterval(timer);
+      window.removeEventListener("focus", loadTasks);
+    }
+  };
+};
+
+/** GET /tasks/{id}: the latest copy of one task, put into the list. */
+export async function fetchTask(id) {
+  const { data } = await SuperAdmin_axios.get(`/tasks/${id}`);
+  rememberPeople([data]);
+  const task = fromServer(data);
+  taskStore.set((list) => list.map((t) => (t.id === id ? task : t)));
+  return task;
+}
+
+/** After any change the list is read again, even if an older read is still on its way. */
+const reload = () => {
+  pending = null;
+  return loadTasks();
+};
+const change = async (request) => {
+  const { data } = await request;
+  await reload();
+  return data;
+};
+const toBody = (d) => ({
+  title: d.name.trim(),
+  description: d.description.trim(),
+  assignee_ids: d.assignees,
+  due_date: d.dueDate,
+  priority: d.priority,
+  project_ref: d.projectId || null,
+});
+
+const uploadFiles = async (id, files) => {
+  for (const file of files) {
+    const form = new FormData();
+    form.append("file", file);
+    await SuperAdmin_axios.post(`/tasks/${id}/attachments`, form);
+  }
+};
+
+/**
+ * Creates one task for each selected person, then uploads the files to each. `fileError` is set when the tasks exist
+ * but a file did not go up.
+ */
+export async function createServerTask(d) {
+  const { data } = await SuperAdmin_axios.post("/tasks", toBody(d));
+  let fileError = "";
+  try {
+    for (const task of data) await uploadFiles(task.id, d.files ?? []);
+  } catch (err) {
+    fileError = taskErrorText(err, "A file could not be uploaded.");
+  }
+  await reload();
+  return { id: data[0].id, codes: data.map((t) => t.code), fileError };
+}
+
+export async function updateServerTask(id, d) {
+  await SuperAdmin_axios.patch(`/tasks/${id}`, toBody(d));
+  try {
+    await uploadFiles(id, d.files ?? []);
+  } finally {
+    await reload();
+  }
+}
+
+export const deleteServerTask = (id) => change(SuperAdmin_axios.delete(`/tasks/${id}`));
+export const startTask = (id) => change(SuperAdmin_axios.post(`/tasks/${id}/start`));
+export const submitTask = (id, note) =>
+  change(SuperAdmin_axios.post(`/tasks/${id}/submit`, { note }));
+export const completeTask = (id) => change(SuperAdmin_axios.post(`/tasks/${id}/complete`));
+/** `changes` = { reason, assignee_ids?, due_date? } */
+export const reassignTask = (id, changes) =>
+  change(SuperAdmin_axios.post(`/tasks/${id}/reassign`, changes));
+export const removeTaskFile = (id, fileId) =>
+  change(SuperAdmin_axios.delete(`/tasks/${id}/attachments/${fileId}`));
+
+export async function downloadTaskFile(id, file) {
+  const { data } = await SuperAdmin_axios.get(`/tasks/${id}/attachments/${file.id}`, {
+    responseType: "blob",
+  });
+  const url = URL.createObjectURL(data);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 const pad = (n) => String(n).padStart(2, "0");
 const today = () => {
@@ -589,163 +343,14 @@ const today = () => {
 /** Local calendar date (YYYY-MM-DD). `toISOString()` is UTC and is a day behind in IST before 05:30. */
 export const todayIso = today;
 
-/**
- * The employee's progress update awaiting approval — the newest entry that carries hours / progress / status.
- * `updates[0]` is not reliable: a manager note or "Task details edited" entry can be prepended after the post.
- */
+/* The Projects screen's "Updates" tab: a submitted task is what waits for a decision. */
 export const pendingUpdateOf = (t) =>
-  t.approval === "Pending"
-    ? t.updates.find(
-        (u) => u.hours !== undefined || u.progress !== undefined || u.status !== undefined,
-      )
+  t.status === "Submitted"
+    ? { at: t.submittedAt, by: t.updates[0]?.by, note: t.submissionNote || "Submitted for approval" }
     : undefined;
-// Next free number per prefix — a count-based id would reuse a surviving id after a task is deleted.
-const nextId = (prefix) => {
-  const max = taskStore
-    .get()
-    .filter((t) => t.id.startsWith(`${prefix}-`))
-    .reduce((m, t) => Math.max(m, Number(t.id.slice(prefix.length + 1)) || 0), 0);
-  return prefix === "PTK"
-    ? `PTK-${String(max + 1).padStart(3, "0")}`
-    : `TSK-${Math.max(max, 1000) + 1}`;
-};
-
-/**
- * @typedef {Omit<Task, "id" | "loggedHours" | "progress" | "updates" | "status" | "approval" | "endDate" | "deadline" | "createdOn"> & { status?: TaskStatus, endDate?: string, deadline?: string }} NewTaskInput
- */
-
-/** Create a task anywhere (Tasks module, project, My Team, employee portal). Returns the new id. */
-export function addTask(t) {
-  const id = nextId(t.projectId ? "PTK" : "TSK");
-  const row = {
-    ...t,
-    id,
-    orgId: t.orgId ?? activeOrgStore.get(),
-    status: t.status ?? "Not Started",
-    loggedHours: 0,
-    progress: 0,
-    updates: [],
-    approval: "Not Submitted",
-    endDate: t.endDate ?? t.dueDate,
-    deadline: t.deadline ?? `${t.dueDate}T18:00`,
-    createdOn: today(),
-  };
-  taskStore.set((p) => [row, ...p]);
-  return id;
-}
-
-export function updateTask(id, patch) {
-  taskStore.set((p) => p.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-}
-export function deleteTask(id) {
-  taskStore.set((p) => p.filter((t) => t.id !== id));
-}
-
-export function addTaskUpdate(id, by, note) {
-  taskStore.set((p) =>
-    p.map((t) => (t.id === id ? { ...t, updates: [{ at: today(), by, note }, ...t.updates] } : t)),
-  );
-}
-
-/** Employee posts progress (hours / % / status) — waits for manager approval. */
-export function postTaskUpdate(id, by, note, patch) {
-  taskStore.set((p) =>
-    p.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            approval: "Pending",
-            updates: [{ at: today(), by, note, ...patch }, ...t.updates],
-          }
-        : t,
-    ),
-  );
-}
-/**
- * Maker–checker: the person deciding must not be the one who posted the update, nor an assignee of the task
- * (an assignee approving their own progress is self-approval). `approverId` is the decider's employee id.
- */
-export function canDecideTaskUpdate(task, approverId, approverName) {
-  if (!task || task.approval !== "Pending" || !approverId) return false;
-  if (task.assignees.includes(approverId)) return false;
-  const latest = pendingUpdateOf(task);
-  if (latest?.byId ? latest.byId === approverId : latest?.by === approverName) return false;
-  return true;
-}
-
-export function approveTaskUpdate(id, by, approverId) {
-  const task = taskStore.get().find((t) => t.id === id);
-  if (!canDecideTaskUpdate(task, approverId, by)) return false;
-  const latest = pendingUpdateOf(task);
-  taskStore.set((p) =>
-    p.map((t) => {
-      if (t.id !== id) return t;
-      const status = latest?.status ?? t.status;
-      const progress =
-        status === "Completed"
-          ? 100
-          : latest?.progress !== undefined
-            ? latest.progress
-            : t.progress;
-      return {
-        ...t,
-        approval: "Approved",
-        loggedHours: latest?.hours !== undefined ? latest.hours : t.loggedHours,
-        progress,
-        status,
-        updates: [{ at: today(), by, note: "Update approved." }, ...t.updates],
-      };
-    }),
-  );
-  task.assignees.forEach((empId) =>
-    pushAlert({
-      empId,
-      kind: "general",
-      to: "/emp/tasks",
-      title: `Task update approved — ${task.name}`,
-      body: `${by} approved the latest progress update on ${task.id}.`,
-    }),
-  );
-  return true;
-}
-export function rejectTaskUpdate(id, by, reason, approverId) {
-  const task = taskStore.get().find((t) => t.id === id);
-  if (!canDecideTaskUpdate(task, approverId, by) || !reason.trim()) return false;
-  taskStore.set((p) =>
-    p.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            approval: "Rejected",
-            updates: [{ at: today(), by, note: `Rejected: ${reason}` }, ...t.updates],
-          }
-        : t,
-    ),
-  );
-  task.assignees.forEach((empId) =>
-    pushAlert({
-      empId,
-      kind: "general",
-      to: "/emp/tasks",
-      title: `Task update sent back — ${task.name}`,
-      body: `${by}: ${reason}`,
-    }),
-  );
-  return true;
-}
-export const toggleChecklist = (id, itemId) =>
-  taskStore.set((p) =>
-    p.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            checklist: (t.checklist ?? []).map((c) =>
-              c.id === itemId ? { ...c, done: !c.done } : c,
-            ),
-          }
-        : t,
-    ),
-  );
+export const canDecideTaskUpdate = (task) => !!task?.can?.review;
+export const approveTaskUpdate = (id) => completeTask(id);
+export const rejectTaskUpdate = (id, _by, reason) => reassignTask(id, { reason });
 
 export const priorityClass = (p) =>
   p === "Critical"
@@ -759,7 +364,7 @@ export const priorityClass = (p) =>
 export const statusClass = (s) =>
   s === "Completed"
     ? "border-primary/30 bg-primary/10 text-primary"
-    : s === "In Progress"
+    : s === "In Progress" || s === "Submitted"
       ? "border-gold/40 bg-gold/15 text-gold"
       : s === "On Hold"
         ? "border-destructive/30 bg-destructive/10 text-destructive"
@@ -789,7 +394,9 @@ export const dueDateClass = (t) =>
 export const statusToneClass = (t) =>
   isDelayed(t)
     ? "border-destructive/40 bg-destructive/10 text-destructive"
-    : t.status === "Completed"
+    : t.status === "Submitted"
+      ? "border-gold/40 bg-gold/15 text-gold"
+      : t.status === "Completed"
       ? "border-primary/30 bg-primary/10 text-primary"
       : t.status === "In Progress"
         ? "border-[oklch(0.62_0.16_55)]/40 bg-[oklch(0.62_0.16_55)]/12 text-[oklch(0.5_0.16_55)]"

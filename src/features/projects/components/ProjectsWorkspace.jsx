@@ -44,7 +44,7 @@ import {
   isOverdue,
   PROJECT_STATUSES,
 } from "@/features/projects/data/project-data";
-import { TASK_STATUSES, canDecideTaskUpdate } from "@/features/projects/data/task-data";
+import { TASK_STATUSES, canDecideTaskUpdate, taskErrorText } from "@/features/projects/data/task-data";
 import { exportCsv, exportReportPdf } from "@/lib/export-utils";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useScreenActions } from "@/features/auth/data/module-access";
@@ -54,7 +54,7 @@ import {
   EditProjectForm,
   ProjectDetail,
 } from "@/features/projects/components/ProjectPieces";
-import { TaskForm, TaskEditForm, TaskDetail } from "@/features/projects/components/TaskPieces";
+import { TaskForm, TaskDetail } from "@/features/projects/components/TaskPieces";
 
 export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
   const me = useCurrentUser();
@@ -67,7 +67,6 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
   const canDeleteProject = projectAccess.can("Delete");
   const canExportProjects = projectAccess.can("Export");
   const canCreateTask = taskAccess.can("Create");
-  const canEditTask = taskAccess.can("Edit");
   const canApproveTask = taskAccess.can("Approve");
   const canRejectTask = taskAccess.can("Reject");
   const canExportTasks = taskAccess.can("Export");
@@ -116,7 +115,6 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
   const [projectDetailId, setProjectDetailId] = useState(null);
   const [editProjectId, setEditProjectId] = useState(null);
   const [taskDetailId, setTaskDetailId] = useState(null);
-  const [editTaskId, setEditTaskId] = useState(null);
 
   const [projectQ, setProjectQ] = useState("");
   const [projectStatusFilter, setProjectStatusFilter] = useState("all");
@@ -132,7 +130,6 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
   const projectDetail = allProjects.find((p) => p.id === projectDetailId) ?? null;
   const editProject = allProjects.find((p) => p.id === editProjectId) ?? null;
   const taskDetail = allTasks.find((t) => t.id === taskDetailId) ?? null;
-  const editTask = allTasks.find((t) => t.id === editTaskId) ?? null;
 
   const shownProjects = projects.filter(
     (p) =>
@@ -151,7 +148,7 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
           ? t.projectId === null
           : t.projectId === taskProjectFilter)) &&
       (!taskQ ||
-        `${t.id} ${t.name} ${t.description} ${t.assignees.map(nameOf).join(" ")} ${t.concernedManager ?? ""}`
+        `${t.code} ${t.name} ${t.description} ${t.assignees.map(nameOf).join(" ")} ${t.concernedManager ?? ""}`
           .toLowerCase()
           .includes(taskQ.toLowerCase())),
   );
@@ -555,7 +552,7 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
                         {t.teamTask && <Users className="text-primary h-3.5 w-3.5" />}
                       </div>
                       <div className="text-muted-foreground truncate text-xs">
-                        {t.id} · {t.description}
+                        {t.code} · {t.description}
                       </div>
                     </td>
                     <td className="text-muted-foreground p-3 text-xs">{projectLabel(t)}</td>
@@ -657,7 +654,7 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
                     <div>
                       <div className="text-sm font-semibold">{t.name}</div>
                       <div className="text-muted-foreground text-xs">
-                        {t.id} · {project ? project.name : "Miscellaneous"}
+                        {t.code} · {project ? project.name : "Miscellaneous"}
                       </div>
                     </div>
                     <Badge variant="outline" className={approvalClass(t.approval)}>
@@ -741,29 +738,9 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!editTask} onOpenChange={(o) => !o && setEditTaskId(null)}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-          {editTask && canEditTask && <TaskEditForm task={editTask} onDone={() => setEditTaskId(null)} />}
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={!!taskDetail} onOpenChange={(o) => !o && setTaskDetailId(null)}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
-          {taskDetail && (
-            <>
-              <TaskDetail
-                task={taskDetail}
-                mode={scopeEmployeeId || !canEditTask ? "self" : "manage"}
-              />
-              {canEditTask && !scopeEmployeeId && (
-                <div className="-mt-2 flex justify-end">
-                  <Button size="sm" variant="outline" onClick={() => setEditTaskId(taskDetail.id)}>
-                    Edit task details
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
+          {taskDetail && <TaskDetail task={taskDetail} />}
         </DialogContent>
       </Dialog>
     </Tabs>
@@ -779,7 +756,7 @@ function PendingUpdateRow({ task, project, by, byId, onOpen, canApprove, canReje
         <div className="cursor-pointer" onClick={onOpen}>
           <div className="text-sm font-semibold">{task.name}</div>
           <div className="text-muted-foreground text-xs">
-            {task.id} · {project ? project.name : "Miscellaneous"} ·{" "}
+            {task.code} · {project ? project.name : "Miscellaneous"} ·{" "}
             {task.assignees.map(nameOf).join(", ")}
           </div>
         </div>
@@ -811,8 +788,9 @@ function PendingUpdateRow({ task, project, by, byId, onOpen, canApprove, canReje
           size="sm"
           className="bg-gradient-emerald text-white"
           onClick={() => {
-            if (approveTaskUpdate(task.id, by, byId)) toast.success("Update approved");
-            else toast.error("No pending update to approve");
+            approveTaskUpdate(task.id, by, byId)
+              .then(() => toast.success("Task completed"))
+              .catch((err) => toast.error(taskErrorText(err)));
           }}
         >
           Approve
@@ -823,10 +801,12 @@ function PendingUpdateRow({ task, project, by, byId, onOpen, canApprove, canReje
           className="text-destructive"
           disabled={!reason.trim()}
           onClick={() => {
-            if (rejectTaskUpdate(task.id, by, reason.trim(), byId)) {
-              setReason("");
-              toast.success("Update rejected");
-            }
+            rejectTaskUpdate(task.id, by, reason.trim(), byId)
+              .then(() => {
+                setReason("");
+                toast.success("Task reassigned");
+              })
+              .catch((err) => toast.error(taskErrorText(err)));
           }}
         >
           Reject

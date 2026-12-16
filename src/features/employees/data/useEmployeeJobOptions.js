@@ -4,6 +4,7 @@ import designationApi from "@/api/designationApi";
 import { rbacApi } from "@/api/rbacApi";
 import SuperAdmin_shift from "@/api/shift";
 import { getEmployees } from "@/api/employeeApi";
+import SuperAdmin_axios from "@/api/SuperAdmin_axios";
 
 export const isUuid = (x) =>
   typeof x === "string" &&
@@ -168,7 +169,7 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
 /* ------------------------------------------------------------------ Task assignment */
 
 /**
- * Departments, designations and active employees of the working company, for the task "Assign to" picker.
+ * Departments, designations and the employees this user may assign to, for the task "Assign to" picker.
  * The company scope is attached to each call by the axios interceptor.
  */
 export function useAssignableStaff() {
@@ -184,7 +185,7 @@ export function useAssignableStaff() {
     Promise.allSettled([
       departmentApi.getDepartments({ page_size: 100 }),
       designationApi.getDesignations({ page_size: 200, is_active: true }),
-      getAllEmployees({}),
+      SuperAdmin_axios.get("/tasks/assignable"),
     ]).then(([departments, designations, staff]) => {
       if (!alive) return;
       const rows = (r, keys) => (r.status === "fulfilled" ? listOf(r.value, keys) : []);
@@ -200,14 +201,10 @@ export function useAssignableStaff() {
           name: d.designation_name ?? d.name ?? "",
           departmentId: String(d.department_id ?? ""),
         })),
-        staff: (staff.status === "fulfilled" ? staff.value : [])
-          .filter((e) => e.is_active !== false)
-          .map((e) => ({
+        staff: (staff.status === "fulfilled" ? staff.value.data : []).map((e) => ({
             id: String(e.id),
             code: e.employee_code ?? "",
-            name: staffName(e),
-            email: e.work_email ?? "",
-            managerId: String(e.manager_id ?? ""),
+            name: e.name,
             departmentId: String(e.department_id ?? ""),
             department: e.department ?? "",
             designationId: String(e.designation_id ?? ""),

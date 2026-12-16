@@ -165,7 +165,7 @@ export function GlobalSearch({ portal }) {
           id: `tsk:${t.id}`,
           group: "Tasks",
           title: t.name,
-          subtitle: `${t.id} · due ${t.dueDate}`,
+          subtitle: `${t.code} · due ${t.dueDate}`,
           to: orgTasks ? "/org/tasks" : "/emp/tasks",
           badge: t.status,
         }),

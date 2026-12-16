@@ -25,6 +25,7 @@ import {
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import {
   useTasks,
+  useTaskMeta,
   priorityClass,
   statusToneClass,
   dueDateClass,
@@ -33,7 +34,6 @@ import {
   TASK_STATUSES,
 } from "@/features/projects/data/task-data";
 import { useProjects } from "@/features/projects/data/project-data";
-import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useScreenActions } from "@/features/auth/data/module-access";
 import { exportCsv, exportReportPdf } from "@/lib/export-utils";
 import { TaskForm, TaskDetail, nameOf } from "@/features/projects/components/TaskPieces";
@@ -53,38 +53,23 @@ function Kpi({ label, value, icon: Icon }) {
 
 /**
  * Task register — one store shared with Projects & Assignments, My Team and the employee portal.
- * `scopeEmployeeId` limits the list to one person's tasks (employee portal), `restrictAssignees` limits who a
- * task can be assigned to (My Team → direct reports only).
+ * `mineOnly` limits the list to the signed-in person's own tasks (employee portal).
  */
 export function TaskBoard({
-  scopeEmployeeId,
+  mineOnly,
   title = "Task Management",
   canCreate = true,
-  restrictAssignees,
-  mode,
-  scopeManagerId,
 }) {
-  const me = useCurrentUser();
-  const taskAccess = useScreenActions("workplace.work.tasks");
-  const canExportTasks = taskAccess.can("Export");
+  const canExportTasks = useScreenActions("workplace.work.tasks").can("Export");
   const all = useTasks();
+  const { loading, error, canCreate: serverAllows } = useTaskMeta();
   const projects = useProjects();
-  // Creating / assigning tasks is a manager-level action (same gate the Projects workspace applies).
-  const mayCreate = canCreate && taskAccess.can("Create");
-  const tasks = useMemo(() => {
-    if (scopeEmployeeId) return all.filter((t) => t.assignees.includes(scopeEmployeeId));
-    // A line manager works their own reporting line: tasks they created / are concerned on, or assigned to their team.
-    if (scopeManagerId)
-      return all.filter(
-        (t) =>
-          t.createdById === scopeManagerId ||
-          t.concernedManagerId === scopeManagerId ||
-          t.assignees.some((a) => a === scopeManagerId || restrictAssignees?.includes(a)),
-      );
-    if (restrictAssignees)
-      return all.filter((t) => t.assignees.some((a) => restrictAssignees.includes(a)));
-    return all;
-  }, [all, scopeEmployeeId, restrictAssignees, scopeManagerId]);
+  // The server decides who may assign tasks, and which tasks each login sees.
+  const mayCreate = canCreate && serverAllows;
+  const tasks = useMemo(
+    () => (mineOnly ? all.filter((t) => t.mine) : all),
+    [all, mineOnly],
+  );
 
   const [status, setStatus] = useState("all");
   const [priority, setPriority] = useState("all");
@@ -99,7 +84,7 @@ export function TaskBoard({
       (priority === "all" || t.priority === priority) &&
       (project === "all" || (project === "none" ? !t.projectId : t.projectId === project)) &&
       (!q ||
-        `${t.id} ${t.name} ${t.description} ${t.assignees.map(nameOf).join(" ")} ${t.concernedManager ?? ""} ${t.client ?? ""}`
+        `${t.code} ${t.name} ${t.description} ${mineOnly ? t.createdBy : t.assignees.map(nameOf).join(" ")}`
           .toLowerCase()
           .includes(q.toLowerCase())),
   );
@@ -109,19 +94,31 @@ export function TaskBoard({
     active: tasks.filter((t) => t.status === "In Progress").length,
     done: tasks.filter((t) => t.status === "Completed").length,
     overdue: tasks.filter(isDelayed).length,
-    pending: tasks.filter((t) => t.approval === "Pending").length,
+    pending: tasks.filter((t) => t.can.review).length,
   };
   const projectLabel = (t) => {
     const p = projects.find((x) => x.id === t.projectId);
     return p ? `${p.code} · ${p.name}` : "No project";
   };
 
-  const columns = ["Task", "Name", "Project", "Assigned to", "Priority", "Due date", "Status"];
+  // In the employee portal a person sees their own name and who gave them the task, never the others on it.
+  const assignedTo = (t) => (mineOnly ? t.myName : t.assignees.map(nameOf).join(", "));
+  const columns = [
+    "Task",
+    "Name",
+    "Project",
+    "Assigned to",
+    ...(mineOnly ? ["Assigned by"] : []),
+    "Priority",
+    "Due date",
+    "Status",
+  ];
   const reportRows = rows.map((t) => [
-    t.id,
+    t.code,
     t.name,
     projectLabel(t),
-    t.assignees.map(nameOf).join(", "),
+    assignedTo(t),
+    ...(mineOnly ? [t.createdBy] : []),
     t.priority,
     t.dueDate,
     t.status,
@@ -130,8 +127,8 @@ export function TaskBoard({
   function downloadPdf() {
     const ok = exportReportPdf({
       title: `${title} — Register`,
-      subtitle: scopeEmployeeId
-        ? `Tasks assigned to ${nameOf(scopeEmployeeId)}`
+      subtitle: mineOnly
+        ? "Tasks assigned to me"
         : "All assigned tasks",
       filters: [
         { label: "Status", value: status === "all" ? "All statuses" : status },
@@ -167,9 +164,9 @@ export function TaskBoard({
         <Kpi label="Completed" value={String(kpi.done)} icon={CheckCircle2} />
         <Kpi
           label={
-            (mode ?? (scopeEmployeeId ? "self" : "manage")) === "self"
+            mineOnly
               ? "Overdue"
-              : `Overdue · ${kpi.pending} updates to approve`
+              : `Overdue · ${kpi.pending} to approve`
           }
           value={String(kpi.overdue)}
           icon={AlarmClock}
@@ -181,7 +178,7 @@ export function TaskBoard({
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search tasks, people, client…"
+            placeholder="Search tasks or people…"
             className="h-9 w-full sm:w-56"
           />
           <Select value={project} onValueChange={setProject}>
@@ -262,6 +259,7 @@ export function TaskBoard({
                 <th className="p-3 text-left">Task</th>
                 <th className="p-3 text-left">Project</th>
                 <th className="p-3 text-left">Assigned to</th>
+                {mineOnly && <th className="p-3 text-left">Assigned by</th>}
                 <th className="p-3 text-left">Priority</th>
                 <th className="p-3 text-left">Due date</th>
                 <th className="p-3 text-left">Status</th>
@@ -282,7 +280,7 @@ export function TaskBoard({
                       )}
                     </div>
                     <div className="text-muted-foreground truncate text-xs">
-                      {t.id} · {t.description}
+                      {t.code} · {t.description}
                     </div>
                   </td>
                   <td className="p-3 text-xs">
@@ -293,18 +291,24 @@ export function TaskBoard({
                   </td>
                   <td className="p-3">
                     <div className="flex flex-wrap gap-1">
-                      {t.assignees.slice(0, 3).map((a) => (
+                      {(mineOnly ? [] : t.assignees.slice(0, 3)).map((a) => (
                         <Badge key={a} variant="outline" className="text-[10px]">
                           {nameOf(a)}
                         </Badge>
                       ))}
-                      {t.assignees.length > 3 && (
+                      {mineOnly && (
+                        <Badge variant="outline" className="text-[10px]">
+                          {t.myName}
+                        </Badge>
+                      )}
+                      {!mineOnly && t.assignees.length > 3 && (
                         <Badge variant="outline" className="text-[10px]">
                           +{t.assignees.length - 3}
                         </Badge>
                       )}
                     </div>
                   </td>
+                  {mineOnly && <td className="p-3 text-xs">{t.createdBy}</td>}
                   <td className="p-3">
                     <Badge variant="outline" className={priorityClass(t.priority)}>
                       {t.priority}
@@ -321,19 +325,14 @@ export function TaskBoard({
                       <Badge variant="outline" className={statusToneClass(t)}>
                         {t.status}
                       </Badge>
-                      {t.approval === "Pending" && (
-                        <Badge variant="outline" className="border-gold/60 text-gold text-[10px]">
-                          Update pending
-                        </Badge>
-                      )}
                     </div>
                   </td>
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="text-muted-foreground p-8 text-center text-sm">
-                    No tasks match the current filters.
+                  <td colSpan={mineOnly ? 7 : 6} className="text-muted-foreground p-8 text-center text-sm">
+                    {error || (loading ? "Loading tasks…" : "No tasks match the current filters.")}
                   </td>
                 </tr>
               )}
@@ -344,17 +343,14 @@ export function TaskBoard({
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-          {open && <TaskForm restrictAssignees={restrictAssignees} onDone={() => setOpen(false)} />}
+          {open && <TaskForm onDone={() => setOpen(false)} />}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+      <Dialog open={all.some((t) => t.id === detail?.id)} onOpenChange={(o) => !o && setDetail(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
-          {detail && (
-            <TaskDetail
-              task={all.find((t) => t.id === detail.id) ?? detail}
-              mode={scopeEmployeeId || !taskAccess.can("Edit") ? "self" : (mode ?? "manage")}
-            />
+          {all.some((t) => t.id === detail?.id) && (
+            <TaskDetail task={all.find((t) => t.id === detail.id)} mineOnly={mineOnly} />
           )}
         </DialogContent>
       </Dialog>
