@@ -364,24 +364,6 @@ function FnfForm({ id, onClose, onChanged }) {
   );
   const lineProblem = [...earnings, ...deductions].some((r) => !r.label.trim());
 
-  // Remove a line from the earnings. A line that is not saved yet (just added) only leaves the screen; a saved one is
-  // removed on the server at once (PUT /lines with the remaining lines; a new line still without a name is not sent).
-  const removeEarning = (row, i) => {
-    const shown = earnings.filter((r) => r.key !== "leave");
-    const left = earnings.filter((r) => r !== shown[i]);
-    if (!row.saved || !open) {
-      setEarnings(left);
-      return;
-    }
-    run(
-      () =>
-        fnfApi.saveLines(form.id, {
-          earnings: toBody(left.filter((r) => r.label.trim())),
-          deductions: toBody(deductions.filter((r) => r.label.trim())),
-        }),
-      "Line removed",
-    );
-  };
 
   // the figures as the form shows them now, before saving
   const sum = (rows) => rows.reduce((n, r) => n + Number(r.amount || 0), 0);
@@ -389,8 +371,9 @@ function FnfForm({ id, onClose, onChanged }) {
   const net = sum(earnings) - sum(deductions) - recovery;
 
   // The draft of the statement mail, from the figures on the screen now (the backend uses the same words by default).
-  const draftMail = (kind) => {
+  const draftMail = (kind, earned = earnings) => {
     const revised = kind === "revise";
+    const payable = sum(earned) - sum(deductions) - recovery;
     // a line with no amount (such as the hidden Leave encashment at 0) is left out of the mail
     const named = (rows) =>
       rows
@@ -405,11 +388,13 @@ function FnfForm({ id, onClose, onChanged }) {
         ? `I have revised the amounts of your Full & Final Settlement ${form.no}. The updated statement is below.`
         : `Your Full & Final Settlement ${form.no} has been settled. The statement is below.`,
       `Last working day: ${formatDate(form.last_working_day)}`,
-      `Earnings\n${named(earnings).join("\n") || "None"}\nTotal earnings: ${inr(sum(earnings))}`,
+      `Earnings\n${named(earned).join("\n") || "None"}\nTotal earnings: ${inr(sum(earned))}`,
     ];
     if (taken.length)
       parts.push(`Deductions\n${taken.join("\n")}\nTotal deductions: ${inr(sum(deductions) + recovery)}`);
-    parts.push(`${net >= 0 ? "Net payable to you" : "Recoverable from you"}: ${inr(Math.abs(net))}`);
+    parts.push(
+      `${payable >= 0 ? "Net payable to you" : "Recoverable from you"}: ${inr(Math.abs(payable))}`,
+    );
     if (!revised && reference.trim())
       parts.push(
         `Payment reference: ${reference.trim()}${paidOn ? `\nPayment date: ${formatDate(paidOn)}` : ""}`,
@@ -419,6 +404,40 @@ function FnfForm({ id, onClose, onChanged }) {
       subject: `Full & Final Settlement ${form.no} - ${revised ? "revised" : "settled"}`,
       body: parts.join("\n\n"),
     };
+  };
+
+  // Back from the mail popup: a line that was being deleted comes back.
+  const closeMail = () => {
+    if (mail?.undo) setEarnings(mail.undo);
+    setMail(null);
+  };
+
+  // The line the trash button was pressed on, waiting for "Delete" in the confirm popup.
+  const [removing, setRemoving] = useState(null);
+
+  // Delete confirmed. A line not saved yet only leaves the screen. A saved one is removed on the server: at once on a
+  // draft; on a settled form through the mail draft, as the employee is told ("Send and save" calls the API).
+  const removeLine = async () => {
+    const row = removing;
+    const left = earnings.filter((r) => r !== row);
+    setRemoving(null);
+    if (!row.saved) {
+      setEarnings(left);
+      return;
+    }
+    if (!open) {
+      setEarnings(left);
+      setMail({ ...draftMail("revise", left), undo: earnings });
+      return;
+    }
+    await run(
+      () =>
+        fnfApi.saveLines(form.id, {
+          earnings: toBody(left.filter((r) => r.label.trim())),
+          deductions: toBody(deductions.filter((r) => r.label.trim())),
+        }),
+      "Line deleted",
+    );
   };
 
   const sendMail = async () => {
@@ -438,8 +457,8 @@ function FnfForm({ id, onClose, onChanged }) {
         : await run(
             () =>
               fnfApi.saveLines(form.id, {
-                earnings: toBody(earnings),
-                deductions: toBody(deductions),
+                earnings: toBody(earnings.filter((r) => r.label.trim())),
+                deductions: toBody(deductions.filter((r) => r.label.trim())),
                 ...note,
               }),
             "Amounts saved and the employee mailed",
@@ -565,7 +584,7 @@ function FnfForm({ id, onClose, onChanged }) {
               <LinesTable
                 title="Earnings"
                 rows={earnings.filter((r) => r.key !== "leave")}
-                onRemove={removeEarning}
+                onRemove={setRemoving}
                 onChange={(next) => setEarnings([...next, ...earnings.filter((r) => r.key === "leave")])}
                 editable={changing}
               />
@@ -761,7 +780,29 @@ function FnfForm({ id, onClose, onChanged }) {
         )}
       </DialogContent>
 
-      <Dialog open={!!mail} onOpenChange={(o) => !o && !saving && setMail(null)}>
+      <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Delete this line?</DialogTitle>
+            <DialogDescription>
+              {removing?.label.trim() || "Unnamed line"}
+              {Number(removing?.amount) > 0 ? ` — ${inr(Number(removing.amount))}` : ""} will be removed
+              from the settlement.
+              {removing?.saved && !open ? " You will see the mail to the employee before it is saved." : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRemoving(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={removeLine}>
+              <Trash2 className="h-4 w-4" /> Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!mail} onOpenChange={(o) => !o && !saving && closeMail()}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
@@ -797,7 +838,7 @@ function FnfForm({ id, onClose, onChanged }) {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" disabled={saving} onClick={() => setMail(null)}>
+            <Button variant="outline" disabled={saving} onClick={closeMail}>
               Back
             </Button>
             <Button
