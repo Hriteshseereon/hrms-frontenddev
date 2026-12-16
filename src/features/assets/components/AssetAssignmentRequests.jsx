@@ -6,10 +6,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Eye,
   Loader2,
-  Minus,
   PackageCheck,
   RefreshCw,
   Search,
@@ -33,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { StepTrack, StepTrail } from "@/components/common/ApprovalSteps";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
 
 const PAGE_SIZE = 20;
@@ -43,14 +42,6 @@ const STATUS_TONE = {
   Approved: "border-primary/30 bg-primary/10 text-primary",
   Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
   Cancelled: "border-border bg-muted text-muted-foreground",
-};
-
-const STEP_STATE = {
-  approved: { icon: Check, text: "Approved", tone: "border-primary bg-primary text-white" },
-  rejected: { icon: X, text: "Rejected", tone: "border-destructive bg-destructive text-white" },
-  current: { icon: Clock, text: "Waiting for approval", tone: "border-gold bg-gold/10 text-gold" },
-  waiting: { icon: null, text: "Not reached yet", tone: "border-border text-muted-foreground" },
-  skipped: { icon: Minus, text: "Not needed", tone: "border-border text-muted-foreground" },
 };
 
 /** The dialog opened by each row action. `run` returns the API call. */
@@ -333,7 +324,7 @@ function DetailDialog({ row, onClose }) {
               {h.remarks ? ` — “${h.remarks}”` : ""}
             </li>
           ))}
-        </ol>
+        </StepTrail>
       </DialogContent>
     </Dialog>
   );

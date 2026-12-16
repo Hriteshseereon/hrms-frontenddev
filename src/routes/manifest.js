@@ -174,6 +174,12 @@ export const PAGES = [
     load: () => import("@/features/exit/views/MyResignationView"),
   },
   {
+    path: "/emp/resignation-approvals",
+    shell: "emp",
+    title: "Resignation Approvals",
+    load: () => import("@/features/exit/views/ResignationApprovalsView"),
+  },
+  {
     path: "/emp/reviews",
     shell: "emp",
     title: "Team Reviews",

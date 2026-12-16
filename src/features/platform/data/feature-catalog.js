@@ -215,6 +215,7 @@ export const CATALOG_MODULES = [
     screens: [
       { route: "/org/exits", name: "Exit, Retention & F&F" },
       { route: "/emp/resignation", name: "My resignation" },
+      { route: "/emp/resignation-approvals", name: "Resignation approvals" },
     ],
     actions: [
       "exit.submit",

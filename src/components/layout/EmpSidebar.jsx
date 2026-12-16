@@ -34,6 +34,7 @@ import {
   Building2,
   ClipboardList,
   ListTodo,
+  ClipboardCheck,
 } from "lucide-react";
 import { BrandLogo, useBrandLogo } from "@/components/brand/BrandLogo";
 import { BRAND_NAME } from "@/config/brand";
@@ -44,6 +45,7 @@ import {
   useAssignedScreens,
   grantedModules,
   moduleOfRoute,
+  useCanScreen,
 } from "@/features/auth/data/module-access";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { ORG_NAV_GROUPS } from "@/components/layout/OrgSidebar";
@@ -117,6 +119,18 @@ export const EMP_NAV_ITEMS = [
     children: [
       { to: "/emp/movements", label: "My Movements & Letters", icon: Repeat },
       { to: "/emp/resignation", label: "Resignation & Exit", icon: DoorOpen },
+      // only for roles holding one of its tabs (`screens`)
+      {
+        to: "/emp/resignation-approvals",
+        label: "Resignation Approvals",
+        icon: ClipboardCheck,
+        screens: [
+          "resignation-pending-approvals",
+          "resignation-approval-history",
+          "resignation-all-requests",
+          "resignation-fnf-settlements",
+        ],
+      },
     ],
   },
 ];
@@ -159,6 +173,8 @@ export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = fa
   // A screen whose page is closed to them (its module
   // is switched off for the company) is left out.
   const { loaded: assignedLoaded, screens: assignedScreens } = useAssignedScreens();
+  const canScreenAction = useCanScreen();
+  const mayList = (leaf) => !leaf.screens || leaf.screens.some((screen) => canScreenAction(screen, "View"));
   const hasRoleScreens = apiSession && String(me.role).trim().toLowerCase() === "employee" && !selfServiceOnly;
   const granted = grantedModules({ permissions });
   const assigned = !hasRoleScreens
@@ -211,7 +227,9 @@ export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = fa
   const assignedPages = new Set(assigned.map((item) => String(item.to).split(/[?#]/)[0]));
   const employeeNav = EMP_NAV_ITEMS.map((item) => {
     if (!("children" in item)) return item;
-    const children = item.children.filter((child) => !assignedPages.has(String(child.to).split(/[?#]/)[0]));
+    const children = item.children.filter(
+      (child) => mayList(child) && !assignedPages.has(String(child.to).split(/[?#]/)[0]),
+    );
     return { ...item, children };
   });
   const navItems = assigned.length
