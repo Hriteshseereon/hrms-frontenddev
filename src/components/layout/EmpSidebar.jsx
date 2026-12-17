@@ -35,6 +35,7 @@ import {
   ClipboardList,
   ListTodo,
   ClipboardCheck,
+  ShieldAlert,
 } from "lucide-react";
 import { BrandLogo, useBrandLogo } from "@/components/brand/BrandLogo";
 import { BRAND_NAME } from "@/config/brand";

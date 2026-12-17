@@ -37,7 +37,7 @@ import {
   NEW_REGIME_SLABS,
   policyForState,
 } from "@/features/payroll/data/statutory-data";
-import { computeLop } from "@/features/attendance/data/attendance-pattern";
+import { computeLop, isAttendanceLocked } from "@/features/attendance/data/attendance-pattern";
 import {
   monthlyNps,
   monthlyVpf,
