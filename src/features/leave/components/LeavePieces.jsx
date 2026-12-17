@@ -1429,8 +1429,9 @@ export function LeaveApplyForm({ empId: fixedEmpId, onDone }) {
       try {
         const preview = await previewLeaveClubbing({ leaveType, from, to, dayPart });
         if (!active) return;
-        setClubPreview(preview);
-        setClubError("");
+        // dates that cannot be applied for come back with the reason (not an error): show it the same way
+        setClubPreview(preview.canApply ? preview : null);
+        setClubError(preview.canApply ? "" : preview.message);
       } catch (err) {
         if (!active) return;
         const d = err?.response?.data?.detail;

@@ -53,7 +53,10 @@ import { canOpen, useCurrentUser } from "@/features/auth/data/auth-session";
 import { useModuleAccess } from "@/features/auth/data/module-access";
 import { useDisplayRole } from "@/features/auth/data/session-store";
 import { fmtDay } from "@/features/employees/components/MyRecordTabs";
-import { loadEmployeeHolidays } from "@/features/organization/data/employeeHolidayAdapter";
+import {
+  FRESH_HOLIDAYS,
+  loadEmployeeHolidays,
+} from "@/features/organization/data/employeeHolidayAdapter";
 
 const num = (v) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
 const oneDecimal = (v) => (num(v) == null ? null : Number(v).toFixed(1));
@@ -471,6 +474,10 @@ function TodaySection({ query }) {
  */
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 
+/** Holiday type colours, the same as the Holiday page: Public orange, State blue, Optional violet. */
+const HOLIDAY_TONE = { Public: "orange", State: "blue", Optional: "violet" };
+const holidayTone = (type) => TONES[HOLIDAY_TONE[type] ?? "orange"];
+
 function HolidayMonth({ holidays }) {
   const [cursor, setCursor] = useState(() => {
     const d = new Date();
@@ -544,7 +551,7 @@ function HolidayMonth({ holidays }) {
                   aria-label={`${day}${names ? `, ${names}` : ""}${today ? ", today" : ""}`}
                   className={`grid h-[34px] w-[34px] place-items-center rounded-full text-[13px] tabular-nums ${
                     hol
-                      ? `${mark.fill} font-extrabold text-white dark:text-[#1C1007]`
+                      ? `${holidayTone(hol[0].type).fill} font-extrabold text-white dark:text-[#1C1007]`
                       : today
                         ? "border-primary bg-primary/10 text-primary border-[1.5px] font-extrabold"
                         : weekend
@@ -558,10 +565,12 @@ function HolidayMonth({ holidays }) {
             );
           })}
         </div>
-        <div className="text-muted-foreground flex justify-center gap-4 pt-2 text-[11.5px]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className={`h-2.5 w-2.5 rounded-full ${mark.fill}`} /> Holiday
-          </span>
+        <div className="text-muted-foreground flex flex-wrap justify-center gap-x-4 gap-y-1 pt-2 text-[11.5px]">
+          {Object.keys(HOLIDAY_TONE).map((type) => (
+            <span key={type} className="inline-flex items-center gap-1.5">
+              <span className={`h-2.5 w-2.5 rounded-full ${holidayTone(type).fill}`} /> {type}
+            </span>
+          ))}
           <span className="inline-flex items-center gap-1.5">
             <span className="border-primary bg-primary/10 h-2.5 w-2.5 rounded-full border-[1.5px]" />{" "}
             Today
@@ -585,7 +594,7 @@ function HolidayMonth({ holidays }) {
             return (
               <div key={`${h.id}-${h.from}`} className="flex items-center gap-3">
                 <div
-                  className={`grid h-[42px] w-[42px] shrink-0 place-content-center rounded-xl text-center ${mark.soft} ${mark.ink}`}
+                  className={`grid h-[42px] w-[42px] shrink-0 place-content-center rounded-xl text-center ${holidayTone(h.type).soft} ${holidayTone(h.type).ink}`}
                 >
                   <div className="text-[15px] leading-none font-extrabold">{d.getDate()}</div>
                   <div className="mt-0.5 text-[9px] font-bold uppercase">
@@ -692,13 +701,13 @@ const LEAVE_GRID = {
   6: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
 };
 
-/** A ring filled to `ratio` (0..1) in the brand colour, with `children` in the middle. */
-function Ring({ ratio, children }) {
+/** A ring filled to `ratio` (0..1) in the brand colour, with `children` in the middle. `big` = 128 px, else 88. */
+function Ring({ ratio, big = false, children }) {
   const r = 40;
   const length = 2 * Math.PI * r;
   const share = Math.min(1, Math.max(0, ratio || 0));
   return (
-    <div className="relative h-[88px] w-[88px] shrink-0">
+    <div className={`relative shrink-0 ${big ? "h-32 w-32" : "h-[88px] w-[88px]"}`}>
       <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
         <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-muted" />
         {share > 0 && (
@@ -722,33 +731,57 @@ function Ring({ ratio, children }) {
 
 /**
  * One leave type: a ring of the days left out of the entitlement, then name + code, days left and used / on hold.
- * The card grows with its grid row, its content centred, so a tall leave panel has no blank space at the bottom.
+ * The card grows with its grid row and keeps its content centred. `big` (the only leave type, alone in a wide card):
+ * a larger ring and text, centred in the card, so a tall leave panel is filled rather than left blank.
  */
-function LeaveCard({ line: l }) {
+function LeaveCard({ line: l, big = false }) {
   return (
-    <div className="border-border flex items-center gap-4 rounded-xl border p-4">
-      <Ring ratio={l.entitled ? l.available / l.entitled : 0}>
-        <div className="text-2xl leading-none font-extrabold tabular-nums">
+    <div
+      className={`border-border flex items-center rounded-xl border ${
+        big ? "flex-wrap justify-center gap-x-10 gap-y-4 p-6" : "gap-4 p-4"
+      }`}
+    >
+      <Ring ratio={l.entitled ? l.available / l.entitled : 0} big={big}>
+        <div
+          className={`leading-none font-extrabold tabular-nums ${big ? "text-4xl" : "text-2xl"}`}
+        >
           {round(l.available)}
         </div>
-        <div className="text-muted-foreground mt-0.5 text-[10px] font-semibold">
+        <div
+          className={`text-muted-foreground font-semibold ${big ? "mt-1 text-xs" : "mt-0.5 text-[10px]"}`}
+        >
           {l.entitled ? `of ${round(l.entitled)}` : "left"}
         </div>
       </Ring>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex items-start justify-between gap-2">
-          <span className="text-sm font-semibold">{l.name}</span>
-          {l.code && (
-            <span className="text-muted-foreground mt-0.5 text-[10.5px] font-bold">{l.code}</span>
-          )}
-        </div>
-        <div className="text-[13px]">
+      <div
+        className={
+          big ? "min-w-0 space-y-1.5 text-center sm:text-left" : "min-w-0 flex-1 space-y-1"
+        }
+      >
+        {big ? (
+          <>
+            {l.code && (
+              <span className="bg-muted text-muted-foreground inline-block rounded-full px-2 py-0.5 text-[10.5px] font-bold">
+                {l.code}
+              </span>
+            )}
+            <div className="text-lg font-bold">{l.name}</div>
+          </>
+        ) : (
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-sm font-semibold">{l.name}</span>
+            {l.code && (
+              <span className="text-muted-foreground mt-0.5 text-[10.5px] font-bold">{l.code}</span>
+            )}
+          </div>
+        )}
+        <div className={big ? "text-sm" : "text-[13px]"}>
           <span className="font-bold tabular-nums">{round(l.available)}</span>
           <span className="text-muted-foreground">
             {l.entitled ? ` of ${round(l.entitled)} days left` : " days left"}
           </span>
         </div>
-        <div className="text-muted-foreground text-xs">
+        <div className={`text-muted-foreground ${big ? "text-[13px]" : "text-xs"}`}>
           {round(l.used)} used{l.pending ? ` · ${round(l.pending)} on hold` : ""}
         </div>
       </div>
@@ -814,6 +847,7 @@ function EmpDashboard() {
     queryKey: ["emp-dashboard", "holidays"],
     queryFn: () => loadEmployeeHolidays(),
     enabled: holidaysOn,
+    ...FRESH_HOLIDAYS,
   });
 
   const name = profile?.full_name || user.name || "";
@@ -851,13 +885,44 @@ function EmpDashboard() {
     { label: "Grievance", to: "/emp/complaints", icon: MessageCircleMore, tone: "teal" },
   ].filter((a) => can(a.to));
 
-  // Two rows on wide screens, each lined up at the top with both sides stretched to the same height (the last card
-  // of a stack grows): home card | My Overview + quick actions, then the holiday calendar | leave balance, promotion
-  // and notices. On phones it is one column in the mobile order.
+  // Rows on wide screens, each lined up at the top with both sides stretched to the same height (the last card of a
+  // stack grows): home card | My Overview + quick actions; the holiday calendar | leave balance; then promotion and
+  // notices. Without a leave balance, promotion and notices sit beside the calendar instead. Phones: one column in
+  // the mobile order.
+  const hasPromotion = Boolean(promotion.done || promotion.live);
+  const hasNotices = noticeList.length > 0;
   const upperRight = attendanceOn || actions.length > 0;
-  const lowerRight =
-    leave.length > 0 || Boolean(promotion.done || promotion.live) || noticeList.length > 0;
+  const lowerRight = leave.length > 0 || hasPromotion || hasNotices;
+  const extrasRow = leave.length > 0 && (hasPromotion || hasNotices);
   const stack = "flex flex-col gap-6 [&>*:last-child]:flex-1";
+
+  const promotionPanel = <PromotionCard {...promotion} />;
+  const noticesPanel = hasNotices ? (
+    <Panel title="Notices & circulars" to="/emp/notices" action="View all">
+      <ul className="divide-border -my-3 divide-y">
+        {noticeList.map((d) => (
+          <li key={d.id} className="flex items-start gap-3 py-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-medium break-words">{d.document_name}</span>
+                {d.category && (
+                  <Badge variant="outline" className="text-[10px] font-medium">
+                    {d.category}
+                  </Badge>
+                )}
+              </div>
+              {d.description && (
+                <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">{d.description}</p>
+              )}
+            </div>
+            <span className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
+              {d.effective_date ? fmtDay(d.effective_date) : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  ) : null;
 
   return (
     <div className="space-y-6">
@@ -979,7 +1044,7 @@ function EmpDashboard() {
             {/* Quick actions */}
             {actions.length > 0 && (
               <Panel title="Quick actions">
-                <div className="grid grid-cols-4 gap-1 sm:grid-cols-8">
+                <div className="my-auto grid grid-cols-4 gap-1 sm:grid-cols-8">
                   {actions.map((a) => (
                     <Link
                       key={a.label}
@@ -1031,13 +1096,18 @@ function EmpDashboard() {
 
           {lowerRight && (
             <div className={`${stack} ${holidaysOn ? "lg:col-span-2" : "lg:col-span-3"}`}>
-              {/* Leave balance */}
-              {leave.length > 0 && (
+              {/* Leave balance; without one, promotion and notices take this place */}
+              {leave.length === 0 ? (
+                <>
+                  {promotionPanel}
+                  {noticesPanel}
+                </>
+              ) : (
                 <Panel
                   title="Leave balance"
                   subtitle={`${round(leaveLeft)} of ${round(leaveTotal)} days left this year`}
                   to="/emp/leave"
-                  action="Apply leave"
+                  action="My leave"
                 >
                   {/* All types together, then one card per type; the cards fill the rest of the panel */}
                   <div className="flex flex-1 flex-col gap-2.5">
@@ -1080,47 +1150,25 @@ function EmpDashboard() {
                     </div>
                     <div className={`grid flex-1 gap-2.5 ${leaveGrid}`}>
                       {leave.map((l) => (
-                        <LeaveCard key={`${l.code}-${l.name}`} line={l} />
+                        <LeaveCard key={`${l.code}-${l.name}`} line={l} big={leave.length === 1} />
                       ))}
                     </div>
                   </div>
                 </Panel>
               )}
-
-              <PromotionCard {...promotion} />
-
-              {noticeList.length > 0 && (
-                <Panel title="Notices & circulars" to="/emp/notices" action="View all">
-                  <ul className="divide-border -my-3 divide-y">
-                    {noticeList.map((d) => (
-                      <li key={d.id} className="flex items-start gap-3 py-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-medium break-words">
-                              {d.document_name}
-                            </span>
-                            {d.category && (
-                              <Badge variant="outline" className="text-[10px] font-medium">
-                                {d.category}
-                              </Badge>
-                            )}
-                          </div>
-                          {d.description && (
-                            <p className="text-muted-foreground mt-0.5 line-clamp-1 text-xs">
-                              {d.description}
-                            </p>
-                          )}
-                        </div>
-                        <span className="text-muted-foreground shrink-0 text-xs whitespace-nowrap">
-                          {d.effective_date ? fmtDay(d.effective_date) : ""}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </Panel>
-              )}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Promotion and notices: a row of their own (side by side when both), so the calendar and the leave balance
+          above stay the same height */}
+      {extrasRow && (
+        <div
+          className={`grid grid-cols-1 gap-6 ${hasPromotion && hasNotices ? "lg:grid-cols-2" : ""}`}
+        >
+          {promotionPanel}
+          {noticesPanel}
         </div>
       )}
     </div>

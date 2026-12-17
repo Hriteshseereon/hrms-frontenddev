@@ -2858,6 +2858,22 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                 />
               </div>
               <div className="space-y-1">
+                {/* longer leave needs a supporting document, e.g. a medical certificate for Sick Leave */}
+                <Label className="text-xs">Document needed after (days, 0 = never)</Label>
+                <Input
+                  className="h-8"
+                  type="number"
+                  value={edit.attachmentAfterDays ?? 0}
+                  onChange={(e) =>
+                    setEdit({
+                      ...edit,
+                      attachmentAfterDays: Number(e.target.value),
+                      needsAttachment: Number(e.target.value) > 0,
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
                 <Label className="text-xs">Validity days (comp-off)</Label>
                 <Input
                   className="h-8"
@@ -2935,6 +2951,7 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                 [
                   edit.annual,
                   edit.maxConsecutive,
+                  edit.attachmentAfterDays ?? 0,
                   edit.validityDays,
                   edit.maxCarry,
                 ].some(
