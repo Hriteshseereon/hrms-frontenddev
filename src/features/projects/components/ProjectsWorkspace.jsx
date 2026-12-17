@@ -731,7 +731,6 @@ export function ProjectsWorkspace({ scopeEmployeeId, scopeManagerId, team }) {
             <TaskForm
               projectId={newTaskFor}
               restrictAssignees={assignable}
-              lockProject={typeof newTaskFor === "string"}
               onDone={() => setNewTaskFor(false)}
             />
           )}

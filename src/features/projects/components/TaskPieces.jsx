@@ -94,7 +94,7 @@ export async function createTaskFromDraft(d) {
 }
 
 /* ---------------- Form fields (embeddable) ---------------- */
-export function TaskFields({ d, set, lockProject, compact, single, showErrors = false }) {
+export function TaskFields({ d, set, lockProject, hideProject, compact, single, showErrors = false }) {
   // Inline errors appear only after the first submit attempt (showErrors).
   const errs = showErrors ? taskDraftErrors(d) : {};
   const bad = (k) => (errs[k] ? "border-destructive focus-visible:ring-destructive/30" : "");
@@ -279,36 +279,38 @@ export function TaskFields({ d, set, lockProject, compact, single, showErrors = 
         </Field>
       </div>
 
-      <Field label="Project">
-        {lockProject ? (
-          <Input
-            value={project ? `${project.code} · ${project.name}` : "This project (being created)"}
-            disabled
-          />
-        ) : (
-          <Select
-            value={d.projectId ?? "none"}
-            onValueChange={(v) =>
-              set({
-                projectId: v === "none" ? null : v,
-                client: projects.find((p) => p.id === v)?.client ?? "",
-              })
-            }
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">No project</SelectItem>
-              {projects.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.code} · {p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </Field>
+      {!hideProject && (
+        <Field label="Project">
+          {lockProject ? (
+            <Input
+              value={project ? `${project.code} · ${project.name}` : "This project (being created)"}
+              disabled
+            />
+          ) : (
+            <Select
+              value={d.projectId ?? "none"}
+              onValueChange={(v) =>
+                set({
+                  projectId: v === "none" ? null : v,
+                  client: projects.find((p) => p.id === v)?.client ?? "",
+                })
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No project</SelectItem>
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.code} · {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+      )}
 
       <Field label="Attachments" hint="PDF, images, Word, Excel, CSV or text · up to 10 MB each">
         <Input type="file" multiple onChange={(e) => set({ files: Array.from(e.target.files ?? []) })} />
@@ -318,7 +320,7 @@ export function TaskFields({ d, set, lockProject, compact, single, showErrors = 
 }
 
 /** Stand-alone create dialog body (wrap in <DialogContent>). */
-export function TaskForm({ projectId, lockProject, presetAssignees, onDone }) {
+export function TaskForm({ projectId, presetAssignees, onDone }) {
   const [d, setD] = useState({
     ...blankTaskDraft(projectId ?? null),
     // Only real employee ids can be assigned (the sample roster's ids cannot).
@@ -333,7 +335,7 @@ export function TaskForm({ projectId, lockProject, presetAssignees, onDone }) {
         <DialogTitle>Create task</DialogTitle>
         <DialogDescription>Fill in the work, who will do it and by when.</DialogDescription>
       </DialogHeader>
-      <TaskFields d={d} set={set} lockProject={lockProject} showErrors={submitted} />
+      <TaskFields d={d} set={set} hideProject showErrors={submitted} />
       <DialogFooter className="border-border border-t pt-4">
         <Button variant="outline" onClick={() => onDone()}>
           Cancel
