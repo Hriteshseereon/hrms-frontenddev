@@ -127,7 +127,7 @@ export const payrollRunApi = {
     axios.get("/payroll/reports/payment-register", { params: { period } }).then(unwrap),
   /** The month's salary register as a file: "pdf" (printable register) or "xlsx". */
   downloadPaymentRegister: (period, format) =>
-    downloadFile("/payroll/reports/payment-register", { period, format }, `salary-register-${period}.${format}`),
+    downloadFile("/payroll/reports/payment-register", { period, format }, `salary-pay-report-${period}.${format}`),
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
 
