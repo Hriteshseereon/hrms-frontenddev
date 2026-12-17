@@ -18,6 +18,9 @@ import {
 } from "@/features/payroll/components/YtdReport";
 import { ItDeclaration, ItStatement } from "@/features/payroll/components/ItReports";
 import { SalaryRegisterPanel } from "@/features/payroll/components/SalaryRegisterPanel";
+import { FormXiiiPanel } from "@/features/payroll/components/FormXiiiPanel";
+import { PayslipReportPanel } from "@/features/payroll/components/PayslipReportPanel";
+import { EcrReportPanel } from "@/features/payroll/components/EcrReportPanel";
 import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
 import { ROLE_NAV } from "@/features/auth/data/auth-session";
 import { useSessionStore } from "@/features/auth/data/session-store";
@@ -27,6 +30,9 @@ import { useSessionStore } from "@/features/auth/data/session-store";
 function ReportsPage() {
   const role = useSessionStore((s) => s.role);
   const payment = useScreenAccess("payment-report");
+  const formXiii = useScreenAccess("form-xiii");
+  const payslipReport = useScreenAccess("payslip-report");
+  const ecrReport = useScreenAccess("ecr-report");
   const payrollRun = useScreenAccess("payroll-run");
   const payslips = useScreenAccess("payslips");
   const nav = ROLE_NAV[role];
@@ -37,6 +43,9 @@ function ReportsPage() {
     payslips.canView;
   const tabs = useVisibleTabs([
     ...(payment.canView || payrollStaff ? [{ value: "payment" }] : []),
+    ...(payslipReport.canView || payrollStaff ? [{ value: "payslips" }] : []),
+    ...(ecrReport.canView || payrollStaff ? [{ value: "ecr" }] : []),
+    ...(formXiii.canView || payrollStaff ? [{ value: "form-xiii" }] : []),
     ...(payrollStaff ? [{ value: "employee" }] : []),
   ]);
   const [tab, setTab] = useState("payment");
@@ -63,11 +72,29 @@ function ReportsPage() {
         <Tabs value={current} onValueChange={setTab}>
           <TabsList className="flex-wrap">
             {tabs.has("payment") && <TabsTrigger value="payment">Payment Report</TabsTrigger>}
+            {tabs.has("payslips") && <TabsTrigger value="payslips">Payslips</TabsTrigger>}
+            {tabs.has("ecr") && <TabsTrigger value="ecr">ECR</TabsTrigger>}
+            {tabs.has("form-xiii") && <TabsTrigger value="form-xiii">Form XIII</TabsTrigger>}
             {/* {tabs.has("employee") && <TabsTrigger value="employee">Employee Reports</TabsTrigger>} */}
           </TabsList>
           {tabs.has("payment") && (
             <TabsContent value="payment" className="mt-5">
               <SalaryRegisterPanel canExport={payment.can("Export") || payrollStaff} />
+            </TabsContent>
+          )}
+          {tabs.has("payslips") && (
+            <TabsContent value="payslips" className="mt-5">
+              <PayslipReportPanel />
+            </TabsContent>
+          )}
+          {tabs.has("ecr") && (
+            <TabsContent value="ecr" className="mt-5">
+              <EcrReportPanel canExport={ecrReport.can("Export") || payrollStaff} />
+            </TabsContent>
+          )}
+          {tabs.has("form-xiii") && (
+            <TabsContent value="form-xiii" className="mt-5">
+              <FormXiiiPanel />
             </TabsContent>
           )}
           {tabs.has("employee") && (
