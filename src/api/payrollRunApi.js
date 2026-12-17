@@ -128,6 +128,31 @@ export const payrollRunApi = {
   /** The month's salary register as a file: "pdf" (printable register) or "xlsx". */
   downloadPaymentRegister: (period, format) =>
     downloadFile("/payroll/reports/payment-register", { period, format }, `salary-pay-report-${period}.${format}`),
+  /**
+   * Reports > Payslips: the employees of the month's payroll (period "YYYY-MM").
+   * { run: { id, status } | null, ready, items: [{ employee_id, employee_code, name, department, designation, net }] }
+   */
+  payslipReport: (period) =>
+    axios.get("/payroll/reports/payslips", { params: { period } }).then(unwrap),
+  /** The month's salary slips as one PDF, or one employee's slip when employeeId is given. */
+  downloadPayslipReport: (period, employeeId, code) =>
+    downloadFile(
+      "/payroll/reports/payslips/pdf",
+      { period, employee_id: employeeId },
+      employeeId ? `payslip-${code || employeeId}-${period}.pdf` : `payslips-${period}.pdf`,
+    ),
+  /** Reports > Form XIII: the company's employees { items: [{ id, employee_code, name, department, designation, status }] }. */
+  formXiiiEmployees: (search) =>
+    axios
+      .get("/payroll/reports/form-xiii/employees", { params: clean({ search }) })
+      .then(unwrap),
+  /** One employee's Form XIII (register of workers) as a PDF. */
+  downloadFormXiii: (employeeId, code) =>
+    downloadFile(
+      `/payroll/reports/form-xiii/${encodeURIComponent(employeeId)}`,
+      {},
+      `Form_XIII_${code || employeeId}.pdf`,
+    ),
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
 

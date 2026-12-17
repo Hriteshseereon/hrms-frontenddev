@@ -250,7 +250,22 @@ export const RBAC_MODULES = [
 },
   sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
   // Sidebar "Reports" page: Payment Report tab = the month's salary register (server: payroll.reports.payment-report.view)
-  sidebarScreen("payroll", "Reports", "payment-report", "Payment Report", "Reports", "reports", ["View", "Export"], "/org/payroll-reports"),
+  // Form XIII tab = each employee's Form XIII PDF (server: payroll.reports.form-xiii.view)
+  {
+    ...sidebarScreen("payroll", "Reports", "payment-report", "Payment Report", "Reports", "reports", ["View", "Export"], "/org/payroll-reports"),
+    submodules: [
+      {
+        key: "reports",
+        name: "Reports",
+        screens: [
+          { key: "payment-report", name: "Payment Report", actions: ["View", "Export"] },
+          // Payslips tab = the month's salary slips (server: payroll.reports.payslip-report.view)
+          { key: "payslip-report", name: "Payslips", actions: ["View"] },
+          { key: "form-xiii", name: "Form XIII", actions: ["View"] },
+        ],
+      },
+    ],
+  },
   sidebarScreen("workplace", "Projects & Assignments", "projects", "Projects & Assignments", "Projects & Tasks", "projects", ["Create", "View", "Edit", "Delete", "Export"], "/org/projects"),
   sidebarScreen("workplace", "Tasks", "tasks", "Tasks", "Projects & Tasks", "work", ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"], "/org/tasks"),
   // One screen per tab of the Asset Lifecycle page (AssetsWorkspace.jsx).
