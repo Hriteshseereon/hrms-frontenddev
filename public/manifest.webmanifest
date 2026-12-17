@@ -8,5 +8,5 @@
   "orientation": "any",
   "background_color": "#ffffff",
   "theme_color": "#0f6b50",
-  "icons": [{ "src": "/favicon.png", "sizes": "any", "type": "image/png" }]
+  "icons": [{ "src": "/favicon.png", "sizes": "64x64", "type": "image/png" }]
 }

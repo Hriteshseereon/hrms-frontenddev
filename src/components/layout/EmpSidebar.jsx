@@ -35,6 +35,7 @@ import {
   ClipboardList,
   ListTodo,
   ClipboardCheck,
+  ShieldAlert,
 } from "lucide-react";
 import { BrandLogo, useBrandLogo } from "@/components/brand/BrandLogo";
 import { BRAND_NAME } from "@/config/brand";
@@ -118,6 +119,7 @@ export const EMP_NAV_ITEMS = [
     icon: DoorOpen,
     children: [
       { to: "/emp/movements", label: "My Movements & Letters", icon: Repeat },
+      { to: "/emp/warnings", label: "My Warnings", icon: ShieldAlert },
       { to: "/emp/resignation", label: "Resignation & Exit", icon: DoorOpen },
       // only for roles holding one of its tabs (`screens`)
       {
@@ -180,8 +182,13 @@ export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = fa
   const assigned = !hasRoleScreens
     ? []
     : assignedLoaded
-      ? [...new Set(assignedScreens.map((sc) => sc.module))].flatMap((moduleKey) => {
-          const screens = assignedScreens.filter((sc) => sc.module === moduleKey)
+      ? // One entry per sidebar item of the Permission Matrix (its sidebar label), not per module: Payroll's
+        // "Payroll, Payslips & Loans" and "Reports" are two sidebar items of one module, listed side by side as
+        // in the admin sidebar — never one nested under the other.
+        [...new Set(assignedScreens.map((sc) => `${sc.module}::${sc.moduleLabel ?? ""}`))].flatMap((group) => {
+          const moduleKey = group.split("::")[0];
+          const screens = assignedScreens
+            .filter((sc) => `${sc.module}::${sc.moduleLabel ?? ""}` === group)
             .map((sc) => ({ ...sc, to: sc.to ?? sc.alt }))
             .filter((sc) => sc.to);
           if (!screens.length) return [];
@@ -194,13 +201,13 @@ export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = fa
             return [{ key: moduleKey, to: main.to, label: moduleLabel, section: main.section, icon }];
           }
           if (new Set(screens.map((sc) => sc.to.split(/[?#]/)[0])).size === 1)
-            return [{ key: moduleKey, to: screens[0].to, label: moduleLabel, section: screens[0].section, icon }];
+            return [{ key: group, to: screens[0].to, label: moduleLabel, section: screens[0].section, icon }];
           // A module whose screens live on several pages (Employees: /org/employees, /org/exits, /org/grievances,
           // /org/claims): the module entry opens its first page and the other pages follow as indented links.
           // Every entry must carry `to` — this list is rendered as plain links, and an entry without one became a
           // link to "/", which redirects to /login.
           return [
-            { key: moduleKey, to: screens[0].to, label: moduleLabel, section: screens[0].section, icon },
+            { key: group, to: screens[0].to, label: moduleLabel, section: screens[0].section, icon },
             ...screens.slice(1).map((sc) => ({
               key: sc.id,
               to: sc.to,

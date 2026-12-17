@@ -48,6 +48,51 @@ export function createTerminationTypeApi(organizationId) {
   };
 }
 
+// Warning Type master: what a warning of the type is issued with (WarningTypeMaster.jsx).
+export const WARNING_SEVERITIES = ["Level 1", "Level 2", "Level 3 (final)"];
+export const WARNING_CATEGORIES = [
+  "Late arrival / unplanned absence",
+  "Missed deliverables",
+  "Unprofessional communication",
+  "Dress code / discipline",
+  "Unauthorised data sharing",
+  "Repeated timesheet non-compliance",
+  "Client escalation",
+  "Refusal of reasonable instruction",
+  "Other",
+];
+
+// API record -> form / table row (and back). Blank text goes to the API as null.
+export function toWarningTypeRow(r = {}) {
+  return {
+    id: r.id,
+    code: r.code ?? "",
+    name: r.name ?? "",
+    description: r.description ?? "",
+    category: r.category ?? "",
+    severity: r.severity || "Level 1",
+    improvementPlan: r.improvement_plan ?? "",
+    reviewPeriodDays: r.review_period_days ?? 30,
+    validityMonths: r.validity_months ?? 6,
+    evidenceRequired: Boolean(r.evidence_required),
+    isActive: r.is_active ?? true,
+  };
+}
+
+function toWarningTypeBody(p) {
+  return {
+    name: clean(p.name),
+    description: clean(p.description) || null,
+    category: clean(p.category) || null,
+    severity: p.severity || "Level 1",
+    improvement_plan: clean(p.improvementPlan) || null,
+    review_period_days: Number(p.reviewPeriodDays),
+    validity_months: Number(p.validityMonths),
+    evidence_required: Boolean(p.evidenceRequired),
+    is_active: Boolean(p.isActive),
+  };
+}
+
 // organizationId is optional: the backend resolves scope from the logged-in user's token.
 export function createWarningTypeApi(organizationId) {
   const service = SuperAdmin_warningType;
@@ -63,21 +108,14 @@ export function createWarningTypeApi(organizationId) {
     // GET /warning-types/{id}
     getById: (id) => service.getById(id, scope),
 
-    // POST /warning-types
-    create: (p) =>
-      service.create({ name: clean(p.name), description: clean(p.description) }, scope),
+    // POST /warning-types (every field of the form)
+    create: (p) => service.create(toWarningTypeBody(p), scope),
 
-    // PUT /warning-types/{id}
-    update: (id, p) =>
-      service.update(id, { name: clean(p.name), description: clean(p.description) }, scope),
+    // PUT /warning-types/{id} (every field of the form)
+    update: (id, p) => service.update(id, toWarningTypeBody(p), scope),
 
-    // PATCH /warning-types/{id}  (MasterTable sends only the one changed field)
-    patch: (id, p) => {
-      const body = {};
-      if ("name" in p) body.name = clean(p.name);
-      if ("description" in p) body.description = clean(p.description);
-      return service.patch(id, body, scope);
-    },
+    // PATCH /warning-types/{id}: the active switch in the table
+    setActive: (id, isActive) => service.patch(id, { is_active: Boolean(isActive) }, scope),
 
     // DELETE /warning-types/{id}
     remove: (id) => service.remove(id, scope),

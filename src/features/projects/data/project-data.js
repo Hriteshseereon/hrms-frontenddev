@@ -5,10 +5,6 @@ import { createPersistentStore } from "@/lib/persist";
 import { activeOrgStore } from "@/features/organization/data/group-data";
 import {
   taskStore,
-  addTask,
-  updateTask,
-  deleteTask,
-  postTaskUpdate as postUpdate,
   approveTaskUpdate as approveUpdate,
   rejectTaskUpdate as rejectUpdate,
   pendingUpdateOf as pendingOf,
@@ -286,13 +282,6 @@ export const toggleProjectMilestone = (id, msId) =>
     ),
   );
 
-/** Tasks under a project are ordinary tasks — created through the shared task store. */
-export function addProjectTask(t) {
-  return addTask(t);
-}
-export const updateProjectTask = (id, patch) => updateTask(id, patch);
-export const deleteProjectTask = (id) => deleteTask(id);
-export const postTaskUpdate = postUpdate;
 export const approveTaskUpdate = approveUpdate;
 export const rejectTaskUpdate = rejectUpdate;
 export const pendingUpdateOf = pendingOf;

@@ -901,7 +901,7 @@ function TeamPage() {
 
       {/* -------------------- Task dialog (shared detailed form, assignees limited to this team) -------------------- */}
       <Dialog open={taskOpen} onOpenChange={setTaskOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           {taskOpen && (
             <TaskForm
               restrictAssignees={teamIds}

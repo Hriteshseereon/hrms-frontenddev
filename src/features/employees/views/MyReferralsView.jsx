@@ -477,10 +477,8 @@ export default function MyReferralsView() {
                   const isEligible = r.bonusEligible !== false && r.bonus_eligible !== false;
                   const isPaid = r.status === "Bonus paid";
 
-                  // Find applicant stage from recruitment engine
-                  const applicant = mockApplicants.find((a) => a.id === (r.applicantId || r.applicant_id));
-                  const currentStage = r.ats_stage || applicant?.stage || "Applied";
-                  const scheduledInterview = r.interview_date || applicant?.interviews?.find((i) => i.status === "Scheduled");
+                  const currentStage = r.ats_stage || "Applied";
+                  const scheduledInterview = r.interview_date;
 
                   return (
                     <tr
@@ -547,9 +545,7 @@ export default function MyReferralsView() {
                         {scheduledInterview ? (
                           <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-600 text-[11px] py-1 gap-1">
                             <Clock className="h-3 w-3" />
-                            {typeof scheduledInterview === "string"
-                              ? scheduledInterview.slice(0, 10)
-                              : `${scheduledInterview.date || "Scheduled"} (${scheduledInterview.round || "Round 1"})`}
+                            {String(scheduledInterview).slice(0, 10)}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground text-[11px]">No interview scheduled</span>
