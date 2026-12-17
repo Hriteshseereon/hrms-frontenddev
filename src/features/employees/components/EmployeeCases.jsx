@@ -1,6 +1,6 @@
 // Everything on record for one employee: promotions, transfers, warnings (with acknowledgement), terminations,
 // referrals, insurance and retirement — one panel shared by the HR employee record and the employee portal.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   TrendingUp,
   ArrowRightLeft,
@@ -11,24 +11,21 @@ import {
   FileDown,
   CheckCircle2,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { StatusBadge } from "@/features/employees/components/CasePieces";
-import { useCurrentUser } from "@/features/auth/data/auth-session";
 import {
   useCasesForEmployee,
   renderPromotionLetter,
   renderTransferLetter,
-  renderWarningLetter,
   renderTerminationLetter,
-  acknowledgeWarning,
 } from "@/features/employees/data/people-cases";
 import { insuranceStore } from "@/features/finance/data/claims-data";
 import { useRetirements } from "@/features/exit/data/hr-policy";
 import { useExitRequests, myExitHistory, fmtDate, stageTone } from "@/features/exit/data/exit-data";
+import Link from "@/lib/router";
+import { myWarningApi } from "@/api/warningApi";
 
 const inr = (n) => Math.round(n).toLocaleString("en-IN");
 
@@ -48,13 +45,68 @@ function Group({ title, icon: Icon, count, children }) {
   );
 }
 
+/** Warnings live in the warning workflow (database): the employee's own ones are summarised here with a link to
+ *  My Warnings; HR manages them in Employees > Warnings. */
+function WarningsGroup({ self }) {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    if (!self) return undefined;
+    let alive = true;
+    myWarningApi
+      .list()
+      .then((res) => alive && setData(res))
+      .catch(() => alive && setData({ items: [], summary: null }));
+    return () => {
+      alive = false;
+    };
+  }, [self]);
+  const items = data?.items ?? [];
+  return (
+    <Card className="shadow-card">
+      <CardContent className="space-y-3 p-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <AlertTriangle className="text-primary h-4 w-4" /> Warnings
+          {self && (
+            <Badge variant="outline" className="ml-auto">
+              {items.length}
+            </Badge>
+          )}
+        </h3>
+        {!self ? (
+          <p className="text-muted-foreground text-sm">
+            Warnings are issued and tracked in{" "}
+            <Link to="/org/employees" className="text-primary hover:underline">
+              Employees &gt; Warnings
+            </Link>
+            .
+          </p>
+        ) : !data ? (
+          <p className="text-muted-foreground text-sm">Loading…</p>
+        ) : items.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No records.</p>
+        ) : (
+          <>
+            <p className="text-sm">
+              {data.summary?.active ?? 0} active
+              {data.summary?.pending_acknowledgement ? ` · ${data.summary.pending_acknowledgement} awaiting your acknowledgement` : ""}
+            </p>
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/emp/warnings">
+                <CheckCircle2 className="h-4 w-4" /> Open My Warnings
+              </Link>
+            </Button>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function EmployeeCases({ empId, mode }) {
-  const me = useCurrentUser();
-  const { promotions, transfers, terminations, warnings, referrals } = useCasesForEmployee(empId);
+  const { promotions, transfers, terminations, referrals } = useCasesForEmployee(empId);
   const insurance = insuranceStore.use().filter((i) => i.empId === empId);
   const retirements = useRetirements().filter((r) => r.empId === empId);
   const resignations = myExitHistory(useExitRequests(), empId);
-  const [ack, setAck] = useState({});
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Group title="Promotions & appraisal outcomes" icon={TrendingUp} count={promotions.length}>
@@ -118,74 +170,7 @@ export function EmployeeCases({ empId, mode }) {
           </div>
         ))}
       </Group>
-      <Group title="Warnings" icon={AlertTriangle} count={warnings.length}>
-        {warnings.map((c) => (
-          <div key={c.id} className="border-border space-y-2 rounded-lg border p-3 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs">{c.id}</span>
-              <Badge
-                variant="outline"
-                className={
-                  c.severity === "Level 3 (final)" ? "border-destructive/40 text-destructive" : ""
-                }
-              >
-                {c.severity}
-              </Badge>
-              <StatusBadge status={c.status} />
-              <span className="text-muted-foreground ml-auto text-xs">
-                Issued <span className="whitespace-nowrap">{c.issuedOn}</span> by {c.issuedBy}
-              </span>
-            </div>
-            <div>
-              <b>{c.type}</b> · {c.category} · incident{" "}
-              <span className="whitespace-nowrap">{c.incidentDate}</span>
-            </div>
-            <div className="text-muted-foreground text-xs">{c.description}</div>
-            {c.improvementPlan && (
-              <div className="text-xs">
-                <b>Improvement plan:</b> {c.improvementPlan} · review{" "}
-                <span className="whitespace-nowrap">{c.reviewDate}</span>
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              {c.letterRef && (
-                <Button size="sm" variant="outline" onClick={() => renderWarningLetter(c)}>
-                  <FileDown className="h-4 w-4" /> Letter {c.letterRef}
-                </Button>
-              )}
-              {c.acknowledged ? (
-                <span className="text-primary inline-flex items-center gap-1 text-xs">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Acknowledged{" "}
-                  <span className="whitespace-nowrap">{c.acknowledgedOn}</span>
-                  {c.employeeComment ? ` — "${c.employeeComment}"` : ""}
-                </span>
-              ) : mode === "self" ? null : (
-                <span className="text-destructive text-xs">Awaiting employee acknowledgement</span>
-              )}
-            </div>
-            {mode === "self" && !c.acknowledged && c.status === "Effective" && (
-              <div className="border-gold/40 bg-gold/5 space-y-2 rounded-lg border p-2">
-                <Textarea
-                  rows={2}
-                  value={ack[c.id] ?? ""}
-                  onChange={(e) => setAck({ ...ack, [c.id]: e.target.value })}
-                  placeholder="Your comment (optional)"
-                />
-                <Button
-                  size="sm"
-                  className="bg-gradient-emerald text-white"
-                  onClick={() => {
-                    acknowledgeWarning(c.id, ack[c.id] ?? "", me);
-                    toast.success("Acknowledgement recorded and shared with HR.");
-                  }}
-                >
-                  <CheckCircle2 className="h-4 w-4" /> Acknowledge receipt
-                </Button>
-              </div>
-            )}
-          </div>
-        ))}
-      </Group>
+      <WarningsGroup self={mode === "self"} />
       <Group
         title="Resignation & exit"
         icon={UserX}

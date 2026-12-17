@@ -1,7 +1,18 @@
 // Shared building blocks for the enterprise People cases (promotions, transfers, terminations, warnings, referrals).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { captureFiles } from "@/lib/attachments";
-import { Paperclip, X, History, CheckCircle2, XCircle } from "lucide-react";
+import employeeApi from "@/api/SuperAdmin_axios";
+import {
+  Paperclip,
+  X,
+  History,
+  CheckCircle2,
+  XCircle,
+  Search,
+  Check,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -67,6 +78,192 @@ export function useScopedEmployees() {
 export function useScopedIds() {
   const list = useScopedEmployees();
   return useMemo(() => new Set(list.map((e) => e.id)), [list]);
+}
+
+/** Real employees in the caller's scope, searched on the server: GET /employees?search=&limit=50. */
+const toPickable = (e) => ({
+  id: e.id,
+  code: e.employee_code ?? "",
+  name: [e.first_name, e.last_name].filter(Boolean).join(" ") || e.full_name || e.employee_code || "",
+  dept: e.department ?? "",
+  role: e.designation ?? "",
+  branch: e.branch_name ?? "",
+});
+
+/** One field to search and pick an employee: type a name / code / department, choose from the list under it.
+ *  ``onChange(id, employee)`` gets the employee's id and { id, code, name, dept, role, branch }. */
+export function EmployeeCombobox({
+  value,
+  onChange,
+  placeholder = "Search and select employee by name / ID / department…",
+  exclude,
+  invalid,
+}) {
+  const [chosen, setChosen] = useState(null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const [list, setList] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  // cleared from outside (form reset)
+  useEffect(() => {
+    if (!value) setChosen(null);
+  }, [value]);
+
+  // search on the server, a moment after typing stops
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      employeeApi
+        .get("/employees", { params: { search: q.trim() || undefined, limit: 50 } })
+        .then(({ data }) => {
+          if (!alive) return;
+          setList((data?.items ?? []).map(toPickable));
+          setError("");
+        })
+        .catch((err) => {
+          if (!alive) return;
+          setList([]);
+          setError(err?.response?.data?.detail || "Unable to load employees");
+        })
+        .finally(() => alive && setLoading(false));
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [q, open]);
+
+  const rows = useMemo(() => list.filter((e) => !exclude?.includes(e.id)), [list, exclude]);
+  const label = (e) => `${e.name}${e.code ? ` · ${e.code}` : ""}`;
+
+  const pick = (e) => {
+    setChosen(e);
+    onChange(e.id, e);
+    setQ("");
+    setOpen(false);
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      setOpen(true);
+      setActive((i) => Math.min(i + 1, rows.length - 1));
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      setActive((i) => Math.max(i - 1, 0));
+    } else if (ev.key === "Enter" && open && rows[active]) {
+      ev.preventDefault();
+      pick(rows[active]);
+    } else if (ev.key === "Escape" && open) {
+      ev.stopPropagation(); // close the list, not the dialog
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2" />
+        <Input
+          role="combobox"
+          aria-expanded={open}
+          aria-invalid={invalid || undefined}
+          className={cn("pr-9 pl-9", invalid && "border-destructive")}
+          value={open ? q : chosen ? label(chosen) : q}
+          placeholder={placeholder}
+          onFocus={() => {
+            setOpen(true);
+            setActive(0);
+          }}
+          onBlur={() => setTimeout(() => setOpen(false), 150)} // let a click on the list land first
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+            setActive(0);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        {open ? (
+          <ChevronUp className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2" />
+        ) : chosen ? (
+          <button
+            type="button"
+            aria-label="Clear employee"
+            className="text-muted-foreground hover:text-foreground absolute top-1/2 right-3 -translate-y-1/2"
+            onClick={() => {
+              setChosen(null);
+              onChange("", undefined);
+            }}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : (
+          <ChevronDown className="text-muted-foreground pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2" />
+        )}
+        {open && (
+          <div
+            role="listbox"
+            className="border-border bg-popover absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-md border p-1 shadow-md"
+          >
+            {error ? (
+              <div className="text-destructive px-3 py-2 text-sm">{error}</div>
+            ) : loading && rows.length === 0 ? (
+              <div className="text-muted-foreground px-3 py-2 text-sm">Searching…</div>
+            ) : rows.length === 0 ? (
+              <div className="text-muted-foreground px-3 py-2 text-sm">
+                {q.trim() ? `No employee matches “${q.trim()}”` : "No employees in your scope"}
+              </div>
+            ) : (
+              rows.map((e, i) => (
+                <button
+                  key={e.id}
+                  type="button"
+                  role="option"
+                  aria-selected={e.id === value}
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => pick(e)}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-3 rounded-sm px-3 py-2 text-left text-sm",
+                    i === active && "bg-muted",
+                  )}
+                >
+                  <span className="min-w-0">
+                    <span className="font-medium">{e.name}</span>
+                    {e.code && <span className="text-muted-foreground"> · {e.code}</span>}
+                    <span className="text-muted-foreground block truncate text-xs">
+                      {[e.dept, e.role, e.branch].filter(Boolean).join(" · ") || "—"}
+                    </span>
+                  </span>
+                  {e.id === value && <Check className="text-primary h-4 w-4 shrink-0" />}
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+      {chosen && (
+        <div className="border-border bg-muted/40 grid grid-cols-1 gap-1 rounded-lg border p-2 text-xs sm:grid-cols-4">
+          <span>
+            <b>ID</b> {chosen.code || "—"}
+          </span>
+          <span>
+            <b>Dept</b> {chosen.dept || "—"}
+          </span>
+          <span>
+            <b>Designation</b> {chosen.role || "—"}
+          </span>
+          <span>
+            <b>Branch</b> {chosen.branch || "—"}
+          </span>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Searchable employee select. */

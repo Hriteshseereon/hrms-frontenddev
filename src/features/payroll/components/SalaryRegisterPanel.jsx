@@ -3,7 +3,7 @@
 // like the printed register (each column holds up to five values one under the other). Download as PDF or Excel.
 // Data: GET /payroll/reports/payment-register?period=YYYY-MM (&format=pdf | xlsx for the files).
 import { useEffect, useState } from "react";
-import { Download, FileText, RefreshCw } from "lucide-react";
+import { Download, Eye, FileText, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -110,45 +110,65 @@ function Stack({ values, bold }) {
   );
 }
 
-// The previous month: payroll is usually run after the month ends.
-const lastMonth = () => {
+// The month filter starts on the current month.
+const thisMonth = () => {
   const d = new Date();
-  d.setDate(1);
-  d.setMonth(d.getMonth() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
+const VALID_MONTH = /^\d{4}-\d{2}$/;
 
 export function SalaryRegisterPanel({ canExport }) {
-  const [period, setPeriod] = useState(lastMonth);
+  // `period` is the month picked in the filter; `shown` the month whose report is on screen. The report is only
+  // loaded when "View Report" is clicked, not on every change of the filter.
+  const [period, setPeriod] = useState(thisMonth);
+  const [shown, setShown] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState("");
 
   useEffect(() => {
+    if (!shown) return undefined;
     let alive = true;
     setLoading(true);
     setError("");
-    if (!/^\d{4}-\d{2}$/.test(period)) {
-      setData(null);
-      setLoading(false);
-      return undefined;
-    }
     payrollRunApi
-      .paymentRegister(period)
+      .paymentRegister(shown)
       .then((res) => alive && setData(res))
       .catch((e) => alive && setError(detailText(e, "Could not load the salary register.")))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [period, reload]);
+  }, [shown, reload]);
+
+  const view = () => {
+    if (!VALID_MONTH.test(period)) {
+      toast.error("Choose a month.");
+      return;
+    }
+    if (period === shown) setReload((n) => n + 1);
+    else {
+      setData(null);
+      setShown(period);
+    }
+  };
+
+  const changeMonth = (value) => {
+    setPeriod(value);
+    // a different month: the report on screen is not that month's, so it goes until "View Report" is clicked
+    if (value !== shown) {
+      setShown("");
+      setData(null);
+      setError("");
+    }
+  };
 
   const download = async (format) => {
     setBusy(format);
     try {
-      await payrollRunApi.downloadPaymentRegister(period, format);
+      await payrollRunApi.downloadPaymentRegister(shown, format);
     } catch (e) {
       toast.error(detailText(e, "Could not download the salary register."));
     } finally {
@@ -170,121 +190,136 @@ export function SalaryRegisterPanel({ canExport }) {
               type="month"
               className="w-[200px]"
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onChange={(e) => changeMonth(e.target.value)}
             />
           </div>
+          <Button onClick={view} disabled={loading || !period}>
+            <Eye className="h-4 w-4" /> {loading ? "Loading…" : "View Report"}
+          </Button>
           {data?.run && (
             <div className="text-muted-foreground text-sm">Payroll status: {data.run.status}</div>
           )}
         </CardContent>
       </Card>
-      <Card className="shadow-card overflow-hidden">
-        <CardContent className="relative border-b p-4">
-          {/* Report title, centred and stacked like the printed statement */}
-          <div className="space-y-1.5 text-center font-bold">
-            <div className="text-base uppercase">{data?.company ?? ""}</div>
-            {data?.subtitle && <div className="text-sm uppercase">{data.subtitle}</div>}
-            <div className="text-sm">
-              Salary Pay Statement Report For The Month Of : {data?.month_label ?? period}
+      {!shown ? (
+        <Card className="shadow-card">
+          <CardContent className="text-muted-foreground p-10 text-center text-sm">
+            Choose a month and click View Report.
+          </CardContent>
+        </Card>
+      ) : (
+        <Card className="shadow-card overflow-hidden">
+          <CardContent className="relative border-b p-4">
+            {/* Report title, centred and stacked like the printed statement */}
+            <div className="space-y-1.5 text-center font-bold">
+              <div className="text-base uppercase">{data?.company ?? ""}</div>
+              {data?.subtitle && <div className="text-sm uppercase">{data.subtitle}</div>}
+              <div className="text-sm">
+                Salary Pay Statement Report For The Month Of : {data?.month_label ?? shown}
+              </div>
             </div>
-          </div>
-          <div className="mt-3 flex items-center justify-end gap-2 lg:absolute lg:top-4 lg:right-4 lg:mt-0">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setReload((n) => n + 1)}
-              title="Reload"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </Button>
-            {canExport && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!busy || !rows.length}
-                  onClick={() => download("pdf")}
-                >
-                  <FileText className="h-4 w-4" /> {busy === "pdf" ? "Preparing…" : "PDF"}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={!!busy || !rows.length}
-                  onClick={() => download("xlsx")}
-                >
-                  <Download className="h-4 w-4" /> {busy === "xlsx" ? "Preparing…" : "Excel"}
-                </Button>
-              </>
-            )}
-          </div>
-        </CardContent>
-        {error && <p className="text-destructive px-4 py-3 text-sm">{error}</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full text-[11px]">
-            <thead className="border-foreground/70 border-y-2">
-              <tr className="align-top">
-                {COLUMNS.map(([titles], i) => (
-                  <th
-                    key={i}
-                    className={`border-dotted px-2 py-2 text-left ${i > 1 ? "border-l" : ""}`}
+            <div className="mt-3 flex items-center justify-end gap-2 lg:absolute lg:top-4 lg:right-4 lg:mt-0">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={loading}
+                onClick={() => setReload((n) => n + 1)}
+                title="Reload"
+              >
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              </Button>
+              {canExport && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!busy || !rows.length}
+                    onClick={() => download("pdf")}
                   >
-                    <Stack values={titles} bold />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && !rows.length && (
-                <tr>
-                  <td colSpan={COLUMNS.length} className="p-4">
-                    <Skeleton className="h-20 w-full" />
-                  </td>
-                </tr>
-              )}
-              {!loading && !rows.length && !error && (
-                <tr>
-                  <td
-                    colSpan={COLUMNS.length}
-                    className="text-muted-foreground p-8 text-center text-sm"
+                    <FileText className="h-4 w-4" /> {busy === "pdf" ? "Preparing…" : "PDF"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!busy || !rows.length}
+                    onClick={() => download("xlsx")}
                   >
-                    {noRun
-                      ? "No submitted payroll for this month."
-                      : "No employees on this month's payroll."}
-                  </td>
-                </tr>
+                    <Download className="h-4 w-4" /> {busy === "xlsx" ? "Preparing…" : "Excel"}
+                  </Button>
+                </>
               )}
-              {rows.map((r) => (
-                <tr key={r.paycode + r.sno} className="hover:bg-muted/30 border-b align-top">
-                  {COLUMNS.map(([, , get], i) => (
-                    <td key={i} className={`border-dotted px-2 py-1.5 ${i > 1 ? "border-l" : ""}`}>
-                      <Stack values={get(r)} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-            {totals && rows.length > 0 && (
-              <tfoot className="border-foreground/70 border-y-2 font-semibold">
-                <tr>
-                  {COLUMNS.map((_, i) => (
-                    <td
+            </div>
+          </CardContent>
+          {error && <p className="text-destructive px-4 py-3 text-sm">{error}</p>}
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead className="border-foreground/70 border-y-2">
+                <tr className="align-top">
+                  {COLUMNS.map(([titles], i) => (
+                    <th
                       key={i}
-                      className={`px-2 py-2 text-left ${i > 1 ? "border-l border-dotted" : ""}`}
+                      className={`border-dotted px-2 py-2 text-left ${i > 1 ? "border-l" : ""}`}
                     >
-                      {i === 1 ? <span className="block text-left">Total</span> : null}
-                      {i === 4 ? num(totals.gross_amt) : null}
-                      {i === 8 ? num(totals.gross_pay) : null}
-                      {i === 12 ? num(totals.total_deductions) : null}
-                      {i === 13 ? num(totals.net_pay) : null}
-                    </td>
+                      <Stack values={titles} bold />
+                    </th>
                   ))}
                 </tr>
-              </tfoot>
-            )}
-          </table>
-        </div>
-      </Card>
+              </thead>
+              <tbody>
+                {loading && !rows.length && (
+                  <tr>
+                    <td colSpan={COLUMNS.length} className="p-4">
+                      <Skeleton className="h-20 w-full" />
+                    </td>
+                  </tr>
+                )}
+                {!loading && !rows.length && !error && (
+                  <tr>
+                    <td
+                      colSpan={COLUMNS.length}
+                      className="text-muted-foreground p-8 text-center text-sm"
+                    >
+                      {noRun
+                        ? "No submitted payroll for this month."
+                        : "No employees on this month's payroll."}
+                    </td>
+                  </tr>
+                )}
+                {rows.map((r) => (
+                  <tr key={r.paycode + r.sno} className="hover:bg-muted/30 border-b align-top">
+                    {COLUMNS.map(([, , get], i) => (
+                      <td
+                        key={i}
+                        className={`border-dotted px-2 py-1.5 ${i > 1 ? "border-l" : ""}`}
+                      >
+                        <Stack values={get(r)} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+              {totals && rows.length > 0 && (
+                <tfoot className="border-foreground/70 border-y-2 font-semibold">
+                  <tr>
+                    {COLUMNS.map((_, i) => (
+                      <td
+                        key={i}
+                        className={`px-2 py-2 text-left ${i > 1 ? "border-l border-dotted" : ""}`}
+                      >
+                        {i === 1 ? <span className="block text-left">Total</span> : null}
+                        {i === 4 ? num(totals.gross_amt) : null}
+                        {i === 8 ? num(totals.gross_pay) : null}
+                        {i === 12 ? num(totals.total_deductions) : null}
+                        {i === 13 ? num(totals.net_pay) : null}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

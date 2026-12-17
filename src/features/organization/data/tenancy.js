@@ -14,6 +14,7 @@ import { createPersistentStore, namespaceChanged, registerNamespaceResolver } fr
 import { registerListResolver } from "@/lib/shared-list";
 import { createStore } from "@/lib/store";
 import { bumpFeatureGate, registerTabGate } from "@/lib/feature-gate";
+import { workingCompanyId } from "@/services/api/scope";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import {
   allUsers,
@@ -218,6 +219,24 @@ const masterTypeOfStore = (key) =>
   MASTER_TYPES.find((m) => m.stores.some((p) => matches(p, key)))?.key ?? null;
 const masterTypeOfList = (key) =>
   MASTER_TYPES.find((m) => m.lists.some((p) => matches(p, key)))?.key ?? null;
+
+/** Master Data sections kept in the browser: one copy per company, never shared. */
+const COMPANY_MASTER_STORES = new Set([
+  "seereon.docmaster.templates.v3",
+  "seereon.docmaster.styles",
+  "seereon.handbook",
+  "seereon.attendance.penalty-rules.v1",
+  "seereon.attendance.overtime-rules.v1",
+  "seereon.attendance.halfday-policy.v1",
+  "seereon.masters.leave-policy",
+  "seereon.approvals.workflows.v1",
+  "seereon.recruitment.career-settings.v1",
+]);
+const COMPANY_MASTER_LISTS = [/^master-/, "ip-rules", "workday-config", "geofence-rules"];
+const companyResolution = (key) => {
+  const companyId = workingCompanyId();
+  return companyId ? { storageKey: `${key}#co:${companyId}`, initial: "seed" } : null;
+};
 
 /* ------------------------------------------------------------------ */
 /* Seed — the organisation                                             */
@@ -618,6 +637,8 @@ function masterResolution(key, type, t, isList) {
 
 registerNamespaceResolver((key) => {
   if (isGlobalKey(key)) return { storageKey: key, initial: "seed" };
+  const own = COMPANY_MASTER_STORES.has(key) && companyResolution(key);
+  if (own) return own;
   const t = currentTenant();
   if (!t) return { storageKey: key, initial: "seed" };
   const type = masterTypeOfStore(key);
@@ -626,6 +647,8 @@ registerNamespaceResolver((key) => {
 });
 
 registerListResolver((key) => {
+  const own = COMPANY_MASTER_LISTS.some((p) => matches(p, key)) && companyResolution(key);
+  if (own) return own;
   const t = currentTenant();
   if (!t) return { storageKey: key, initial: "seed" };
   const type = masterTypeOfList(key) ?? "general";
@@ -649,6 +672,9 @@ if (typeof window !== "undefined") {
     }
   });
   activeOrgStore.subscribe(() => namespaceChanged());
+  useSessionStore.subscribe((s, prev) => {
+    if (s.companyId !== prev.companyId || s.role !== prev.role) namespaceChanged();
+  });
   viewScopeStore.subscribe(() => bumpFeatureGate());
 }
 

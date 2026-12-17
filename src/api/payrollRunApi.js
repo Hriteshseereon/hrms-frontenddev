@@ -29,6 +29,42 @@ export async function downloadFile(url, params, filename) {
   URL.revokeObjectURL(href);
 }
 
+/**
+ * Save the ECR (bank payment) workbook of a payroll month: Sl No., Employee Code, Employee Name, Bank Name, IFSC,
+ * Account No, Net Amount. `rows`: [{ employee_code, name, bank_name, ifsc, account_no, net }]. Used by the run's
+ * "ECR Format" button and by Reports > ECR, so both give the same file.
+ */
+export async function saveEcrWorkbook(rows, period) {
+  const [year, month] = String(period ?? "").split("-");
+  const monthName = month
+    ? new Date(Date.UTC(Number(year), Number(month) - 1, 1)).toLocaleString("en-US", {
+        month: "long",
+        timeZone: "UTC",
+      })
+    : "Unknown-Month";
+  const XLSX = await import("xlsx");
+  const header = ["Sl No.", "Employee Code", "Employee Name", "Bank Name", "IFSC", "Account No", "Net Amount"];
+  const body = rows.map((r, i) => [
+    i + 1,
+    String(r.employee_code ?? ""),
+    r.name ?? "",
+    r.bank_name ?? "",
+    r.ifsc ?? "",
+    // as text: a long account number would otherwise lose digits (Excel keeps 15) or show as 1.23E+15
+    String(r.account_no ?? ""),
+    Number(r.net ?? 0),
+  ]);
+  const sheet = XLSX.utils.aoa_to_sheet([header, ...body]);
+  body.forEach((_, i) => {
+    const net = sheet[XLSX.utils.encode_cell({ r: i + 1, c: 6 })];
+    if (net) net.z = "#,##0.00";
+  });
+  sheet["!cols"] = [{ wch: 7 }, { wch: 15 }, { wch: 28 }, { wch: 24 }, { wch: 14 }, { wch: 22 }, { wch: 15 }];
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, "ECR");
+  XLSX.writeFile(book, `Payroll-${monthName}-${year || "unknown"}.xlsx`);
+}
+
 export const payrollRunApi = {
   list: (params) => axios.get("/payroll/runs", { params: clean(params) }).then(unwrap),
   create: (body) => axios.post("/payroll/runs", clean(body)).then(unwrap),
@@ -87,37 +123,22 @@ export const payrollRunApi = {
   reopen: (id) => axios.post(`${run(id)}/reopen`).then(unwrap),
 
   downloadRegister: async (id, period) => {
-    const [year, month] = String(period ?? "").split("-");
-    const monthName = month
-      ? new Date(Date.UTC(Number(year), Number(month) - 1, 1)).toLocaleString("en-US", {
-          month: "long",
-          timeZone: "UTC",
-        })
-      : "Unknown-Month";
     const data = await payrollRunApi.get(id);
-    const lines = data?.lines ?? [];
-    const XLSX = await import("xlsx");
-    const header = ["Sl No.", "Employee Code", "Employee Name", "Bank Name", "IFSC", "Account No", "Net Amount"];
-    const rows = lines.map((line, i) => [
-      i + 1,
-      String(line.employee_code ?? ""),
-      line.employee_name ?? "",
-      line.bank?.bank_name ?? line.bank?.bankName ?? "",
-      line.bank?.ifsc ?? line.bank?.ifsc_code ?? line.bank?.ifscCode ?? "",
-      // as text: a long account number would otherwise lose digits (Excel keeps 15) or show as 1.23E+15
-      String(line.bank?.account_no ?? line.bank?.account_number ?? line.bank?.accountNo ?? ""),
-      Number(line.net ?? 0),
-    ]);
-    const sheet = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    rows.forEach((_, i) => {
-      const net = sheet[XLSX.utils.encode_cell({ r: i + 1, c: 6 })];
-      if (net) net.z = "#,##0.00";
-    });
-    sheet["!cols"] = [{ wch: 7 }, { wch: 15 }, { wch: 28 }, { wch: 24 }, { wch: 14 }, { wch: 22 }, { wch: 15 }];
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "ECR");
-    XLSX.writeFile(book, `Payroll-${monthName}-${year || "unknown"}.xlsx`);
+    const rows = (data?.lines ?? []).map((line) => ({
+      employee_code: line.employee_code,
+      name: line.employee_name,
+      bank_name: line.bank?.bank_name ?? line.bank?.bankName ?? "",
+      ifsc: line.bank?.ifsc ?? line.bank?.ifsc_code ?? line.bank?.ifscCode ?? "",
+      account_no: line.bank?.account_no ?? line.bank?.account_number ?? line.bank?.accountNo ?? "",
+      net: line.net,
+    }));
+    await saveEcrWorkbook(rows, period);
   },
+  /**
+   * Reports > ECR: the month's bank payment rows (period "YYYY-MM").
+   * { run: { id, status } | null, rows: [{ sno, employee_code, name, bank_name, ifsc, account_no, net }], total }
+   */
+  ecrReport: (period) => axios.get("/payroll/reports/ecr", { params: { period } }).then(unwrap),
   /**
    * Reports > Payment Report: the salary register of the month's payroll (period "YYYY-MM").
    * { company, subtitle, month_label, date, rows: [...], totals, run: { id, status } } — run is null when the month
@@ -127,7 +148,32 @@ export const payrollRunApi = {
     axios.get("/payroll/reports/payment-register", { params: { period } }).then(unwrap),
   /** The month's salary register as a file: "pdf" (printable register) or "xlsx". */
   downloadPaymentRegister: (period, format) =>
-    downloadFile("/payroll/reports/payment-register", { period, format }, `salary-register-${period}.${format}`),
+    downloadFile("/payroll/reports/payment-register", { period, format }, `salary-pay-report-${period}.${format}`),
+  /**
+   * Reports > Payslips: the employees of the month's payroll (period "YYYY-MM").
+   * { run: { id, status } | null, ready, items: [{ employee_id, employee_code, name, department, designation, net }] }
+   */
+  payslipReport: (period) =>
+    axios.get("/payroll/reports/payslips", { params: { period } }).then(unwrap),
+  /** The month's salary slips as one PDF, or one employee's slip when employeeId is given. */
+  downloadPayslipReport: (period, employeeId, code) =>
+    downloadFile(
+      "/payroll/reports/payslips/pdf",
+      { period, employee_id: employeeId },
+      employeeId ? `payslip-${code || employeeId}-${period}.pdf` : `payslips-${period}.pdf`,
+    ),
+  /** Reports > Form XIII: the company's employees { items: [{ id, employee_code, name, department, designation, status }] }. */
+  formXiiiEmployees: (search) =>
+    axios
+      .get("/payroll/reports/form-xiii/employees", { params: clean({ search }) })
+      .then(unwrap),
+  /** One employee's Form XIII (register of workers) as a PDF. */
+  downloadFormXiii: (employeeId, code) =>
+    downloadFile(
+      `/payroll/reports/form-xiii/${encodeURIComponent(employeeId)}`,
+      {},
+      `Form_XIII_${code || employeeId}.pdf`,
+    ),
   downloadPayslips: (id, period) =>
     downloadFile(`${run(id)}/payslips/export`, { format: "csv" }, `payslips-${period}.csv`),
 

@@ -1,9 +1,7 @@
 import { ListTodo } from "lucide-react";
 import { TaskBoard } from "@/features/projects/components/TaskBoard";
-import { useCurrentEmployee } from "@/features/auth/data/emp-session";
 
 function EmpTasks() {
-  const me = useCurrentEmployee();
   return (
     <div className="space-y-6">
       <div>
@@ -11,10 +9,10 @@ function EmpTasks() {
           <ListTodo className="text-primary h-6 w-6" /> My Tasks
         </h1>
         <p className="text-muted-foreground mt-1 text-sm">
-          Tasks assigned to you. Update status, log hours and post progress notes.
+          Tasks assigned to you. Start them and submit them when done.
         </p>
       </div>
-      <TaskBoard scopeEmployeeId={me.id} canCreate={false} />
+      <TaskBoard mineOnly canCreate={false} />
     </div>
   );
 }
