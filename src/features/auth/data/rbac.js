@@ -261,6 +261,8 @@ export const RBAC_MODULES = [
           { key: "payment-report", name: "Payment Report", actions: ["View", "Export"] },
           // Payslips tab = the month's salary slips (server: payroll.reports.payslip-report.view)
           { key: "payslip-report", name: "Payslips", actions: ["View"] },
+          // ECR tab = the month's bank payment sheet (server: payroll.reports.ecr-report.view)
+          { key: "ecr-report", name: "ECR", actions: ["View", "Export"] },
           { key: "form-xiii", name: "Form XIII", actions: ["View"] },
         ],
       },
