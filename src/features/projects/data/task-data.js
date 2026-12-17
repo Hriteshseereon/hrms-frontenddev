@@ -323,10 +323,15 @@ export const reassignTask = (id, changes) =>
 export const removeTaskFile = (id, fileId) =>
   change(SuperAdmin_axios.delete(`/tasks/${id}/attachments/${fileId}`));
 
-export async function downloadTaskFile(id, file) {
-  const { data } = await SuperAdmin_axios.get(`/tasks/${id}/attachments/${file.id}`, {
+export async function fetchTaskFile(id, fileId) {
+  const { data } = await SuperAdmin_axios.get(`/tasks/${id}/attachments/${fileId}`, {
     responseType: "blob",
   });
+  return data;
+}
+
+export async function downloadTaskFile(id, file) {
+  const data = await fetchTaskFile(id, file.id);
   const url = URL.createObjectURL(data);
   const a = document.createElement("a");
   a.href = url;

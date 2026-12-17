@@ -1,9 +1,10 @@
 // Shared task form + detail popup — used by the Tasks module, Projects & Assignments, My Team and the
 // employee portal. Tasks live on the server; see task-data.js.
 import { useEffect, useState } from "react";
-import { Check, ChevronsUpDown, ClipboardList, Paperclip, Users, XCircle } from "lucide-react";
+import { Check, ChevronsUpDown, ClipboardList, Download, Eye, Paperclip, Users, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
+import { DocPreviewDialog } from "@/features/employees/components/DocPreviewDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,6 +35,7 @@ import {
   createServerTask,
   deleteServerTask,
   downloadTaskFile,
+  fetchTaskFile,
   fetchTask,
   isDelayed,
   priorityClass,
@@ -313,8 +315,82 @@ export function TaskFields({ d, set, lockProject, hideProject, compact, single, 
       )}
 
       <Field label="Attachments" hint="PDF, images, Word, Excel, CSV or text · up to 10 MB each">
-        <Input type="file" multiple onChange={(e) => set({ files: Array.from(e.target.files ?? []) })} />
+        <Input
+          type="file"
+          multiple
+          onChange={(e) => {
+            set({ files: [...d.files, ...Array.from(e.target.files ?? [])] });
+            e.target.value = ""; // the chosen files are listed below; allows picking more
+          }}
+        />
+        <ChosenFiles files={d.files} onChange={(files) => set({ files })} />
       </Field>
+    </div>
+  );
+}
+
+/* ---------------- Files ---------------- */
+// What the browser can show by itself; Word and Excel files can only be downloaded.
+const PREVIEW_TYPES = ["application/pdf", "image/png", "image/jpeg", "text/plain"];
+
+/** `show(name, type, load)` opens the preview; render `dialog` next to the list. */
+function useFilePreview() {
+  const [preview, setPreview] = useState(null);
+  useEffect(() => () => preview && URL.revokeObjectURL(preview.src), [preview]);
+  const show = async (name, type, load) => {
+    try {
+      const blob = await load();
+      setPreview({ name, type, src: URL.createObjectURL(blob) });
+    } catch (err) {
+      toast.error(taskErrorText(err, "The file could not be opened."));
+    }
+  };
+  const dialog = (
+    <DocPreviewDialog
+      open={!!preview}
+      onClose={() => setPreview(null)}
+      title={preview?.name}
+      src={preview?.src}
+      isPdf={!preview?.type.startsWith("image/")}
+    />
+  );
+  return { show, dialog };
+}
+
+/** Files picked in the form, not uploaded yet. */
+function ChosenFiles({ files, onChange }) {
+  const { show, dialog } = useFilePreview();
+  if (!files.length) return null;
+  return (
+    <div className="space-y-1.5 pt-1.5">
+      {files.map((file, i) => (
+        <div
+          key={`${file.name}-${i}`}
+          className="border-border flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm"
+        >
+          <Paperclip className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{file.name}</span>
+          {PREVIEW_TYPES.includes(file.type) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2"
+              onClick={() => show(file.name, file.type, () => file)}
+            >
+              <Eye className="h-3.5 w-3.5" /> Preview
+            </Button>
+          )}
+          <button
+            type="button"
+            aria-label={`Remove ${file.name}`}
+            onClick={() => onChange(files.filter((_, n) => n !== i))}
+          >
+            <XCircle className="text-muted-foreground h-4 w-4" />
+          </button>
+        </div>
+      ))}
+      {dialog}
     </div>
   );
 }
@@ -489,6 +565,7 @@ export function TaskDetail({ task, mineOnly }) {
   const [reassigning, setReassigning] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const { show, dialog: filePreview } = useFilePreview();
   const [busy, setBusy] = useState(false);
   // Sample tasks never reach here; `can` is what the server allows this user to do.
   const can = task.can;
@@ -560,8 +637,24 @@ export function TaskDetail({ task, mineOnly }) {
             {task.files.map((f) => (
               <Badge key={f.id} variant="outline" className="gap-1 font-normal">
                 <Paperclip className="h-3 w-3" />
-                <button type="button" onClick={() => run(() => downloadTaskFile(task.id, f))}>
-                  {f.name}
+                {f.name}
+                {PREVIEW_TYPES.includes(f.content_type) && (
+                  <button
+                    type="button"
+                    aria-label={`Preview ${f.name}`}
+                    title="Preview"
+                    onClick={() => show(f.name, f.content_type, () => fetchTaskFile(task.id, f.id))}
+                  >
+                    <Eye className="h-3 w-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Download ${f.name}`}
+                  title="Download"
+                  onClick={() => run(() => downloadTaskFile(task.id, f))}
+                >
+                  <Download className="h-3 w-3" />
                 </button>
                 {can.edit && (
                   <button
@@ -666,6 +759,7 @@ export function TaskDetail({ task, mineOnly }) {
           )}
         </DialogFooter>
       )}
+      {filePreview}
       <ConfirmDeleteDialog
         open={confirming}
         onOpenChange={setConfirming}
