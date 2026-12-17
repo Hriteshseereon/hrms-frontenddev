@@ -1325,7 +1325,7 @@ export function ProjectDetail({ project, canManage, canAddTask = false, onOpenTa
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">
                     {t.name}{" "}
-                    <span className="text-muted-foreground text-xs font-normal">· {t.id}</span>
+                    <span className="text-muted-foreground text-xs font-normal">· {t.code}</span>
                   </div>
                   <div className="text-muted-foreground text-xs">
                     {t.assignees.map(nameOf).join(", ")} · due{" "}

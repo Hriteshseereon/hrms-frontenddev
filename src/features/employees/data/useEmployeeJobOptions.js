@@ -4,6 +4,7 @@ import designationApi from "@/api/designationApi";
 import { rbacApi } from "@/api/rbacApi";
 import SuperAdmin_shift from "@/api/shift";
 import { getEmployees } from "@/api/employeeApi";
+import SuperAdmin_axios from "@/api/SuperAdmin_axios";
 
 export const isUuid = (x) =>
   typeof x === "string" &&
@@ -163,4 +164,57 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
   }, [companyId]);
 
   return { departments, designations, designationsReady, roles, shifts, staff };
+}
+
+/* ------------------------------------------------------------------ Task assignment */
+
+/**
+ * Departments, designations and the employees this user may assign to, for the task "Assign to" picker.
+ * The company scope is attached to each call by the axios interceptor.
+ */
+export function useAssignableStaff() {
+  const [state, setState] = useState({
+    loading: true,
+    error: "",
+    departments: [],
+    designations: [],
+    staff: [],
+  });
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([
+      departmentApi.getDepartments({ page_size: 100 }),
+      designationApi.getDesignations({ page_size: 200, is_active: true }),
+      SuperAdmin_axios.get("/tasks/assignable"),
+    ]).then(([departments, designations, staff]) => {
+      if (!alive) return;
+      const rows = (r, keys) => (r.status === "fulfilled" ? listOf(r.value, keys) : []);
+      setState({
+        loading: false,
+        // Without the employee list nobody can be picked; a missing master only loses its filter.
+        error: staff.status === "rejected" ? "The employee list could not be loaded." : "",
+        departments: rows(departments, ["items", "departments", "data"])
+          .filter((d) => d.is_active !== false)
+          .map((d) => ({ id: String(d.id), name: d.department_name ?? d.name ?? "" })),
+        designations: rows(designations, ["items", "results", "designations", "data"]).map((d) => ({
+          id: String(d.id),
+          name: d.designation_name ?? d.name ?? "",
+          departmentId: String(d.department_id ?? ""),
+        })),
+        staff: (staff.status === "fulfilled" ? staff.value.data : []).map((e) => ({
+            id: String(e.id),
+            code: e.employee_code ?? "",
+            name: e.name,
+            departmentId: String(e.department_id ?? ""),
+            department: e.department ?? "",
+            designationId: String(e.designation_id ?? ""),
+            designation: e.designation ?? "",
+          })),
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return state;
 }

@@ -141,22 +141,6 @@ function stepMessage(step) {
   return step.role ? `${text} · ${step.role}` : text;
 }
 
-/** The three steps of a request in one line. */
-function StepTrack({ steps }) {
-  return (
-    <div className="flex items-center">
-      {steps.map((step, i) => (
-        <div key={step.key} className="flex items-center">
-          {i > 0 && <span className="bg-border h-px w-3" />}
-          <span title={`${step.label}: ${stepMessage(step)}`}>
-            <StepDot step={step} />
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function Field({ label, required, hint, className, children }) {
   return (
     <div className={cn("space-y-1.5", className)}>
@@ -312,19 +296,7 @@ function DetailDialog({ row, onClose }) {
           ))}
         </dl>
 
-        <ol className="space-y-3">
-          {row.steps.map((step) => (
-            <li key={step.key} className="flex gap-3">
-              <StepDot step={step} />
-              <div className="min-w-0 text-sm">
-                <div className="font-medium">{step.label}</div>
-                <div className="text-muted-foreground text-xs">
-                  {stepMessage(step)}
-                  {step.by ? ` · ${formatDate(step.at)}` : ""}
-                </div>
-              </div>
-            </li>
-          ))}
+        <StepTrail steps={row.steps}>
           {others.map((h) => (
             <li key={h.at} className="text-muted-foreground pl-9 text-xs">
               {h.action === "returned"
