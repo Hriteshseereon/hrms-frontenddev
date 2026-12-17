@@ -37,6 +37,10 @@ export const setScopeCompany = (id, name = "") => {
   }
 };
 
+/** The company the signed-in user is working in: the Super Admin's selected one, else the login's ("" when none). */
+export const workingCompanyId = () =>
+  isSuperAdminRole() ? getScopeCompany().id : String(read(SESSION_KEY)?.state?.companyId ?? "");
+
 /** Calls that belong to the organisation, not to a company — they never carry X-Company-Id. */
 const ORG_LEVEL_URL =
   /^\/?(?:super-admin\/companies|companies|org\/(?:dashboard|reports)|auth\/|modules\/catalog)(?:[/?]|$)/;
