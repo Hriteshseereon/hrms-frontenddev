@@ -103,6 +103,7 @@ import {
 import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
 import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
+import { CareerExitFlowTab } from "@/features/exit/components/CareerExitFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1973,6 +1974,11 @@ const GROUPS = [
       // },
       { key: "termination", label: "Termination types", icon: UserX },
       { key: "warning", label: "Warning types", icon: AlertTriangle },
+      {
+        key: "careerexitflow",
+        label: "Career & Exit approval flow — 3 steps",
+        icon: GitBranch,
+      },
       // HIDDEN (go-live): Complaint types
       // {
       //   key: "complaint",
@@ -2497,6 +2503,8 @@ function Masters() {
           {tab === "assetmaster" && <AssetMasterTab />}
 
           {tab === "assetflow" && <AssetAssignFlowTab />}
+
+          {tab === "careerexitflow" && <CareerExitFlowTab />}
 
           {/* {tab === "fnf" && <FnfConfigPanel />} */}
 

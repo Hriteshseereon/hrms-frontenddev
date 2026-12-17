@@ -62,6 +62,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "payroll-flow": "payrollflow",
   "asset-master": "assetmaster",
   "asset-flow": "assetflow",
+  "career-exit-flow": "careerexitflow",
   "termination-types": "termination",
   "warning-types": "warning",
 };
@@ -157,6 +158,7 @@ export const RBAC_MODULES = [
       { key: "exit-cases-grievance", name: "Exit, Cases & Grievance", screens: [
         { key: "termination-types", name: "Termination Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
         { key: "warning-types", name: "Warning Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
+        { key: "career-exit-flow", name: "Career & Exit Approval Flow — 3 Steps", actions: ["View", "Edit", "Approve", "Reject"] },
       ] },
     ],
   },
@@ -302,6 +304,20 @@ export const RBAC_MODULES = [
           { key: "my-resignation", name: "My Resignation", actions: ["View", "Create", "Withdraw"] },
           { key: "my-exit-survey", name: "Exit Survey", actions: ["View", "Create"] },
           { key: "my-full-final", name: "Full & Final Settlement", actions: ["View"] },
+        ],
+      },
+      // One screen per tab of ResignationApprovalsView. Approving also needs the role to hold the step in
+      // Master Data → Career & Exit Approval Flow; saving the flow ticks Pending Approvals and Approval History.
+      {
+        key: "resignation-approvals",
+        name: "Resignation Approvals",
+        route: "/emp/resignation-approvals",
+        screens: [
+          { key: "resignation-pending-approvals", name: "Pending Approvals", actions: ["View", "Approve", "Reject"] },
+          { key: "resignation-approval-history", name: "Approval History", actions: ["View"] },
+          { key: "resignation-all-requests", name: "All Requests", actions: ["View", "Export"] },
+          // the roles of the final approval step work it; saving the flow ticks it for them
+          { key: "resignation-fnf-settlements", name: "Full & Final Settlements", actions: ["View", "Edit", "Settle"] },
         ],
       },
     ],

@@ -6,10 +6,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Eye,
   Loader2,
-  Minus,
   PackageCheck,
   RefreshCw,
   Search,
@@ -45,12 +43,17 @@ const STATUS_TONE = {
   Cancelled: "border-border bg-muted text-muted-foreground",
 };
 
+/** Look of each approval step: label, colours and icon. */
 const STEP_STATE = {
-  approved: { icon: Check, text: "Approved", tone: "border-primary bg-primary text-white" },
-  rejected: { icon: X, text: "Rejected", tone: "border-destructive bg-destructive text-white" },
-  current: { icon: Clock, text: "Waiting for approval", tone: "border-gold bg-gold/10 text-gold" },
-  waiting: { icon: null, text: "Not reached yet", tone: "border-border text-muted-foreground" },
-  skipped: { icon: Minus, text: "Not needed", tone: "border-border text-muted-foreground" },
+  approved: { text: "Approved", tone: "border-primary/30 bg-primary/10 text-primary", icon: Check },
+  rejected: {
+    text: "Rejected",
+    tone: "border-destructive/30 bg-destructive/10 text-destructive",
+    icon: X,
+  },
+  cancelled: { text: "Cancelled", tone: "border-border bg-muted text-muted-foreground", icon: Ban },
+  current: { text: "Awaiting", tone: "border-gold/30 bg-gold/10 text-gold", icon: null },
+  waiting: { text: "Waiting", tone: "border-border bg-muted text-muted-foreground", icon: null },
 };
 
 /** The dialog opened by each row action. `run` returns the API call. */
@@ -132,7 +135,7 @@ function StepDot({ step, className }) {
 function stepMessage(step) {
   const role = step.role || "a role to be given this step";
   if (step.by)
-    return `${STEP_STATE[step.state].text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
+    return `${(STEP_STATE[step.state] ?? STEP_STATE.waiting).text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
   if (step.state === "current") return `Awaiting ${role}`;
   const text = (STEP_STATE[step.state] ?? STEP_STATE.waiting).text;
   return step.role ? `${text} · ${step.role}` : text;

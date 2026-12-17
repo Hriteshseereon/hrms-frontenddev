@@ -856,6 +856,7 @@ const EMP_COMMON = [
   "/emp/complaints",
   "/emp/grievances",
   "/emp/resignation",
+  "/emp/resignation-approvals", // shown to roles that hold one of its tabs; the server decides what it lists
   "/emp/assets",
   "/emp/tours",
   "/emp/appraisals",
