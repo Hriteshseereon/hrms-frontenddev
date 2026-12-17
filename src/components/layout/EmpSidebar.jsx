@@ -118,6 +118,7 @@ export const EMP_NAV_ITEMS = [
     icon: DoorOpen,
     children: [
       { to: "/emp/movements", label: "My Movements & Letters", icon: Repeat },
+      { to: "/emp/warnings", label: "My Warnings", icon: ShieldAlert },
       { to: "/emp/resignation", label: "Resignation & Exit", icon: DoorOpen },
       // only for roles holding one of its tabs (`screens`)
       {
