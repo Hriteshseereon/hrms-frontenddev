@@ -35,6 +35,8 @@ export const PAY_GRADE_ROWS = [
 
 export const PAY_BANDS = [
   // Must match the bands the backend accepts (POST /pay-grades returns 422 for anything else).
+  "Executive",
+  "Worker",
   "Individual Contributor",
   "Senior IC",
   "People Manager",
