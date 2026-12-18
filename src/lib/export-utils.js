@@ -73,6 +73,24 @@ export function exportCsv(filename, columns, rows) {
   download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `${filename}.csv`);
 }
 
+/** A real Excel workbook (.xlsx): one sheet, a bold header row, columns sized to their content. */
+export async function exportXlsx(filename, sheetName, columns, rows) {
+  const XLSX = await import("xlsx");
+  // Text that starts like a formula stays text (same guard as the CSV export).
+  const safe = (v) => (typeof v === "string" && /^[=+@\t\r]|^-(?![\d.])/.test(v) ? `'${v}` : (v ?? ""));
+  const sheet = XLSX.utils.aoa_to_sheet([columns, ...rows.map((r) => r.map(safe))]);
+  sheet["!cols"] = columns.map((c, i) => ({
+    wch: Math.min(40, Math.max(String(c).length, ...rows.map((r) => String(r[i] ?? "").length)) + 2),
+  }));
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, sheet, String(sheetName).replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+  const bytes = XLSX.write(book, { bookType: "xlsx", type: "array" });
+  download(
+    new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `${filename}.xlsx`,
+  );
+}
+
 /** Excel-compatible spreadsheet (HTML table with Excel namespaces — opens natively in Excel with styling). */
 export function exportExcel(filename, sheetName, columns, rows, meta = []) {
   const brand = resolveBrand(activeOrgStore.get());
