@@ -76,6 +76,7 @@ import {
 import { AssetAssignmentRequests } from "@/features/assets/components/AssetAssignmentRequests";
 import { useAssignmentState } from "@/features/assets/data/useAssignmentState";
 import { useAssetRegister } from "@/features/assets/data/useAssetRegister";
+import { AssignExistingAssetForm } from "@/features/assets/components/AssignAssetFields";
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
@@ -512,6 +513,20 @@ export function AssetsWorkspace() {
                           <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
                             {(mayIssue || mayReturnCheck || mayTransfer) && (
                               <div className="flex gap-1.5">
+                                {mayIssue && a.server && a.status === "Damaged" && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      serverAction(
+                                        () => assetRegisterApi.repaired(a.id),
+                                        `${a.tag} is back in stock`,
+                                      )
+                                    }
+                                  >
+                                    Mark repaired
+                                  </Button>
+                                )}
                                 {mayIssue && !a.server && a.status === "In Stock" && (
                                   <Button
                                     size="sm"
@@ -1219,13 +1234,17 @@ export function AssetsWorkspace() {
       {/* ---------------- dialogs ---------------- */}
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
-          {newOpen && (
-            <NewAssetForm
-              orgId={activeOrgId}
-              existing={apiSession ? assets : undefined}
-              onDone={() => setNewOpen(false)}
-            />
-          )}
+          {newOpen &&
+            (apiSession ? (
+              <AssignExistingAssetForm
+                assets={assets}
+                loading={register.loading}
+                onDone={() => setNewOpen(false)}
+              />
+            ) : (
+              // signed-out preview: sample data, added and assigned in one form
+              <NewAssetForm orgId={activeOrgId} onDone={() => setNewOpen(false)} />
+            ))}
         </DialogContent>
       </Dialog>
 

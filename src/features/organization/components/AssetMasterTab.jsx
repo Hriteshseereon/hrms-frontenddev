@@ -1,7 +1,10 @@
 // Master Data → Assets: asset categories / types with serial rule, useful life, custodian department, the
-// condition checklist verified on issue and return, default accessories and return period.
+// condition checklist verified on issue and return, default accessories and return period — and the company's
+// individual assets (tag, serial, model), which Assign Asset picks from. One "Add asset" form has all the fields of
+// both; an asset whose type code and name already exist goes under that type. The table has one row per asset (a type
+// without any asset gets its own row).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Boxes, Plus, Pencil, Trash2, Download } from "lucide-react";
+import { Boxes, Plus, Pencil, Trash2, Download, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -36,6 +39,11 @@ import {
   loadAssetCategories,
   apiErrorMessage,
 } from "@/features/assets/data/assetMasterAdapter";
+import { HandoverButton } from "@/features/assets/components/AssignAssetFields";
+import { useAssetIdentityCheck } from "@/features/assets/data/useAssetIdentityCheck";
+import { assetRegisterApi } from "@/api/assetAssignmentApi";
+import { useAssetRegister } from "@/features/assets/data/useAssetRegister";
+import { useSessionStore } from "@/features/auth/data/session-store";
 
 const blank = () => ({
   code: "",
@@ -63,8 +71,17 @@ export function AssetMasterTab({ screen } = {}) {
   const [edit, setEdit] = useState(null);
   const [view, setView] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
-  // Server count first (in_register); falls back to the local register for rows without it.
-  const countOf = (r) => r.inRegister ?? assets.filter((a) => a.type === r.name).length;
+  const [viewAsset, setViewAsset] = useState(null);
+  const [assetToDelete, setAssetToDelete] = useState(null);
+  const signedIn = useSessionStore((s) => s.isAuthenticated);
+  const register = useAssetRegister(signedIn, "");
+  // The assets listed under the type, or the server's count (it also sees other branches) when that is higher.
+  const countOf = (r) =>
+    signedIn
+      ? Math.max(r.inRegister ?? 0, register.assets.filter((a) => a.type === r.name).length)
+      : (r.inRegister ?? assets.filter((a) => a.type === r.name).length);
+  // Assets whose type was removed from the master are still listed, under the types.
+  const untyped = register.assets.filter((a) => !rows.some((r) => r.name === a.type));
 
   // GET /assets/asset-types
   const reload = useCallback(async () => {
@@ -93,18 +110,55 @@ export function AssetMasterTab({ screen } = {}) {
     };
   }, [orgId]);
 
-  // POST (new) or PUT (existing). Returns true on success so the form can close.
-  const handleSave = async (existing, payload) => {
+  // Saves the type (when new or changed; `existing` is the one it updates) and/or one asset of it.
+  const handleSave = async ({ existing, typePayload, asset }) => {
+    let created = false;
     try {
-      if (existing) await api.update(existing.id, payload);
-      else await api.create(payload);
-      toast.success(existing ? "Asset type updated" : "Asset type added");
+      let id = existing?.id;
+      if (typePayload) {
+        if (existing) await api.update(existing.id, typePayload);
+        else {
+          id = (await api.create(typePayload)).data.id;
+          created = true;
+        }
+      }
+      if (asset) await assetRegisterApi.create({ ...asset, asset_type_id: id });
+      toast.success(asset ? `${asset.tag} added` : existing ? "Asset type updated" : "Asset type added");
       await reload();
+      register.reload();
       return true;
     } catch (error) {
-      console.error("Failed to save asset type:", error);
-      toast.error(apiErrorMessage(error, "Unable to save the asset type."));
+      console.error("Failed to save:", error);
+      toast.error(apiErrorMessage(error, "Unable to save."));
+      // The type is in: the form now finds it by code and name, so the next Save only adds the asset.
+      if (created) await reload();
       return false;
+    }
+  };
+
+  // POST /assets/register/{id}/repaired — a damaged asset goes back to stock.
+  const markRepaired = async (a) => {
+    try {
+      await assetRegisterApi.repaired(a.id);
+      toast.success(`${a.tag} is back in stock`);
+      register.reload();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Unable to update the asset."));
+    }
+  };
+
+  // DELETE /assets/register/{id} — refused by the server while the asset is assigned.
+  const confirmAssetDelete = async () => {
+    const a = assetToDelete;
+    setAssetToDelete(null);
+    if (!a) return;
+    try {
+      await assetRegisterApi.remove(a.id);
+      toast.success(`${a.tag} deleted`);
+      register.reload();
+      await reload();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Unable to delete the asset."));
     }
   };
 
@@ -146,6 +200,15 @@ export function AssetMasterTab({ screen } = {}) {
         title="Delete asset type?"
         description={`Are you sure you want to delete "${deleteTarget?.name ?? ""}"? This action cannot be undone.`}
         onConfirm={confirmDelete}
+      />
+      <ConfirmDeleteDialog
+        open={assetToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setAssetToDelete(null);
+        }}
+        title="Delete asset?"
+        description={`Are you sure you want to delete "${assetToDelete?.tag ?? ""}"? This action cannot be undone.`}
+        onConfirm={confirmAssetDelete}
       />
       <CardContent className="p-5">
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -203,63 +266,96 @@ export function AssetMasterTab({ screen } = {}) {
               className="bg-gradient-emerald shadow-premium text-white"
               onClick={() => setEdit("new")}
             >
-              <Plus className="h-4 w-4" /> Add asset type
+              <Plus className="h-4 w-4" /> Add asset
             </Button>}
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full text-sm whitespace-nowrap">
             <thead>
               <tr className="border-border text-muted-foreground border-b text-left text-xs tracking-wider uppercase">
                 {[
                   "Code",
                   "Type",
                   "Category",
-                  "Serial",
+                  "Description",
+                  "Asset tag",
+                  "Serial no.",
+                  "Asset name",
+                  "Model / variant",
+                  "Specifications",
                   "Life / Dep.",
                   "Custodian",
+                  "Return period",
                   "Checklist",
                   "Accessories",
-                  "In register",
-                  "Active",
+                  "Notes",
+                  "Holder",
+                  "Status",
                   "",
                 ].map((h) => (
-                  <th key={h} className="py-2.5 pr-3 font-medium">
+                  <th key={h} className="py-2.5 pr-4 font-medium whitespace-nowrap">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.map((r) => {
+                const mine = register.assets.filter((a) => a.type === r.name);
+                if (mine.length)
+                  return (
+                    <AssetRows
+                      key={r.id}
+                      assets={mine}
+                      type={r}
+                      onView={setViewAsset}
+                      onRepaired={gate.can("Edit") ? markRepaired : undefined}
+                      onEdit={gate.can("Edit") ? () => setEdit(r) : undefined}
+                      onDelete={gate.can("Delete") ? setAssetToDelete : undefined}
+                    />
+                  );
+                return (
                 <tr
                   key={r.id}
                   className={`border-border/60 border-b ${clickableRow}`}
                   onClick={() => setView(r)}
                 >
                   <td className="py-2.5 pr-3 font-mono text-xs">{r.code}</td>
-                  <td className="py-2.5 pr-3 font-medium">
-                    {r.name}
-                    <div className="text-muted-foreground text-xs font-normal">{r.description}</div>
-                  </td>
+                  <td className="py-2.5 pr-3 font-medium">{r.name}</td>
                   <td className="py-2.5 pr-3">
                     <Badge variant="outline">{r.kind}</Badge>
                   </td>
-                  <td className="py-2.5 pr-3 text-xs">
-                    {r.requiresSerial ? "Required" : "Optional"}
-                  </td>
+                  <Text value={r.description} />
+                  {/* asset tag, serial, name, model, specifications */}
+                  <Text />
+                  <Text />
+                  <Text />
+                  <Text />
+                  <Text />
                   <td className="py-2.5 pr-3 text-xs whitespace-nowrap">
                     {r.usefulLifeYears} yrs · {r.depreciationPct}%
                   </td>
                   <td className="py-2.5 pr-3 text-xs">{r.custodianDept}</td>
+                  <td className="py-2.5 pr-3 text-xs">{r.defaultReturnDays ? `${r.defaultReturnDays} days` : "Until separation"}</td>
                   <td className="py-2.5 pr-3 text-xs">{r.checklist.length} items</td>
                   <td className="py-2.5 pr-3 text-xs">{r.accessories.join(", ") || "—"}</td>
-                  <td className="py-2.5 pr-3">{countOf(r)}</td>
+                  <Text />
+                  <Text />
                   <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
                     <Switch checked={r.active} disabled={!gate.can("Edit")} onCheckedChange={(v) => handleToggle(r, v)} />
                   </td>
                   <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
                     <div className="flex flex-wrap gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        title="View"
+                        onClick={() => setView(r)}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
                       {gate.can("Edit") && <Button
                         size="icon"
                         variant="ghost"
@@ -285,22 +381,62 @@ export function AssetMasterTab({ screen } = {}) {
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
+              <AssetRows
+                assets={untyped}
+                onView={setViewAsset}
+                onRepaired={gate.can("Edit") ? markRepaired : undefined}
+                onDelete={gate.can("Delete") ? setAssetToDelete : undefined}
+              />
             </tbody>
           </table>
         </div>
+        {register.error && <p className="text-destructive mt-2 text-xs">{register.error}</p>}
       </CardContent>
 
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           {edit && (
             <TypeForm
               existing={edit === "new" ? undefined : edit}
               all={rows}
               kinds={kinds}
+              canAddAsset={signedIn}
               onSave={handleSave}
               onDone={() => setEdit(null)}
             />
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!viewAsset} onOpenChange={(o) => !o && setViewAsset(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          {viewAsset && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {viewAsset.name}{" "}
+                  <span className="text-muted-foreground font-mono text-sm">· {viewAsset.tag}</span>
+                </DialogTitle>
+                <DialogDescription>{viewAsset.specifications}</DialogDescription>
+              </DialogHeader>
+              <KV
+                items={[
+                  ["Asset type", viewAsset.type],
+                  ["Category", viewAsset.kind],
+                  ["Asset tag", viewAsset.tag],
+                  ["Serial / IMEI / registration no.", viewAsset.serial],
+                  ["Model / variant", viewAsset.model ?? "—"],
+                  ["Status", statusOf(viewAsset)],
+                  ["Holder", viewAsset.holderId ?? "—"],
+                  ["Added on", viewAsset.purchaseDate ?? "—"],
+                  ["Condition", viewAsset.condition],
+                  ["Custodian department", viewAsset.custodianDept ?? "—"],
+                  ["Accessories", viewAsset.accessories.join(", ") || "—"],
+                  ["Notes", viewAsset.notes ?? "—"],
+                ]}
+              />
+            </>
           )}
         </DialogContent>
       </Dialog>
@@ -377,18 +513,147 @@ export function AssetMasterTab({ screen } = {}) {
   );
 }
 
-function TypeForm({ existing, all, kinds, onSave, onDone }) {
+const statusOf = (a) => (a.assignment?.status === "Pending" ? "Waiting for approval" : a.status);
+
+/** A plain cell; long text is cut off and shown in full on hover. */
+function Text({ value }) {
+  return (
+    <td className="py-2.5 pr-4 text-xs">
+      <div className="max-w-56 truncate" title={value || undefined}>
+        {value || "—"}
+      </div>
+    </td>
+  );
+}
+
+/** One row per asset. `onEdit` edits the settings of its type. */
+function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired }) {
+  return assets.map((a) => (
+    <tr
+      key={a.id}
+      className={`border-border/60 border-b text-xs ${clickableRow}`}
+      onClick={() => onView(a)}
+    >
+      <td className="py-2.5 pr-3 font-mono">{type?.code ?? "—"}</td>
+      <td className="py-2.5 pr-3 text-sm font-medium">{a.type}</td>
+      <td className="py-2.5 pr-3">
+        <Badge variant="outline">{a.kind}</Badge>
+      </td>
+      <Text value={type?.description} />
+      <td className="py-2.5 pr-3 font-mono">{a.tag}</td>
+      <td className="py-2.5 pr-3 font-mono">{a.serial}</td>
+      <Text value={a.name} />
+      <Text value={a.model} />
+      <Text value={a.specifications} />
+      <Text value={type && `${type.usefulLifeYears} yrs · ${type.depreciationPct}%`} />
+      <Text value={a.custodianDept} />
+      <Text
+        value={
+          type &&
+          (type.defaultReturnDays ? `${type.defaultReturnDays} days` : "Until separation")
+        }
+      />
+      <Text value={type && `${type.checklist.length} items`} />
+      <Text value={a.accessories.join(", ")} />
+      <Text value={a.notes} />
+      <Text value={a.holderId} />
+      <td className="py-2.5 pr-3">
+        <Badge
+          variant="outline"
+          className={`whitespace-nowrap ${a.status === "Damaged" ? "border-destructive/30 text-destructive" : ""}`}
+        >
+          {statusOf(a)}
+        </Badge>
+      </td>
+      <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
+        <div className="flex gap-1">
+          {a.assignment?.status === "Approved" && (
+            <HandoverButton requestId={a.assignment.id} tag={a.tag} />
+          )}
+          {onRepaired && a.status === "Damaged" && (
+            <Button size="sm" variant="outline" className="h-8" onClick={() => onRepaired(a)}>
+              Mark repaired
+            </Button>
+          )}
+          <Button size="icon" variant="ghost" className="h-8 w-8" title="View" onClick={() => onView(a)}>
+            <Eye className="h-4 w-4" />
+          </Button>
+          {onEdit && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              title="Edit type settings"
+              onClick={onEdit}
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          )}
+          {onDelete && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="text-destructive h-8 w-8"
+              disabled={!!a.assignment}
+              title={a.assignment ? "Assigned — record the return first" : "Delete asset"}
+              onClick={() => onDelete(a)}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  ));
+}
+
+/** The fields of a type the form can change. */
+const typeFields = (r) =>
+  JSON.stringify([
+    r.code, r.name, r.kind, r.description, r.requiresSerial, r.usefulLifeYears, r.depreciationPct,
+    r.custodianDept, r.checklist, r.accessories, r.defaultReturnDays, r.active,
+  ]);
+const blankAsset = () => ({ tag: "", name: "", model: "", serial: "", specifications: "", notes: "" });
+
+/** Edits a type; or, adding, takes the type and one asset of it in the same form. */
+function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
   const assets = useAssets();
   const [f, setF] = useState(existing ? { ...existing } : blank());
   const [checklist, setChecklist] = useState(f.checklist.join("\n"));
   const [accessories, setAccessories] = useState(f.accessories.join(", "));
   const [saving, setSaving] = useState(false);
   const set = (p) => setF((v) => ({ ...v, ...p }));
+  const [item, setItem] = useState(blankAsset);
+  const setAsset = (p) => setItem((v) => ({ ...v, ...p }));
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  // Adding, with the code and name of a type that is already there: the asset goes under that type.
+  const match = existing ? undefined : all.find((r) => same(r.code, f.code) && same(r.name, f.name));
+  // Leaving the code or name field of a known type fills in the rest from it.
+  const fillFrom = (key) => {
+    if (existing || !f[key].trim()) return;
+    const found = all.find((r) => same(r[key], f[key]));
+    if (!found || found.id === match?.id) return;
+    setF({ ...found });
+    setChecklist(found.checklist.join("\n"));
+    setAccessories(found.accessories.join(", "));
+  };
+  const showAsset = !existing && canAddAsset;
+  const serialRequired = f.requiresSerial;
+  // Left empty, only the type is added.
+  const hasAsset = showAsset && Object.values(item).some((v) => v.trim());
+  const taken = useAssetIdentityCheck(showAsset, item.tag, item.serial);
+  const assetValid =
+    !hasAsset ||
+    (item.tag.trim() &&
+      item.name.trim() &&
+      (!serialRequired || item.serial.trim()) &&
+      !taken.tag &&
+      !taken.serial);
   // Keep the current category selectable even if it is not in the dropdown list.
   const kindOptions = f.kind && !kinds.includes(f.kind) ? [f.kind, ...kinds] : kinds;
   const clash = all.find(
     (r) =>
-      r.id !== existing?.id &&
+      r.id !== (existing ?? match)?.id &&
       (r.code.toLowerCase() === f.code.trim().toLowerCase() ||
         r.name.toLowerCase() === f.name.trim().toLowerCase()),
   );
@@ -397,7 +662,7 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
     !!existing &&
     existing.name !== f.name.trim() &&
     (assets.some((a) => a.type === existing.name) || (existing.inRegister ?? 0) > 0);
-  const valid =
+  const typeValid =
     f.code.trim() &&
     f.name.trim() &&
     !clash &&
@@ -405,12 +670,53 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
     f.usefulLifeYears >= 1 &&
     f.depreciationPct >= 0 &&
     f.depreciationPct <= 100;
+  const valid = typeValid && assetValid && (!match || hasAsset || !showAsset);
+
+  const submit = async () => {
+    setSaving(true);
+    const payload = {
+      ...f,
+      code: f.code.trim(),
+      name: f.name.trim(),
+      checklist: checklist
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      accessories: accessories
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
+    const ok = await onSave({
+      existing: existing ?? match,
+      typePayload: match && typeFields(match) === typeFields(payload) ? null : payload,
+      asset: hasAsset
+        ? {
+            tag: item.tag.trim(),
+            name: item.name.trim(),
+            serial_number: item.serial.trim() || null,
+            model: item.model.trim() || null,
+            specifications: item.specifications.trim() || null,
+            notes: item.notes.trim() || null,
+            category: payload.kind,
+            custodian_department: payload.custodianDept || null,
+            condition: "Excellent",
+            accessories: payload.accessories,
+          }
+        : null,
+    });
+    setSaving(false);
+    if (ok) return onDone();
+    taken.recheck();
+  };
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{existing ? `Edit ${existing.name}` : "Add asset type"}</DialogTitle>
+        <DialogTitle>{existing ? `Edit ${existing.name}` : "Add asset"}</DialogTitle>
         <DialogDescription>
-          Rules here drive the Asset Lifecycle screens — the register, issue form and return check.
+          {existing
+            ? "Rules here drive the Asset Lifecycle screens — the register, issue form and return check."
+            : "The asset type and the details of the asset, in one form."}
         </DialogDescription>
       </DialogHeader>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -418,6 +724,7 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
           <Input
             value={f.code}
             onChange={(e) => set({ code: e.target.value.toUpperCase() })}
+            onBlur={() => fillFrom("code")}
             placeholder="LT"
           />
         </Field>
@@ -425,6 +732,7 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
           <Input
             value={f.name}
             onChange={(e) => set({ name: e.target.value })}
+            onBlur={() => fillFrom("name")}
             placeholder="Laptop"
           />
         </Field>
@@ -497,6 +805,62 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
           <Textarea rows={6} value={accessories} onChange={(e) => setAccessories(e.target.value)} />
         </Field>
       </div>
+      {showAsset && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="border-border border-t pt-3 text-sm font-semibold sm:col-span-2">
+            Identification
+            <span className="text-muted-foreground text-xs font-normal">
+              {" "}
+              {match
+                ? `— goes under ${match.name} (${match.code})`
+                : "— leave empty to add only the type"}
+            </span>
+          </div>
+          <Field label="Asset tag" required error={taken.tag || undefined}>
+            <Input
+              value={item.tag}
+              onChange={(e) => setAsset({ tag: e.target.value.toUpperCase() })}
+              placeholder="LPT-002"
+            />
+          </Field>
+          <Field
+            label={serialRequired ? "Serial / IMEI / registration no." : "Serial (optional)"}
+            required={serialRequired}
+            error={taken.serial || undefined}
+          >
+            <Input
+              className="font-mono"
+              value={item.serial}
+              onChange={(e) => setAsset({ serial: e.target.value })}
+              placeholder="Exactly as printed on the device"
+            />
+          </Field>
+          <Field label="Asset name" required>
+            <Input
+              value={item.name}
+              onChange={(e) => setAsset({ name: e.target.value })}
+              placeholder="MacBook Air M3 13-inch"
+            />
+          </Field>
+          <Field label="Model / variant">
+            <Input
+              value={item.model}
+              onChange={(e) => setAsset({ model: e.target.value })}
+              placeholder="M3 · 16 GB · 512 GB · Midnight"
+            />
+          </Field>
+          <Field label="Specifications / description" className="sm:col-span-2">
+            <Textarea
+              rows={2}
+              value={item.specifications}
+              onChange={(e) => setAsset({ specifications: e.target.value })}
+            />
+          </Field>
+          <Field label="Notes" className="sm:col-span-2">
+            <Textarea rows={2} value={item.notes} onChange={(e) => setAsset({ notes: e.target.value })} />
+          </Field>
+        </div>
+      )}
       {(clash || renameBlocked) && (
         <div className="text-destructive text-xs">
           {clash
@@ -511,26 +875,9 @@ function TypeForm({ existing, all, kinds, onSave, onDone }) {
         <Button
           disabled={!valid || saving}
           className="bg-gradient-emerald text-white"
-          onClick={async () => {
-            setSaving(true);
-            const ok = await onSave(existing, {
-              ...f,
-              code: f.code.trim(),
-              name: f.name.trim(),
-              checklist: checklist
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean),
-              accessories: accessories
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean),
-            });
-            setSaving(false);
-            if (ok) onDone();
-          }}
+          onClick={submit}
         >
-          {existing ? "Save" : "Add type"}
+          {saving ? "Saving…" : existing ? "Save" : "Add"}
         </Button>
       </DialogFooter>
     </>
