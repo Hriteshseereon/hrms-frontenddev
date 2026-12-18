@@ -1,5 +1,5 @@
-// Asset assignment requests: follow its three approval steps, approve / reject / cancel it, and record
-// the asset's return. What the signed-in user may do on each row comes from the server (`actions`, `can_request`).
+// Asset assignment requests: follow its three approval steps, approve / reject / cancel it, and check
+// or record the asset's return. What the signed-in user may do on each row comes from the server (`actions`, `can_request`).
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Ban,
@@ -32,9 +32,11 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
+import { HandoverButton } from "@/features/assets/components/AssignAssetFields";
 
 const PAGE_SIZE = 20;
-const FILTERS = ["All", "Pending", "Approved", "Rejected", "Cancelled"];
+const RETURNS = "Return requests";
+const FILTERS = ["All", "Pending", "Approved", "Rejected", "Cancelled", RETURNS];
 
 const STATUS_TONE = {
   Pending: "border-gold/30 bg-gold/10 text-gold",
@@ -82,12 +84,38 @@ const ACTIONS = {
     destructive: true,
     run: (row, remarks) => assetAssignmentApi.cancel(row.id, { remarks }),
   },
-  return: {
-    title: "Record return of",
-    button: "Mark returned",
-    done: "marked as returned",
-    run: (row, remarks) => assetAssignmentApi.returnAsset(row.id, { remarks }),
+  askReturn: {
+    title: "Ask the employee to return",
+    button: "Ask to return",
+    done: "return asked for",
+    remarksRequired: true,
+    placeholder: "e.g. project over, replacement issued",
+    run: (row, remarks) => assetAssignmentApi.askReturn(row.id, { remarks }),
   },
+  return: {
+    title: "Verify the return of",
+    button: "Accept return",
+    done: "returned",
+    checksCondition: true,
+    run: (row, remarks, condition) =>
+      assetAssignmentApi.returnAsset(row.id, { remarks, condition }),
+  },
+  rejectReturn: {
+    title: "Reject return of",
+    button: "Reject return",
+    done: "return rejected",
+    destructive: true,
+    remarksRequired: true,
+    placeholder: "e.g. asset not received, charger missing",
+    run: (row, remarks) => assetAssignmentApi.rejectReturn(row.id, { remarks }),
+  },
+};
+
+const RETURN_EVENTS = {
+  return_requested: "Returned by the employee",
+  return_asked: "Asked to return",
+  return_rejected: "Return rejected",
+  returned: "Return recorded",
 };
 
 const errorText = (err, fallback) => {
@@ -173,12 +201,13 @@ function ActionDialog({ row, action, onClose, onDone }) {
   const config = ACTIONS[action];
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
+  const [condition, setCondition] = useState("Good");
   const deciding = action === "approve" || action === "reject";
 
   const submit = async () => {
     setSaving(true);
     try {
-      const saved = await config.run(row, remarks.trim() || null);
+      const saved = await config.run(row, remarks.trim() || null, condition);
       toast.success(
         action === "approve" && saved.status === "Pending"
           ? `${saved.request_no}: ${saved.status_message}`
@@ -209,6 +238,40 @@ function ActionDialog({ row, action, onClose, onDone }) {
             {deciding ? ` — ${row.current_step_label}` : ""}
           </DialogDescription>
         </DialogHeader>
+
+        {row.return_status === "requested" && row.return_note && (
+          <p className="bg-muted/40 rounded-md border p-2 text-sm">
+            <span className="text-muted-foreground">Employee's reason: </span>
+            {row.return_note}
+          </p>
+        )}
+
+        {config.checksCondition && (
+          <Field
+            label="Condition of the asset"
+            required
+            hint={
+              condition === "Damaged"
+                ? "It cannot be assigned again until it is marked repaired."
+                : "It goes back to stock."
+            }
+          >
+            <div className="flex gap-2">
+              {["Good", "Damaged"].map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={condition === value ? "default" : "outline"}
+                  aria-pressed={condition === value}
+                  onClick={() => setCondition(value)}
+                >
+                  {value}
+                </Button>
+              ))}
+            </div>
+          </Field>
+        )}
 
         <Field label="Remarks" required={config.remarksRequired}>
           <Textarea
@@ -288,7 +351,7 @@ function DetailDialog({ row, onClose }) {
     ...(row.returned_on ? [["Returned", formatDate(row.returned_on)]] : []),
   ];
   // Cancellation and return are not approval steps: list them under the steps.
-  const others = row.history.filter((h) => h.action === "cancelled" || h.action === "returned");
+  const others = row.history.filter((h) => h.action === "cancelled" || h.action in RETURN_EVENTS);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -327,11 +390,7 @@ function DetailDialog({ row, onClose }) {
           ))}
           {others.map((h) => (
             <li key={h.at} className="text-muted-foreground pl-9 text-xs">
-              {h.action === "returned"
-                ? "Return recorded"
-                : row.withdrawn
-                  ? "Withdrawn"
-                  : "Cancelled"}{" "}
+              {RETURN_EVENTS[h.action] ?? (row.withdrawn ? "Withdrawn" : "Cancelled")}{" "}
               by {h.by_name} · {formatDate(h.at)}
               {h.remarks ? ` — “${h.remarks}”` : ""}
             </li>
@@ -360,7 +419,8 @@ export function AssetAssignmentRequests() {
     setLoading(true);
     try {
       const next = await assetAssignmentApi.list({
-        status: filter === "All" ? undefined : filter,
+        status: filter === "All" || filter === RETURNS ? undefined : filter,
+        returns: filter === RETURNS || undefined,
         search: term || undefined,
         page,
         page_size: PAGE_SIZE,
@@ -450,7 +510,11 @@ export function AssetAssignmentRequests() {
                 {name}
                 {data && (
                   <span className="text-xs opacity-70">
-                    {name === "All" ? allCount : (counts[name] ?? 0)}
+                    {name === "All"
+                      ? allCount
+                      : name === RETURNS
+                        ? (data.return_requests ?? 0)
+                        : (counts[name] ?? 0)}
                   </span>
                 )}
               </Button>
@@ -514,6 +578,14 @@ export function AssetAssignmentRequests() {
                     <Badge variant="outline" className={cn("mt-1", STATUS_TONE[row.status])}>
                       {row.returned_on ? "Returned" : row.withdrawn ? "Withdrawn" : row.status}
                     </Badge>
+                    {row.return_status === "requested" && (
+                      <div className="text-gold mt-1 text-xs font-medium">Returned — to verify</div>
+                    )}
+                    {row.return_status === "asked" && (
+                      <div className="text-gold mt-1 text-xs font-medium">
+                        Waiting for the employee to return
+                      </div>
+                    )}
                   </td>
                   <td className="p-3">
                     <div className="font-medium">{row.employee.name}</div>
@@ -556,13 +628,32 @@ export function AssetAssignmentRequests() {
                           <X className="h-4 w-4" /> Reject
                         </Button>
                       )}
-                      {row.actions.can_return && (
+                      {row.actions.can_return && row.return_status === "requested" && (
                         <Button
                           size="sm"
                           variant="outline"
                           onClick={() => setActing({ row, action: "return" })}
                         >
-                          <Undo2 className="h-4 w-4" /> Return
+                          <Undo2 className="h-4 w-4" /> Verify return
+                        </Button>
+                      )}
+                      {row.actions.can_return && !row.return_status?.match(/^(requested|asked)$/) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setActing({ row, action: "askReturn" })}
+                        >
+                          <Undo2 className="h-4 w-4" /> Ask to return
+                        </Button>
+                      )}
+                      {row.actions.can_return && row.return_status === "requested" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setActing({ row, action: "rejectReturn" })}
+                        >
+                          <X className="h-4 w-4" /> Reject return
                         </Button>
                       )}
                       {row.actions.can_cancel && (
@@ -576,6 +667,9 @@ export function AssetAssignmentRequests() {
                         >
                           <Ban className="h-4 w-4" />
                         </Button>
+                      )}
+                      {row.status === "Approved" && !isAsk(row) && (
+                        <HandoverButton requestId={row.id} tag={row.asset_tag} />
                       )}
                       <Button
                         size="icon"
