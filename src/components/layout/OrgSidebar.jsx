@@ -35,6 +35,7 @@ import {
   Flag,
   UserCog,
   FileBadge,
+  ClipboardCheck,
   DoorOpen,
   FileBarChart,
   Archive,
@@ -83,7 +84,7 @@ import {
 // Company/branch scope dropdown disabled.
 // import { ScopeSwitcher } from "@/components/layout/ScopeSwitcher";
 
-import { useModuleAccess, useOrgMode } from "@/features/auth/data/module-access";
+import { useCanScreen, useModuleAccess, useOrgMode } from "@/features/auth/data/module-access";
 
 export const ORG_NAV_GROUPS = [
   {
@@ -233,6 +234,20 @@ export const ORG_NAV_GROUPS = [
       { to: "/emp/attendance", label: "My Attendance", icon: Clock },
       { to: "/emp/leave", label: "My Leave", icon: PlaneIcon },
       { to: "/emp/payslips", label: "My Payslips", icon: Wallet },
+      // Role-holders (HR manager, HOD, reporting manager ...) open this portal, and they resign too: the request
+      // goes through the Career & Exit approval flow saved in Master Data.
+      { to: "/emp/resignation", label: "My Resignation", icon: DoorOpen },
+      {
+        to: "/emp/resignation-approvals",
+        label: "Resignation Approvals",
+        icon: ClipboardCheck,
+        screens: [
+          "resignation-pending-approvals",
+          "resignation-approval-history",
+          "resignation-all-requests",
+          "resignation-fnf-settlements",
+        ],
+      },
       // { to: "/emp/reimbursements", label: "My Claims", icon: ReceiptText },
       // { to: "/emp/goals", label: "My Goals & Appraisals", icon: Flag },
       { to: "/emp/handbook", label: "Employee Handbook", icon: BookOpen },
@@ -303,6 +318,7 @@ export function OrgSidebar({
 
   const me = useCurrentUser();
   const moduleOn = useModuleAccess();
+  const canScreenAction = useCanScreen();
   const orgMode = useOrgMode();
   const scope = useScope();
   const inScope = useScopeMatch();
@@ -347,6 +363,7 @@ export function OrgSidebar({
         (i) =>
           (orgMode || orgNavVisible(me.role, i)) &&
           moduleOn(i.to) &&
+          (!i.screens || i.screens.some((screen) => canScreenAction(screen, "View"))) &&
           (!i.groupOnly || isGroupTenant),
       )
       .map((i) => ({
