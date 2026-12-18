@@ -487,26 +487,15 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <Label htmlFor="leave-contact">Contact during leave</Label>
-            <Input
-              id="leave-contact"
-              value={contact}
-              onChange={(e) => setContact(e.target.value)}
-              placeholder="Phone or e-mail"
-            />
-          </div>
-          <div>
-            <Label htmlFor="leave-location">Location during leave</Label>
-            <Input
-              id="leave-location"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="City / out of station"
-            />
-          </div>
-          <div>
             <Label>Hand over to</Label>
-            <Select value={handoverTo} onValueChange={setHandoverTo}>
+            <Select
+              value={handoverTo}
+              onValueChange={(name) => {
+                setHandoverTo(name);
+                const picked = members.find((m) => m.name === name);
+                if (picked?.workEmail) setContact(picked.workEmail);
+              }}
+            >
               <SelectTrigger>
                 <SelectValue
                   placeholder={members.length ? "Choose a colleague" : "No colleagues found"}
@@ -528,12 +517,30 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
             </Select>
           </div>
           <div>
+            <Label htmlFor="leave-contact">Contact during leave</Label>
+            <Input
+              id="leave-contact"
+              value={contact}
+              onChange={(e) => setContact(e.target.value)}
+              placeholder="Phone or e-mail"
+            />
+          </div>
+          <div>
             <Label htmlFor="leave-notes">Handover notes</Label>
             <Input
               id="leave-notes"
               value={handoverNotes}
               onChange={(e) => setHandoverNotes(e.target.value)}
               placeholder="Open work, calls, deliverables"
+            />
+          </div>
+          <div>
+            <Label htmlFor="leave-location">Location during leave</Label>
+            <Input
+              id="leave-location"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              placeholder="City / out of station"
             />
           </div>
         </div>
