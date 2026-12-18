@@ -693,7 +693,17 @@ export function DocMasterTab({ screen } = {}) {
 const SALARY_FALLBACK_OPTIONS = {
   wageTypes: WAGE_TYPES,
   employeeCategories: ["On-Roll", "Contractual", "Trainee"],
-  bases: ["% of CTC", "% of Basic", "Fixed monthly", "Fixed yearly", "Fixed daily", "Balancing"],
+  bases: [
+    "% of CTC",
+    "% of Annual CTC",
+    "% of Basic",
+    "% of Basic + VDA",
+    "% of Gross",
+    "Fixed monthly",
+    "Fixed yearly",
+    "Fixed daily",
+    "Balancing",
+  ],
   templates: [],
 };
 
@@ -1490,7 +1500,10 @@ export function SalaryConfigTab({ screen } = {}) {
                                     ? !employer && c.section === "Inclusion"
                                     : b === "Fixed yearly"
                                       ? employer
-                                      : true),
+                                      : b === "% of Gross"
+                                        ? // an employee inclusion is itself part of the gross
+                                          employer || c.section !== "Inclusion"
+                                        : true),
                               )
                               .map((b) => (
                                 <SelectItem key={b} value={b}>
