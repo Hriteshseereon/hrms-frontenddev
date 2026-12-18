@@ -243,12 +243,13 @@ async function loadNotices() {
 
 /**
  * A card with a title row (optional subtitle and link) and a body (the mobile DashPanel). A flex column, so a body
- * with `flex-1` can fill a card that is stretched to the height of its row.
+ * with `flex-1` can fill a card that is stretched to the height of its row. The body is a size container, so a row
+ * of tiles inside can choose its columns by the card's width (`@lg:` …) rather than the screen's.
  */
 function Panel({ title, subtitle, to, action, className = "", children }) {
   return (
     <Card className={`shadow-card flex flex-col rounded-2xl ${className}`}>
-      <CardContent className="flex flex-1 flex-col p-5">
+      <CardContent className="@container flex flex-1 flex-col p-5">
         <div className="mb-3.5 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-[15px] font-bold">{title}</h2>
@@ -324,6 +325,7 @@ function OverviewTile({ icon: Icon, tone, label, value, unit, ratio, note, to })
         {shown ? value : "—"}
         {shown && unit ? <span className="text-[12.5px] font-bold">{unit}</span> : null}
       </div>
+      {/* Without a bar an empty strip of the same height, so the notes of a row of tiles line up */}
       {ratio != null ? (
         <div className="bg-muted h-[5px] overflow-hidden rounded-full">
           <div
@@ -331,7 +333,9 @@ function OverviewTile({ icon: Icon, tone, label, value, unit, ratio, note, to })
             style={{ width: `${Math.round(Math.min(1, Math.max(0, ratio)) * 100)}%` }}
           />
         </div>
-      ) : null}
+      ) : (
+        <div className="h-[5px]" aria-hidden="true" />
+      )}
       {note ? (
         <div className="text-muted-foreground truncate text-[11px] font-medium">{note}</div>
       ) : null}
@@ -376,7 +380,7 @@ function TodaySection({ query }) {
             {now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}
           </span>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <div className="flex flex-1 items-end gap-1.5">
             <span className="text-4xl leading-[42px] font-extrabold tracking-tight tabular-nums">
               {time.main}
@@ -692,22 +696,41 @@ function PromotionCard({ done, live, className = "" }) {
   );
 }
 
-/** Columns for the leave cards by how many there are, so a row is never left half empty. */
-const LEAVE_GRID = {
+/**
+ * The leave cards by how many there are and how wide the leave panel is (container queries on the panel body, named
+ * "leave", not on the screen). A narrow panel lists one card per row. Once there is room for each card to keep its
+ * text on one line, `grid` sets the columns, with no half-empty row where it can be avoided. Two or three types fit in
+ * one row, which the panel stretches to the calendar's height, so they turn from rows into tall tiles with a larger
+ * ring (`row` hides the row layout, `tile` shows the tile layout) rather than leaving each card mostly blank.
+ * Full class names, so Tailwind keeps them.
+ */
+const LEAVE_LAYOUT = {
+  1: { grid: "" },
+  2: { grid: "@lg/leave:grid-cols-2", row: "@lg/leave:hidden", tile: "@lg/leave:flex" },
+  3: { grid: "@4xl/leave:grid-cols-3", row: "@4xl/leave:hidden", tile: "@4xl/leave:flex" },
+  4: { grid: "@xl/leave:grid-cols-2" },
+};
+const LEAVE_LAYOUT_MANY = { grid: "@xl/leave:grid-cols-2 @4xl/leave:grid-cols-3" };
+
+/** Columns for the quick actions by how many there are: two even rows, or one row when there are four or fewer. */
+const ACTION_GRID = {
   1: "grid-cols-1",
-  2: "grid-cols-1 sm:grid-cols-2",
-  3: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-  4: "grid-cols-1 sm:grid-cols-2",
-  6: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
+  2: "grid-cols-2",
+  3: "grid-cols-3",
+  4: "grid-cols-4",
+  5: "grid-cols-3",
+  6: "grid-cols-3",
 };
 
-/** A ring filled to `ratio` (0..1) in the brand colour, with `children` in the middle. `big` = 128 px, else 88. */
-function Ring({ ratio, big = false, children }) {
+const RING_SIZE = { sm: "h-[72px] w-[72px]", md: "h-28 w-28", lg: "h-32 w-32" };
+
+/** A ring filled to `ratio` (0..1) in the brand colour, with `children` in the middle. 72, 112 or 128 px. */
+function Ring({ ratio, size = "sm", children }) {
   const r = 40;
   const length = 2 * Math.PI * r;
   const share = Math.min(1, Math.max(0, ratio || 0));
   return (
-    <div className={`relative shrink-0 ${big ? "h-32 w-32" : "h-[88px] w-[88px]"}`}>
+    <div className={`relative shrink-0 ${RING_SIZE[size]}`}>
       <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
         <circle cx="50" cy="50" r={r} fill="none" strokeWidth="10" className="stroke-muted" />
         {share > 0 && (
@@ -729,63 +752,115 @@ function Ring({ ratio, big = false, children }) {
   );
 }
 
-/**
- * One leave type: a ring of the days left out of the entitlement, then name + code, days left and used / on hold.
- * The card grows with its grid row and keeps its content centred. `big` (the only leave type, alone in a wide card):
- * a larger ring and text, centred in the card, so a tall leave panel is filled rather than left blank.
- */
-function LeaveCard({ line: l, big = false }) {
+/** Used / On hold beside a wide leave card: the number (in the colour of its summary tile when not 0) over a label. */
+function LeaveStat({ tone, label, value }) {
   return (
-    <div
-      className={`border-border flex items-center rounded-xl border ${
-        big ? "flex-wrap justify-center gap-x-10 gap-y-4 p-6" : "gap-4 p-4"
-      }`}
-    >
-      <Ring ratio={l.entitled ? l.available / l.entitled : 0} big={big}>
-        <div
-          className={`leading-none font-extrabold tabular-nums ${big ? "text-4xl" : "text-2xl"}`}
-        >
-          {round(l.available)}
-        </div>
-        <div
-          className={`text-muted-foreground font-semibold ${big ? "mt-1 text-xs" : "mt-0.5 text-[10px]"}`}
-        >
-          {l.entitled ? `of ${round(l.entitled)}` : "left"}
-        </div>
-      </Ring>
+    <div className="w-16 text-center">
       <div
-        className={
-          big ? "min-w-0 space-y-1.5 text-center sm:text-left" : "min-w-0 flex-1 space-y-1"
-        }
+        className={`text-lg leading-tight font-extrabold tabular-nums ${value ? TONES[tone].ink : "text-muted-foreground"}`}
       >
-        {big ? (
-          <>
-            {l.code && (
-              <span className="bg-muted text-muted-foreground inline-block rounded-full px-2 py-0.5 text-[10.5px] font-bold">
-                {l.code}
-              </span>
-            )}
-            <div className="text-lg font-bold">{l.name}</div>
-          </>
-        ) : (
-          <div className="flex items-start justify-between gap-2">
-            <span className="text-sm font-semibold">{l.name}</span>
-            {l.code && (
-              <span className="text-muted-foreground mt-0.5 text-[10.5px] font-bold">{l.code}</span>
-            )}
-          </div>
-        )}
-        <div className={big ? "text-sm" : "text-[13px]"}>
-          <span className="font-bold tabular-nums">{round(l.available)}</span>
-          <span className="text-muted-foreground">
-            {l.entitled ? ` of ${round(l.entitled)} days left` : " days left"}
-          </span>
-        </div>
-        <div className={`text-muted-foreground ${big ? "text-[13px]" : "text-xs"}`}>
-          {round(l.used)} used{l.pending ? ` · ${round(l.pending)} on hold` : ""}
+        {round(value)}
+      </div>
+      <div className="text-muted-foreground text-[11px] font-medium">{label}</div>
+    </div>
+  );
+}
+
+/**
+ * One leave type: a ring of the days left out of the entitlement, then name + code and days left.
+ * - Row (the default): ring on the left. A wide card shows used / on hold as two small figures on the right; a narrow
+ *   one as a line under the days left (a container query on the card), so the text never wraps word by word.
+ * - Tile (`layout.tile`, two or three types side by side): a larger ring over centred text.
+ * - `big` (the only leave type, alone in a wide card): the largest ring beside the text, centred in the card.
+ * Each card grows with its grid row and keeps its content centred, so a tall leave panel is filled rather than blank.
+ */
+function LeaveCard({ line: l, big = false, layout = {} }) {
+  const ring = (size) => (
+    <Ring ratio={l.entitled ? l.available / l.entitled : 0} size={size}>
+      <div
+        className={`leading-none font-extrabold tabular-nums ${size === "sm" ? "text-xl" : size === "md" ? "text-3xl" : "text-4xl"}`}
+      >
+        {round(l.available)}
+      </div>
+      <div
+        className={`text-muted-foreground font-semibold ${size === "sm" ? "mt-0.5 text-[10px]" : "mt-1 text-xs"}`}
+      >
+        {l.entitled ? `of ${round(l.entitled)}` : "left"}
+      </div>
+    </Ring>
+  );
+  const codePill = l.code ? (
+    <span className="bg-muted text-muted-foreground inline-block shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold">
+      {l.code}
+    </span>
+  ) : null;
+  const daysLeft = (
+    <>
+      <span className="font-bold tabular-nums">{round(l.available)}</span>
+      <span className="text-muted-foreground">
+        {l.entitled ? ` of ${round(l.entitled)} days left` : " days left"}
+      </span>
+    </>
+  );
+  const usedLine = `${round(l.used)} used${l.pending ? ` · ${round(l.pending)} on hold` : ""}`;
+
+  if (big) {
+    return (
+      <div className="border-border flex flex-wrap items-center justify-center gap-x-10 gap-y-4 rounded-xl border p-6">
+        {ring("lg")}
+        <div className="min-w-0 space-y-1.5 text-center sm:text-left">
+          {codePill && <div>{codePill}</div>}
+          <div className="text-lg font-bold">{l.name}</div>
+          <div className="text-sm">{daysLeft}</div>
+          <div className="text-muted-foreground text-[13px]">{usedLine}</div>
         </div>
       </div>
-    </div>
+    );
+  }
+
+  // Both layouts are rendered and a container query shows one; the hidden one takes no place in the grid.
+  return (
+    <>
+      <div
+        className={`border-border bg-background @container flex items-center rounded-xl border px-4 py-3 ${layout.row ?? ""}`}
+      >
+        <div className="flex w-full items-center gap-4">
+          {ring("sm")}
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <span title={l.name} className="truncate text-sm font-bold">
+                {l.name}
+              </span>
+              {codePill}
+            </div>
+            <div className="truncate text-[13px]">{daysLeft}</div>
+            <div className="text-muted-foreground truncate text-xs @md:hidden">{usedLine}</div>
+          </div>
+          <div className="hidden shrink-0 items-center @md:flex">
+            <LeaveStat tone="orange" label="Used" value={l.used} />
+            <span className="bg-border mx-1 h-8 w-px" aria-hidden="true" />
+            <LeaveStat tone="gold" label="On hold" value={l.pending} />
+          </div>
+        </div>
+      </div>
+      {layout.tile ? (
+        <div
+          className={`border-border bg-background hidden min-w-0 flex-col items-center justify-center gap-3 rounded-xl border p-5 text-center ${layout.tile}`}
+        >
+          {ring("md")}
+          <div className="w-full min-w-0 space-y-1">
+            <div className="flex min-w-0 items-center justify-center gap-2">
+              <span title={l.name} className="truncate text-[15px] font-bold">
+                {l.name}
+              </span>
+              {codePill}
+            </div>
+            <div className="text-[13px]">{daysLeft}</div>
+            <div className="text-muted-foreground text-xs">{usedLine}</div>
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 
@@ -867,7 +942,7 @@ function EmpDashboard() {
   const leaveUsed = leave.reduce((sum, l) => sum + l.used, 0);
   const leavePending = leave.reduce((sum, l) => sum + l.pending, 0);
   const leaveLeft = leaveTotal - leaveUsed - leavePending;
-  const leaveGrid = LEAVE_GRID[leave.length] ?? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3";
+  const leaveLayout = LEAVE_LAYOUT[leave.length] ?? LEAVE_LAYOUT_MANY;
 
   const todayIso = isoOf(new Date());
   const nextHoliday = (holidays.data ?? []).find((h) => (h.to ?? h.from) >= todayIso);
@@ -888,7 +963,10 @@ function EmpDashboard() {
   // Rows on wide screens, each lined up at the top with both sides stretched to the same height (the last card of a
   // stack grows): home card | My Overview + quick actions; the holiday calendar | leave balance; then promotion and
   // notices. Without a leave balance, promotion and notices sit beside the calendar instead. Phones: one column in
-  // the mobile order.
+  // the mobile order. The left column is a third of the width but never under 320 px, so the home card's name, time
+  // and punch tiles keep their room on a narrow desktop window; the cards on the right switch their tile rows by
+  // their own width (container queries).
+  const rowGrid = "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(320px,1fr)_2fr]";
   const hasPromotion = Boolean(promotion.done || promotion.live);
   const hasNotices = noticeList.length > 0;
   const upperRight = attendanceOn || actions.length > 0;
@@ -934,11 +1012,11 @@ function EmpDashboard() {
         </Card>
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className={rowGrid}>
         {/* Home card: photo, greeting, name, designation · department, manager and ID pills; a divider; then today's
             punch status. Soft shadow and no border in light mode; a border in dark mode, where a shadow does not show. */}
         <Card
-          className={`dark:border-border rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${upperRight ? "" : "lg:col-span-3"}`}
+          className={`dark:border-border rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${upperRight ? "" : "lg:col-span-2"}`}
         >
           <CardContent className="space-y-3.5 p-5">
             <Link href="/emp/profile" className="group flex items-center gap-3">
@@ -979,7 +1057,7 @@ function EmpDashboard() {
         </Card>
 
         {upperRight && (
-          <div className={`${stack} lg:col-span-2`}>
+          <div className={stack}>
             {/* My Overview: this month's attendance */}
             {attendanceOn && (
               <Panel
@@ -999,7 +1077,7 @@ function EmpDashboard() {
                     {errorText(summary.error, "Could not load this month’s attendance.")}
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-4">
                     <OverviewTile
                       icon={CheckCircle2}
                       tone="green"
@@ -1041,22 +1119,25 @@ function EmpDashboard() {
               </Panel>
             )}
 
-            {/* Quick actions */}
+            {/* Quick actions: tiles in even rows that fill the card, so it has no blank band when it is stretched
+                to the height of the home card */}
             {actions.length > 0 && (
               <Panel title="Quick actions">
-                <div className="my-auto grid grid-cols-4 gap-1 sm:grid-cols-8">
+                <div
+                  className={`grid flex-1 auto-rows-fr gap-1.5 sm:gap-2.5 ${ACTION_GRID[actions.length] ?? "grid-cols-4"}`}
+                >
                   {actions.map((a) => (
                     <Link
                       key={a.label}
                       href={a.to}
-                      className="group hover:bg-muted/60 flex flex-col items-center gap-2 rounded-xl px-1 py-2 text-center transition"
+                      className="group bg-background border-border hover:border-primary/40 flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-center transition"
                     >
                       <span
-                        className={`grid h-12 w-12 place-items-center rounded-2xl transition group-hover:scale-105 ${TONES[a.tone].soft} ${TONES[a.tone].ink}`}
+                        className={`grid h-8 w-8 place-items-center rounded-lg transition group-hover:scale-105 ${TONES[a.tone].soft} ${TONES[a.tone].ink}`}
                       >
-                        <a.icon className="h-5 w-5" />
+                        <a.icon className="h-4 w-4" />
                       </span>
-                      <span className="truncate text-[11.5px] leading-tight font-semibold">
+                      <span className="w-full truncate text-[10.5px] leading-tight font-semibold sm:text-[11.5px]">
                         {a.label}
                       </span>
                     </Link>
@@ -1069,7 +1150,7 @@ function EmpDashboard() {
       </div>
 
       {(holidaysOn || lowerRight) && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className={rowGrid}>
           {/* Holidays as a month calendar */}
           {holidaysOn && (
             <Panel
@@ -1095,7 +1176,7 @@ function EmpDashboard() {
           )}
 
           {lowerRight && (
-            <div className={`${stack} ${holidaysOn ? "lg:col-span-2" : "lg:col-span-3"}`}>
+            <div className={`${stack} ${holidaysOn ? "" : "lg:col-span-2"}`}>
               {/* Leave balance; without one, promotion and notices take this place */}
               {leave.length === 0 ? (
                 <>
@@ -1109,9 +1190,10 @@ function EmpDashboard() {
                   to="/emp/leave"
                   action="My leave"
                 >
-                  {/* All types together, then one card per type; the cards fill the rest of the panel */}
-                  <div className="flex flex-1 flex-col gap-2.5">
-                    <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                  {/* All types together, then one card per type; the cards fill the rest of the panel. The panel
+                      body is the container the leave grid's columns are measured against. */}
+                  <div className="@container/leave flex flex-1 flex-col gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-4">
                       <OverviewTile
                         icon={CheckCircle2}
                         tone="green"
@@ -1136,7 +1218,7 @@ function EmpDashboard() {
                         label="On hold"
                         value={round(leavePending)}
                         ratio={leaveTotal ? leavePending / leaveTotal : null}
-                        note="days awaiting approval"
+                        note="awaiting approval"
                         to="/emp/leave"
                       />
                       <OverviewTile
@@ -1148,9 +1230,14 @@ function EmpDashboard() {
                         to="/emp/leave"
                       />
                     </div>
-                    <div className={`grid flex-1 gap-2.5 ${leaveGrid}`}>
+                    <div className={`grid flex-1 grid-cols-1 gap-2.5 ${leaveLayout.grid}`}>
                       {leave.map((l) => (
-                        <LeaveCard key={`${l.code}-${l.name}`} line={l} big={leave.length === 1} />
+                        <LeaveCard
+                          key={`${l.code}-${l.name}`}
+                          line={l}
+                          big={leave.length === 1}
+                          layout={leaveLayout}
+                        />
                       ))}
                     </div>
                   </div>
