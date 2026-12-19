@@ -540,7 +540,8 @@ export function TenantStructure({
                   company.cin_no ||
                   company.tan_no ||
                   company.pf_code ||
-                  company.lin_no) && (
+                  company.lin_no ||
+                  company.pay_code) && (
                   <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px]">
                     {company.gst_no && (
                       <span className="px-2 py-0.5 rounded bg-muted/60 text-muted-foreground font-mono">
@@ -565,6 +566,11 @@ export function TenantStructure({
                     {company.lin_no && (
                       <span className="px-2 py-0.5 rounded bg-muted/60 text-muted-foreground font-mono">
                         LIN: <strong className="text-foreground">{company.lin_no}</strong>
+                      </span>
+                    )}
+                    {company.pay_code && (
+                      <span className="px-2 py-0.5 rounded bg-muted/60 text-muted-foreground font-mono">
+                        Pay Code: <strong className="text-foreground">{company.pay_code}</strong>
                       </span>
                     )}
                   </div>
@@ -950,6 +956,8 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
   const [esiCode, setEsiCode] = useState(existing?.esi_code || "");
   const [linNo, setLinNo] = useState(existing?.lin_no || "");
   const [linError, setLinError] = useState("");
+  const [payCode, setPayCode] = useState(existing?.pay_code || "");
+  const [payCodeError, setPayCodeError] = useState("");
 
   // Documents
   const [logoUrl, setLogoUrl] = useState(existing?.logo_url || "");
@@ -1063,6 +1071,13 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
     }
     setLinError("");
 
+    if (payCode.trim().length > 50) {
+      setActiveTab("statutory");
+      setPayCodeError("Pay Code can be at most 50 characters");
+      return toast.error("Pay Code can be at most 50 characters");
+    }
+    setPayCodeError("");
+
     if (colorCode && !isValidHex(colorCode)) {
       setActiveTab("basic");
       return toast.error("Colour code must be a 6-digit hex like #0F6B50");
@@ -1093,6 +1108,8 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
       esi_code: esiCode.trim(),
       // Edit: always send the input so an emptied box clears the LIN. Create: leave it out when empty.
       ...(isEdit || linNo.trim() ? { lin_no: linNo.trim() } : {}),
+      // Edit: always send so an emptied box clears it. Create: leave it out when empty.
+      ...(isEdit || payCode.trim() ? { pay_code: payCode.trim() } : {}),
       work_email_prefix: workEmailPrefix,
       logo_url: logoUrl,
       color_code: colorCode ? colorCode.toUpperCase() : null,
@@ -1156,6 +1173,13 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
       const linIssue = Array.isArray(detail)
         ? detail.find((d) => Array.isArray(d?.loc) && d.loc.includes("lin_no"))
         : null;
+      const payIssue = Array.isArray(detail)
+        ? detail.find((d) => Array.isArray(d?.loc) && d.loc.includes("pay_code"))
+        : null;
+      if (payIssue) {
+        setActiveTab("statutory");
+        setPayCodeError(payIssue.msg || "Pay Code is not valid");
+      }
       if (linIssue) {
         setActiveTab("statutory");
         setLinError(linIssue.msg || "LIN Number is not valid");
@@ -1558,6 +1582,21 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
                       number.
                     </p>
                   )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">Pay Code</Label>
+                  <Input
+                    value={payCode}
+                    onChange={(e) => {
+                      setPayCode(e.target.value.toUpperCase());
+                      if (payCodeError) setPayCodeError("");
+                    }}
+                    maxLength={50}
+                    placeholder="100000"
+                    aria-invalid={Boolean(payCodeError)}
+                  />
+                  {payCodeError && <p className="text-[11px] text-destructive">{payCodeError}</p>}
                 </div>
               </div>
             </div>

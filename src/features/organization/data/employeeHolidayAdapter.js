@@ -8,7 +8,8 @@
 //   type            NATIONAL / REGIONAL_STATE / OPTIONAL_RESTRICTED  →  "Public" / "State" / "Optional"
 //   leave_category  PAID / UNPAID (null on older calendars)          →  paid true / false
 //   holidays[]      { holiday_date, holiday_name }                   →  from / to / name
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import Employee_holidayCalendar from "@/api/employee_holiday_calendar";
 
@@ -30,7 +31,9 @@ const TYPE_ALIASES = {
 };
 
 const typeCode = (t) => {
-  const v = String(t ?? "").trim().toUpperCase();
+  const v = String(t ?? "")
+    .trim()
+    .toUpperCase();
   return TYPE_ALIASES[v] ?? v;
 };
 
@@ -101,37 +104,29 @@ export async function loadEmployeeHolidays(params) {
 }
 
 /**
+ * Calendars can be uploaded or changed in Master Data at any time, so holiday screens read the
+ * server again each time they open and when the browser tab comes back into focus.
+ */
+export const FRESH_HOLIDAYS = { staleTime: 0, refetchOnWindowFocus: true };
+
+/**
  * React hook for the Employee Holiday page.
  * Returns { holidays, loading } — holidays is [] while loading or if the request fails.
  */
 export function useEmployeeHolidays(params) {
-  const [holidays, setHolidays] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const key = JSON.stringify(params ?? {});
+  const q = useQuery({
+    queryKey: ["emp-holidays", params ?? {}],
+    queryFn: () => loadEmployeeHolidays(params),
+    retry: false,
+    ...FRESH_HOLIDAYS,
+  });
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
+    if (!q.error) return;
+    console.error("Failed to load holidays:", q.error);
+    const detail = q.error?.response?.data?.detail;
+    toast.error(typeof detail === "string" && detail ? detail : "Unable to load holidays.");
+  }, [q.error]);
 
-    loadEmployeeHolidays(JSON.parse(key))
-      .then((list) => {
-        if (active) setHolidays(list);
-      })
-      .catch((error) => {
-        if (!active) return;
-        console.error("Failed to load holidays:", error);
-        const detail = error?.response?.data?.detail;
-        toast.error(typeof detail === "string" && detail ? detail : "Unable to load holidays.");
-        setHolidays([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [key]);
-
-  return { holidays, loading };
+  return { holidays: q.data ?? [], loading: q.isLoading };
 }

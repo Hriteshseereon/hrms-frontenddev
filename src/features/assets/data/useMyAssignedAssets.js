@@ -1,5 +1,5 @@
 // Assets assigned to the signed-in employee through the approval flow (/assets/register/mine).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
@@ -24,11 +24,15 @@ const toAsset = (a) => ({
   notes: a.notes ?? undefined,
   issuedOn: localDay(a.assigned_on),
   expectedReturn: a.expected_return_date ?? "Until separation",
+  returnStatus: a.return_status ?? undefined, // "requested" | "rejected"
+  returnNote: a.return_note ?? undefined,
+  returnOn: localDay(a.return_at),
 });
 
 export function useMyAssignedAssets() {
   const signedIn = useSessionStore((s) => s.isAuthenticated);
   const [state, setState] = useState({ assets: [], loading: signedIn, error: "" });
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!signedIn) return undefined;
@@ -49,7 +53,8 @@ export function useMyAssignedAssets() {
     return () => {
       alive = false;
     };
-  }, [signedIn]);
+  }, [signedIn, version]);
 
-  return state;
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
+  return { ...state, reload };
 }

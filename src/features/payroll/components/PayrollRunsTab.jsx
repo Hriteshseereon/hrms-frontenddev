@@ -280,6 +280,55 @@ function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged 
                 </Badge>
               ))}
             </div>
+            {line.salary_structure && (
+              /* how Master Data → Salary configuration turns this employee's CTC into the month's pay */
+              <div className="border-border rounded-md border p-3 text-sm">
+                <div className="text-xs font-semibold uppercase">
+                  Salary configuration · {line.salary_structure.grade_code} —{" "}
+                  {line.salary_structure.name}
+                </div>
+                <div className="flex justify-between py-1 font-semibold">
+                  <span>Annual CTC</span>
+                  <span className="tabular-nums">{money(line.salary_structure.annual_ctc)}</span>
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  Employer configuration (taken off the annual CTC for the year)
+                </div>
+                {(line.salary_structure.employer ?? []).length === 0 && (
+                  <div className="text-muted-foreground py-1">—</div>
+                )}
+                {(line.salary_structure.employer ?? []).map((c) => (
+                  <div key={c.label} className="flex justify-between py-1">
+                    <span>
+                      {c.label}
+                      <span className="text-muted-foreground ml-2 text-xs">{c.section}</span>
+                    </span>
+                    <span className="tabular-nums">
+                      {c.section === "Exclusion" ? "− " : "+ "}
+                      {money(c.annual_amount)} / year
+                    </span>
+                  </div>
+                ))}
+                <div className="border-border flex justify-between border-t py-1 font-semibold">
+                  <span>Employee CTC / year</span>
+                  <span className="tabular-nums">
+                    {money(line.salary_structure.employee_ctc_annual)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 font-semibold">
+                  <span>Employee CTC / month</span>
+                  <span className="tabular-nums">
+                    {money(line.salary_structure.employee_ctc_monthly)}
+                  </span>
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  The employee configuration is worked out on this monthly amount: its inclusions are
+                  the earnings below and its exclusions are deducted. Full-month net pay{" "}
+                  <b className="text-foreground">{money(line.salary_structure.monthly_net)}</b>, before
+                  loss of pay and other deductions.
+                </div>
+              </div>
+            )}
             {canEdit && (
               <div className="border-border space-y-3 rounded-md border p-3">
                 <div className="flex items-center justify-between gap-3">

@@ -1,6 +1,17 @@
-// "Assign to employee" part of the Add Asset form: existing or newly onboarded → employee, optionally narrowed by
-// department and designation. The lists come from /assets/assignees, which only answers users who may assign assets.
+// The Assign Asset form: pick an in-stock asset (added in Master Data → Asset master), then the employee — existing or
+// newly onboarded, optionally narrowed by department and designation. The employee lists come from /assets/assignees,
+// which only answers users who may assign assets.
 import { useEffect, useState } from "react";
+import { Boxes, Download } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -8,9 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Field } from "@/features/employees/components/CasePieces";
+import { Field, KV } from "@/features/employees/components/CasePieces";
 import { useSessionStore } from "@/features/auth/data/session-store";
-import { assetAssigneeApi } from "@/api/assetAssignmentApi";
+import { assetAssigneeApi, assetAssignmentApi, assetRegisterApi } from "@/api/assetAssignmentApi";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 
 export const EMPTY_ASSIGNEE = {
@@ -247,5 +258,160 @@ export function AssignAssetFields({ options, value, onChange, typeName, typeInMa
         </p>
       )}
     </div>
+  );
+}
+
+/** Assign an asset of the register to an employee. Its details come from the asset; assigned ones are not listed. */
+export function AssignExistingAssetForm({ assets, loading, onDone }) {
+  const assigning = useAssigneeOptions();
+  const [assetId, setAssetId] = useState("");
+  const [assignee, setAssignee] = useState(EMPTY_ASSIGNEE);
+  const [notes, setNotes] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Free = in stock and not waiting for anyone's approval. A returned asset comes back here.
+  const free = assets.filter((a) => a.status === "In Stock" && !a.assignment);
+  const asset = free.find((a) => a.id === assetId);
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const saved = await assetRegisterApi.assign(asset.id, {
+        employee_id: assignee.employee.id,
+        purpose: assignee.joiner === "new" ? "New joiner kit" : "Regular work",
+        notes: notes.trim() || null,
+      });
+      toast.success(`${saved.tag} · ${saved.assignment.request_no} sent for first approval`);
+      onDone(saved.id);
+    } catch (e) {
+      toast.error(apiErrorMessage(e, "Could not assign the asset."));
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-2">
+          <Boxes className="text-primary h-5 w-5" /> Assign Asset
+        </DialogTitle>
+        <DialogDescription>
+          Choose an asset in stock and the employee. The assignment goes through the approval flow.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="space-y-4">
+        <Field
+          label="Asset"
+          required
+          hint={
+            loading
+              ? "Loading assets…"
+              : free.length
+                ? `${free.length} in stock`
+                : "No asset in stock. Add one in Master Data → Asset master."
+          }
+        >
+          <Select value={asset?.id ?? ""} onValueChange={setAssetId} disabled={!free.length}>
+            <SelectTrigger>
+              <SelectValue placeholder="Select asset" />
+            </SelectTrigger>
+            <SelectContent>
+              {free.map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.tag} · {a.name} · {a.type}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
+        {asset && (
+          <KV
+            items={[
+              ["Asset type", asset.type],
+              ["Category", asset.kind],
+              ["Asset tag", asset.tag],
+              ["Serial / IMEI / registration no.", asset.serial],
+              ["Asset name", asset.name],
+              ["Model / variant", asset.model ?? "—"],
+              ["Specifications", asset.specifications ?? "—"],
+              ["Accessories", asset.accessories.join(", ") || "—"],
+            ]}
+          />
+        )}
+
+        {assigning.options && (
+          <AssignAssetFields
+            options={assigning.options}
+            value={assignee}
+            onChange={setAssignee}
+            typeName={asset?.type}
+            typeInMaster
+          />
+        )}
+        {assigning.error && <p className="text-destructive text-xs">{assigning.error}</p>}
+
+        <Field label="Notes">
+          <Textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+      </div>
+      <DialogFooter>
+        <Button variant="outline" onClick={() => onDone()}>
+          Cancel
+        </Button>
+        <Button
+          disabled={!asset || !assignee.employee || saving}
+          className="bg-gradient-emerald shadow-premium text-white"
+          onClick={submit}
+        >
+          {saving ? "Sending…" : "Send for approval"}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** Downloads the Asset Handover Report of an assignment. Without `label` it is an icon button. */
+export function HandoverButton({ requestId, tag, label }) {
+  const [busy, setBusy] = useState(false);
+
+  const download = async (event) => {
+    event.stopPropagation(); // the rows and cards it sits on open a dialog on click
+    setBusy(true);
+    try {
+      const url = URL.createObjectURL(await assetAssignmentApi.handover(requestId));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Asset_Handover_${String(tag).replace(/[^a-z0-9]+/gi, "_")}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (e) {
+      // the error of a file request arrives as a file too
+      const body = await e?.response?.data?.text?.().catch(() => "");
+      let detail = "";
+      try {
+        detail = JSON.parse(body).detail;
+      } catch {
+        // not JSON
+      }
+      toast.error(detail || "Could not download the handover form.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Button
+      size={label ? "sm" : "icon"}
+      variant={label ? "outline" : "ghost"}
+      className={label ? undefined : "h-8 w-8"}
+      title="Download handover form"
+      aria-label={`Download handover form of ${tag}`}
+      disabled={busy}
+      onClick={download}
+    >
+      <Download className="h-4 w-4" />
+      {label}
+    </Button>
   );
 }

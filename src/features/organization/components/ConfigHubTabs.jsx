@@ -693,13 +693,25 @@ export function DocMasterTab({ screen } = {}) {
 const SALARY_FALLBACK_OPTIONS = {
   wageTypes: WAGE_TYPES,
   employeeCategories: ["On-Roll", "Contractual", "Trainee"],
-  bases: ["% of CTC", "% of Basic", "Fixed monthly", "Fixed daily", "Balancing"],
+  bases: [
+    "% of CTC",
+    "% of Annual CTC",
+    "% of Basic",
+    "% of Basic + VDA",
+    "% of Gross",
+    "Fixed monthly",
+    "Fixed yearly",
+    "Fixed daily",
+    "Balancing",
+  ],
   templates: [],
 };
 
 const salaryComponentFromApi = (c) => ({
   code: c.code ?? undefined,
   label: c.label,
+  // a row that does not say is an employer row when it is an Exclusion
+  configuration: c.configuration ?? (c.section === "Exclusion" ? "Employer" : "Employee"),
   section: c.section,
   basis: c.basis,
   value: Number(c.value ?? 0),
@@ -732,6 +744,7 @@ const salaryStructureToApi = (d) => ({
     // A new row has no code yet: the server derives one (BASIC, HRA, VDA … or C<n>).
     ...(c.code ? { code: c.code } : {}),
     label: c.label.trim(),
+    configuration: c.configuration,
     section: c.section,
     basis: c.basis,
     value: c.basis === "Balancing" ? 0 : Number(c.value) || 0,
@@ -747,20 +760,50 @@ const salaryBreakupFromApi = (b) => ({
   basic: b.basic,
   monthlyGross: b.monthly_gross,
   employerCostMonthly: b.employer_cost_monthly,
+  monthlyCtc: b.monthly_ctc,
+  employerMonthly: b.monthly_exclusions,
+  monthlyDeductions: b.monthly_deductions ?? 0,
+  monthlyNet: b.monthly_net ?? b.monthly_gross,
+  // the actual CTC less the employer components: what the employee components are worked out on
+  employeeCtcMonthly: b.employee_ctc_monthly,
+  employeeCtcAnnual: b.employee_ctc_annual,
   dailyRate: b.daily_rate,
   employerPf: b.employer_pf_monthly,
   // one amount per component, in the structure's own order
   monthly: (b.components ?? []).map((c) => c.monthly_amount),
+  // ... and for the year: an employer component is taken off the annual CTC once for the year
+  annual: (b.components ?? []).map((c) => c.annual_amount),
+  annualCtc: b.annual_ctc,
+  employerAnnual: b.annual_exclusions ?? 0,
 });
 
 const salaryValueText = (c) =>
   c.basis === "Fixed monthly"
     ? inr(c.value)
-    : c.basis === "Fixed daily"
+    : c.basis === "Fixed yearly"
+      ? `${inr(c.value)} / year`
+      : c.basis === "Fixed daily"
       ? `${inr(c.value)} / day`
       : c.basis === "Balancing"
         ? "residual"
         : `${c.value} %`;
+
+// One pay grade holds two configurations. The employer one works on the actual CTC and leaves the employee
+// CTC; the employee one works on that employee CTC. In both, a component is an Inclusion (its amount is added)
+// or an Exclusion (its amount is deducted).
+const SALARY_GROUPS = [
+  {
+    configuration: "Employer",
+    title: "Employer configuration",
+    hint: "Works on the annual CTC, once for the year: exclusions are deducted from it, inclusions are added. What is left is the employee CTC.",
+  },
+  {
+    configuration: "Employee",
+    title: "Employee configuration",
+    hint: "Calculated on a month of the employee CTC: inclusions are added to the pay, exclusions are deducted. What is left is the monthly net amount.",
+  },
+];
+const SALARY_SECTIONS = ["Inclusion", "Exclusion"];
 
 const salaryStructureLabel = (x) =>
   `${x.grade} — ${x.name} (${x.wageType} · ${x.employeeCategory})`;
@@ -915,7 +958,12 @@ export function SalaryConfigTab({ screen } = {}) {
         { signal: controller.signal },
       )
         .then((res) =>
-          setPreview({ gross: res.data.monthly_gross, cost: res.data.employer_cost_monthly }),
+          setPreview({
+            gross: res.data.monthly_gross,
+            net: res.data.monthly_net ?? res.data.monthly_gross,
+            employer: res.data.annual_exclusions,
+            employeeCtc: res.data.employee_ctc_monthly,
+          }),
         )
         .catch((err) => {
           if (controller.signal.aborted) return;
@@ -1022,8 +1070,9 @@ export function SalaryConfigTab({ screen } = {}) {
                 grade
               </div>
               <div className="text-muted-foreground text-xs">
-                Inclusions form the monthly gross; exclusions are employer cost inside CTC. Enter a
-                CTC to see every component computed.
+                Each grade has an employer and an employee configuration, and every component of
+                either is an inclusion (added) or an exclusion (deducted). The employer
+                configuration is taken off the annual CTC for the year; the employee one is calculated monthly on the CTC that is left. Enter a CTC to see every component computed.
               </div>
             </div>
             <div className="ml-auto flex w-full min-w-0 flex-wrap gap-2 sm:w-auto">
@@ -1098,7 +1147,7 @@ export function SalaryConfigTab({ screen } = {}) {
                         "Basis",
                         "Value",
                         "Cap",
-                        "Monthly @ CTC",
+                        "Amount @ CTC",
                       ].map((h) => (
                         <th key={h} className="p-2 text-left">
                           {h}
@@ -1107,56 +1156,108 @@ export function SalaryConfigTab({ screen } = {}) {
                     </tr>
                   </thead>
                   <tbody className="divide-border divide-y">
-                    {s.components.map((c, i) => (
-                      <tr
-                        key={c.code ?? i}
-                        className={cn(
-                          clickableRow,
-                          c.section === "Exclusion" && "text-muted-foreground",
-                        )}
-                        onClick={() => setCompDetail(i)}
-                      >
-                        <td className="p-2">
-                          <Badge
-                            variant="outline"
-                            className={
-                              c.section === "Inclusion"
-                                ? "border-primary/30 bg-primary/10 text-primary"
-                                : ""
-                            }
-                          >
-                            {c.section}
-                          </Badge>
-                        </td>
-                        <td className="text-foreground p-2 font-medium">
-                          {c.label}
-                          <div className="text-muted-foreground font-mono text-[10px]">
-                            {c.code}
-                          </div>
-                        </td>
-                        <td className="p-2">{c.basis}</td>
-                        <td className="p-2">{salaryValueText(c)}</td>
-                        <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
-                        <td className="text-foreground p-2 text-right tabular-nums">
-                          {bk ? inr(bk.monthly[i] ?? 0) : "—"}
-                        </td>
-                      </tr>
-                    ))}
+                    <tr className="text-xs font-semibold">
+                      <td className="p-2" colSpan={5}>
+                        Annual CTC
+                      </td>
+                      <td className="p-2 text-right tabular-nums">
+                        {bk?.annualCtc != null ? inr(bk.annualCtc) : "—"}
+                      </td>
+                    </tr>
+                    {SALARY_GROUPS.flatMap((g) => {
+                      const rows = s.components
+                        .map((c, i) => ({ c, i }))
+                        .filter((x) => x.c.configuration === g.configuration);
+                      const employer = g.configuration === "Employer";
+                      const totalRow = (key, label, value) => (
+                        <tr key={`${g.configuration}-${key}`} className="text-xs font-semibold">
+                          <td className="p-2" colSpan={5}>
+                            {label}
+                          </td>
+                          <td className="p-2 text-right tabular-nums">
+                            {bk && value != null ? inr(value) : "—"}
+                          </td>
+                        </tr>
+                      );
+                      return [
+                        <tr key={`${g.configuration}-head`} className="bg-muted/30">
+                          <td className="p-2" colSpan={6}>
+                            <span className="text-foreground text-xs font-semibold">{g.title}</span>
+                            <span className="text-muted-foreground ml-2 text-xs">{g.hint}</span>
+                          </td>
+                        </tr>,
+                        ...(rows.length
+                          ? rows.map(({ c, i }) => (
+                              <tr
+                                key={`${g.configuration}-${c.code ?? i}`}
+                                className={clickableRow}
+                                onClick={() => setCompDetail(i)}
+                              >
+                                <td className="p-2">
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      c.section === "Inclusion"
+                                        ? "border-primary/30 bg-primary/10 text-primary"
+                                        : ""
+                                    }
+                                  >
+                                    {c.section}
+                                  </Badge>
+                                </td>
+                                <td className="text-foreground p-2 font-medium">
+                                  {c.label}
+                                  <div className="text-muted-foreground font-mono text-[10px]">
+                                    {c.code}
+                                  </div>
+                                </td>
+                                <td className="p-2">{c.basis}</td>
+                                <td className="p-2">{salaryValueText(c)}</td>
+                                <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
+                                <td className="text-foreground p-2 text-right tabular-nums">
+                                  {bk
+                                    ? `${c.section === "Exclusion" ? "− " : "+ "}${
+                                        employer
+                                          ? `${inr(bk.annual[i] ?? 0)} / year`
+                                          : inr(bk.monthly[i] ?? 0)
+                                      }`
+                                    : "—"}
+                                </td>
+                              </tr>
+                            ))
+                          : [
+                              <tr key={`${g.configuration}-none`}>
+                                <td className="text-muted-foreground p-2 text-xs" colSpan={6}>
+                                  No {g.configuration.toLowerCase()} component. Add one with Edit
+                                  structure.
+                                </td>
+                              </tr>,
+                            ]),
+                        ...(employer
+                          ? [
+                              totalRow(
+                                "ctc-year",
+                                "Employee CTC / year (annual CTC − exclusions + inclusions)",
+                                bk?.employeeCtcAnnual,
+                              ),
+                              totalRow(
+                                "ctc",
+                                "Employee CTC / month (employee CTC of the year ÷ 12)",
+                                bk?.employeeCtcMonthly,
+                              ),
+                            ]
+                          : [
+                              totalRow("gross", "Monthly gross (inclusions)", bk?.monthlyGross),
+                              totalRow("ded", "Deductions (exclusions)", bk?.monthlyDeductions),
+                              totalRow(
+                                "net",
+                                "Monthly net amount (inclusions − exclusions)",
+                                bk?.monthlyNet,
+                              ),
+                            ]),
+                      ];
+                    })}
                   </tbody>
-                  <tfoot className="text-xs font-semibold">
-                    <tr>
-                      <td className="p-2" colSpan={5}>
-                        Monthly gross (inclusions)
-                      </td>
-                      <td className="p-2 text-right">{bk ? inr(bk.monthlyGross) : "—"}</td>
-                    </tr>
-                    <tr>
-                      <td className="p-2" colSpan={5}>
-                        Employer cost (gross + exclusions) = CTC ÷ 12
-                      </td>
-                      <td className="p-2 text-right">{bk ? inr(bk.employerCostMonthly) : "—"}</td>
-                    </tr>
-                  </tfoot>
                 </table>
               </div>
               <div className="space-y-3">
@@ -1182,12 +1283,36 @@ export function SalaryConfigTab({ screen } = {}) {
                       <b>{s.employeeCategory}</b>
                     </div>
                     <div className="flex justify-between">
+                      <span>Annual CTC</span>
+                      <b>{bk?.annualCtc != null ? inr(bk.annualCtc) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Employer components / year</span>
+                      <b>{bk ? `− ${inr(bk.employerAnnual)}` : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Employee CTC / year</span>
+                      <b>{bk?.employeeCtcAnnual != null ? inr(bk.employeeCtcAnnual) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Employee CTC / month</span>
+                      <b>{bk?.employeeCtcMonthly != null ? inr(bk.employeeCtcMonthly) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
                       <span>Basic</span>
                       <b>{bk ? inr(bk.basic) : "—"}</b>
                     </div>
                     <div className="flex justify-between">
                       <span>Monthly gross</span>
                       <b>{bk ? inr(bk.monthlyGross) : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Deductions / month</span>
+                      <b>{bk ? `− ${inr(bk.monthlyDeductions)}` : "—"}</b>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Monthly net amount</span>
+                      <b>{bk ? inr(bk.monthlyNet) : "—"}</b>
                     </div>
                     <div className="flex justify-between">
                       <span>Daily rate ({s.workingDays} d)</span>
@@ -1210,7 +1335,9 @@ export function SalaryConfigTab({ screen } = {}) {
           <DialogHeader>
             <DialogTitle>Salary structure — {draft?.grade || "New"}</DialogTitle>
             <DialogDescription>
-              Inclusions must leave room for the balancing component; exclusions are employer-side.
+              Mark every component as an inclusion (added) or an exclusion (deducted). The employer
+              configuration works on the actual CTC; the employee configuration on the CTC that is
+              left, and its inclusions must leave room for the balancing component.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -1306,95 +1433,151 @@ export function SalaryConfigTab({ screen } = {}) {
                   />
                 </div>
               </div>
-              <div className="space-y-2">
-                {draft.components.map((c, i) => (
-                  <div
-                    key={i}
-                    className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.4fr_1.2fr_0.8fr_0.8fr_auto]"
-                  >
-                    <Select value={c.section} onValueChange={(v) => setComp(i, { section: v })}>
-                      <SelectTrigger className="h-8">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Inclusion">Inclusion</SelectItem>
-                        <SelectItem value="Exclusion">Exclusion</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      className="h-8"
-                      value={c.label}
-                      onChange={(e) => setComp(i, { label: e.target.value })}
-                    />
-                    <Select value={c.basis} onValueChange={(v) => setComp(i, { basis: v })}>
-                      <SelectTrigger className="h-8">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {/* keep a saved basis selectable even if this wage type no longer offers it */}
-                        {(basisOptions.includes(c.basis) ? basisOptions : [...basisOptions, c.basis]).map(
-                          (b) => (
-                            <SelectItem key={b} value={b}>
-                              {b}
-                            </SelectItem>
-                          ),
-                        )}
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      className="h-8"
-                      type="number"
-                      value={c.value}
-                      disabled={c.basis === "Balancing"}
-                      onChange={(e) => setComp(i, { value: Number(e.target.value) })}
-                    />
-                    <Input
-                      className="h-8"
-                      type="number"
-                      placeholder="cap"
-                      value={c.cap ?? ""}
-                      disabled={c.basis === "Balancing"}
-                      onChange={(e) =>
-                        setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
+              {SALARY_GROUPS.map((g) => {
+                const rows = draft.components
+                  .map((c, i) => ({ c, i }))
+                  .filter((x) => x.c.configuration === g.configuration);
+                const employer = g.configuration === "Employer";
+                return (
+                  <div key={g.configuration} className="border-border space-y-2 rounded-xl border p-3">
+                    <div>
+                      <div className="text-sm font-semibold">{g.title}</div>
+                      <div className="text-muted-foreground text-xs">{g.hint}</div>
+                    </div>
+                    {rows.length === 0 && (
+                      <div className="text-muted-foreground text-xs">
+                        No {g.configuration.toLowerCase()} component yet.
+                      </div>
+                    )}
+                    {rows.map(({ c, i }) => (
+                      <div
+                        key={i}
+                        className="border-border grid grid-cols-1 items-center gap-2 rounded-lg border p-2 text-xs sm:grid-cols-[1fr_1.5fr_1.2fr_0.8fr_0.8fr_auto]"
+                      >
+                        <Select
+                          value={c.section}
+                          onValueChange={(v) =>
+                            setComp(i, {
+                              section: v,
+                              // only an employee inclusion can be the balancing component
+                              ...(c.basis === "Balancing" && (employer || v !== "Inclusion")
+                                ? { basis: "Fixed monthly" }
+                                : {}),
+                            })
+                          }
+                        >
+                          <SelectTrigger className="h-8">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {SALARY_SECTIONS.map((x) => (
+                              <SelectItem key={x} value={x}>
+                                {x}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          className="h-8"
+                          value={c.label}
+                          onChange={(e) => setComp(i, { label: e.target.value })}
+                        />
+                        <Select value={c.basis} onValueChange={(v) => setComp(i, { basis: v })}>
+                          <SelectTrigger className="h-8">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {/* keep a saved basis selectable even if this wage type no longer offers it;
+                                the balancing component is an inclusion of the employee configuration */}
+                            {(basisOptions.includes(c.basis)
+                              ? basisOptions
+                              : [...basisOptions, c.basis]
+                            )
+                              .filter(
+                                (b) =>
+                                  b === c.basis ||
+                                  (b === "Balancing"
+                                    ? !employer && c.section === "Inclusion"
+                                    : b === "Fixed yearly"
+                                      ? employer
+                                      : b === "% of Gross"
+                                        ? // an employee inclusion is itself part of the gross
+                                          employer || c.section !== "Inclusion"
+                                        : true),
+                              )
+                              .map((b) => (
+                                <SelectItem key={b} value={b}>
+                                  {b}
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          className="h-8"
+                          type="number"
+                          value={c.value}
+                          disabled={c.basis === "Balancing"}
+                          onChange={(e) => setComp(i, { value: Number(e.target.value) })}
+                        />
+                        <Input
+                          className="h-8"
+                          type="number"
+                          placeholder="cap"
+                          value={c.cap ?? ""}
+                          disabled={c.basis === "Balancing"}
+                          onChange={(e) =>
+                            setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => editRows(draft.components.filter((_, j) => j !== i))}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        editRows([
+                          ...draft.components,
+                          {
+                            label: "New component",
+                            configuration: g.configuration,
+                            // the usual kind of each: an employer row is deducted from the CTC, an
+                            // employee row is added to the pay. Either can be switched on the row.
+                            section: employer ? "Exclusion" : "Inclusion",
+                            // an employer amount is for the whole year
+                            basis: employer ? "Fixed yearly" : "Fixed monthly",
+                            value: 0,
+                            // an employer component is not part of the employee's pay
+                            taxable: !employer,
+                            showOnPayslip: !employer,
+                          },
+                        ])
                       }
-                    />
-                    <button
-                      type="button"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => editRows(draft.components.filter((_, j) => j !== i))}
                     >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                      <Plus className="h-3.5 w-3.5" /> {g.configuration} component
+                    </Button>
                   </div>
-                ))}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    editRows([
-                      ...draft.components,
-                      {
-                        label: "New component",
-                        section: "Inclusion",
-                        basis: "Fixed monthly",
-                        value: 0,
-                        taxable: true,
-                        showOnPayslip: true,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="h-3.5 w-3.5" /> Component
-                </Button>
-              </div>
+                );
+              })}
               {preview &&
                 (preview.error ? (
                   <div className="text-destructive text-xs">{preview.error}</div>
                 ) : (
                   <div className="text-muted-foreground text-xs">
-                    At an annual CTC of {inr(Number(ctc) || 0)}: monthly gross{" "}
-                    <b className="text-foreground">{inr(preview.gross)}</b>, employer cost{" "}
-                    <b className="text-foreground">{inr(preview.cost)}</b>.
+                    At an annual CTC of {inr(Number(ctc) || 0)}: employer components{" "}
+                    <b className="text-foreground">{inr(preview.employer ?? 0)}</b> a year, employee
+                    CTC{" "}
+                    <b className="text-foreground">
+                      {preview.employeeCtc != null ? inr(preview.employeeCtc) : "—"}
+                    </b>{" "}
+                    a month, monthly net amount{" "}
+                    <b className="text-foreground">{inr(preview.net)}</b>.
                   </div>
                 ))}
             </div>
@@ -1449,12 +1632,13 @@ export function SalaryConfigTab({ screen } = {}) {
                 detail.section === "Inclusion" ? "border-primary/30 bg-primary/10 text-primary" : ""
               }
             >
-              {detail.section}
+              {detail.configuration} · {detail.section}
             </Badge>
           }
           record={{
             code: detail.code,
             label: detail.label,
+            configuration: `${detail.configuration} configuration`,
             section: detail.section,
             basis: detail.basis,
             value: salaryValueText(detail),
@@ -1463,18 +1647,22 @@ export function SalaryConfigTab({ screen } = {}) {
             wageType: s.wageType,
             employeeCategory: s.employeeCategory,
             annualCtc: inr(Number(ctc) || 0),
-            monthlyAtCtc: bk ? inr(bk.monthly[compDetail] ?? 0) : "—",
+            monthlyAtCtc: bk
+              ? detail.configuration === "Employer"
+                ? `${inr(bk.annual[compDetail] ?? 0)} / year`
+                : inr(bk.monthly[compDetail] ?? 0)
+              : "—",
           }}
           labels={{
             code: "Component code",
             label: "Component",
-            monthlyAtCtc: "Monthly @ CTC",
+            monthlyAtCtc: "Amount @ CTC",
             annualCtc: "Annual CTC (calculator)",
             wageType: "Wage type",
             employeeCategory: "Employee category",
           }}
           sections={[
-            { title: "Component", keys: ["code", "label", "section"] },
+            { title: "Component", keys: ["code", "label", "configuration", "section"] },
             {
               title: "Computation",
               keys: ["basis", "value", "cap"],
@@ -2481,7 +2669,7 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
         confirmLabel="Deactivate"
         onConfirm={confirmDeactivateLeaveType}
       />
-      {showLeave && <LeavePolicyCard gate={gate} />}
+      {/* {showLeave && <LeavePolicyCard gate={gate} />} */}
       {showLeave && (
         <Card className="shadow-card">
           <CardContent className="p-5">
@@ -2491,8 +2679,8 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                   <CalendarDays className="text-primary h-4 w-4" /> Leave master
                 </div>
                 <div className="text-muted-foreground text-xs">
-                  Annual entitlement is credited pro-rata each quarter. Comp-off validity, clubbing
-                  and encashment rules live here.
+                  Annual entitlement is credited pro-rata each quarter.clubbing
+                  rules live here.
                 </div>
               </div>
               {gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 && (
@@ -2858,6 +3046,22 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                 />
               </div>
               <div className="space-y-1">
+                {/* longer leave needs a supporting document, e.g. a medical certificate for Sick Leave */}
+                <Label className="text-xs">Document needed after (days, 0 = never)</Label>
+                <Input
+                  className="h-8"
+                  type="number"
+                  value={edit.attachmentAfterDays ?? 0}
+                  onChange={(e) =>
+                    setEdit({
+                      ...edit,
+                      attachmentAfterDays: Number(e.target.value),
+                      needsAttachment: Number(e.target.value) > 0,
+                    })
+                  }
+                />
+              </div>
+              <div className="space-y-1">
                 <Label className="text-xs">Validity days (comp-off)</Label>
                 <Input
                   className="h-8"
@@ -2935,6 +3139,7 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                 [
                   edit.annual,
                   edit.maxConsecutive,
+                  edit.attachmentAfterDays ?? 0,
                   edit.validityDays,
                   edit.maxCarry,
                 ].some(

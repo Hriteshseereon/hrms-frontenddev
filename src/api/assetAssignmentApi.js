@@ -38,7 +38,18 @@ export const assetAssignmentApi = {
     axios.post(path(id, "approve"), { step, remarks }).then(unwrap),
   reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
   cancel: (id, { remarks }) => axios.post(path(id, "cancel"), { remarks }).then(unwrap),
-  returnAsset: (id, { remarks }) => axios.post(path(id, "return"), { remarks }).then(unwrap),
+  /** The holder asks to return the asset; it stays assigned until the asset team checks it. */
+  requestReturn: (id, { remarks }) =>
+    axios.post(path(id, "return-request"), { remarks }).then(unwrap),
+  /** The final approver asks the holder to return the asset (the holder then answers with requestReturn). */
+  askReturn: (id, { remarks }) => axios.post(path(id, "return-ask"), { remarks }).then(unwrap),
+  rejectReturn: (id, { remarks }) =>
+    axios.post(path(id, "return-reject"), { remarks }).then(unwrap),
+  /** Accept a return, or record one directly. `condition`: "Good" | "Damaged". */
+  returnAsset: (id, { remarks, condition }) =>
+    axios.post(path(id, "return"), { remarks, condition }).then(unwrap),
+  /** The Asset Handover Report (PDF) of an assigned asset. */
+  handover: (id) => axios.get(path(id, "handover"), { responseType: "blob" }).then(unwrap),
 };
 
 const ASSIGNEES = "/assets/assignees";
@@ -67,7 +78,12 @@ export const assetRegisterApi = {
   mine: () => axios.get(`${REGISTER}/mine`).then(unwrap),
   /** With `employee_id` the new asset is also sent for assignment approval. */
   create: (payload) => axios.post(REGISTER, payload).then(unwrap),
+  /** Send an in-stock asset for approval: { employee_id, purpose?, expected_return_date?, notes? } */
+  assign: (id, payload) =>
+    axios.post(`${REGISTER}/${encodeURIComponent(id)}/assign`, payload).then(unwrap),
   retire: (id) => axios.post(`${REGISTER}/${encodeURIComponent(id)}/retire`).then(unwrap),
+  /** A damaged asset is fit to use again. */
+  repaired: (id) => axios.post(`${REGISTER}/${encodeURIComponent(id)}/repaired`).then(unwrap),
   remove: (id) => axios.delete(`${REGISTER}/${encodeURIComponent(id)}`),
 };
 

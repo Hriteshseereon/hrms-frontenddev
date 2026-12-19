@@ -1,8 +1,10 @@
 // Employee form → Job & Role: the components of the chosen salary structure, each with its monthly amount for
-// the employee's CTC. A component can be removed for this one employee (Basic cannot); the structure itself in
+// the employee's CTC. A component can be removed for this one employee (Basic cannot), or given a fixed monthly
+// amount for them alone (the PF, medical or Basic the company sets per person); the structure itself in
 // Master Data → Salary configuration is not changed. Amounts come from the Salary Configuration calculator.
+// `excluded` holds both: "CODE" = removed, "CODE=amount" = that amount a month for this employee.
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { previewSalaryConfiguration } from "@/api/salaryConfigurationApi";
 
@@ -10,23 +12,55 @@ const inr = (n) => `₹${Number(n ?? 0).toLocaleString("en-IN", { maximumFractio
 const valueText = (c) =>
   c.basis === "Fixed monthly"
     ? inr(c.value)
-    : c.basis === "Fixed daily"
-      ? `${inr(c.value)} / day`
+    : c.basis === "Fixed yearly"
+      ? `${inr(c.value)} / year`
+      : c.basis === "Fixed daily"
+        ? `${inr(c.value)} / day`
       : c.basis === "Balancing"
-        ? "remaining amount"
-        : `${Number(c.value)} ${c.basis}`;
+          ? "remaining amount"
+          : `${Number(c.value)} ${c.basis}`;
+
+// The two configurations of a salary structure, as in Master Data → Salary configuration: the employer one
+// is taken off the annual CTC for the year, the employee one is worked out monthly on the CTC that is left.
+const configOf = (c) => c.configuration ?? (c.section === "Exclusion" ? "Employer" : "Employee");
+const GROUPS = [
+  {
+    configuration: "Employer",
+    title: "Employer configuration",
+    hint: "Taken off the annual CTC for the year. What is left is the employee CTC.",
+  },
+  {
+    configuration: "Employee",
+    title: "Employee configuration",
+    hint: "Calculated on a month of the employee CTC. What is left is the monthly net pay.",
+  },
+];
 
 export function SalaryStructureComponents({ structure, ctc, excluded, onChange }) {
-  const [state, setState] = useState({ loading: false, amounts: null, gross: null, error: "" });
-  const removed = useMemo(() => new Set(excluded.map((c) => c.toUpperCase())), [excluded]);
-  const isRemoved = (c) => removed.has(String(c.code).toUpperCase());
+  const [state, setState] = useState({ loading: false, amounts: null, bk: null, error: "" });
+  const [editing, setEditing] = useState(null); // { code, text } while an amount is being typed
+  const { removed, fixed } = useMemo(() => {
+    const removed = new Set();
+    const fixed = new Map(); // CODE -> the monthly amount set for this employee
+    excluded.forEach((entry) => {
+      const [code, amount] = String(entry).toUpperCase().split("=");
+      if (amount === undefined) removed.add(code.trim());
+      else fixed.set(code.trim(), Number(amount) || 0);
+    });
+    return { removed, fixed };
+  }, [excluded]);
+  const codeOf = (c) => String(c.code).toUpperCase();
+  const isRemoved = (c) => removed.has(codeOf(c));
+  // the component as this employee has it
+  const own = (c) =>
+    fixed.has(codeOf(c)) ? { ...c, basis: "Fixed monthly", value: fixed.get(codeOf(c)), cap: null } : c;
   const daily = structure.wage_type === "Daily wage";
   const annual = Number(ctc) || 0;
   const key = excluded.join(",");
 
   useEffect(() => {
     if (!daily && !annual) {
-      setState({ loading: false, amounts: null, gross: null, error: "" });
+      setState({ loading: false, amounts: null, bk: null, error: "" });
       return undefined;
     }
     const controller = new AbortController();
@@ -41,10 +75,12 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
           working_days: structure.working_days,
           is_active: true,
           components: structure.components
-            .filter((c) => !removed.has(String(c.code).toUpperCase()))
+            .filter((c) => !isRemoved(c))
+            .map(own)
             .map((c) => ({
               code: c.code,
               label: c.label,
+              ...(c.configuration ? { configuration: c.configuration } : {}),
               section: c.section,
               basis: c.basis,
               value: Number(c.value) || 0,
@@ -59,8 +95,13 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
         .then((res) =>
           setState({
             loading: false,
-            amounts: Object.fromEntries((res.data.components ?? []).map((c) => [c.code, c.monthly_amount])),
-            gross: res.data.monthly_gross,
+            amounts: Object.fromEntries(
+              (res.data.components ?? []).map((c) => [
+                c.code,
+                { monthly: c.monthly_amount, annual: c.annual_amount },
+              ]),
+            ),
+            bk: res.data,
             error: "",
           }),
         )
@@ -70,7 +111,7 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
           setState({
             loading: false,
             amounts: null,
-            gross: null,
+            bk: null,
             error: typeof d === "string" ? d : (d?.[0]?.msg ?? "Could not calculate the components."),
           });
         });
@@ -82,7 +123,15 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
     // `key` stands for `removed`; `structure` changes identity only when another structure is chosen
   }, [structure, annual, daily, key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const remove = (c) => onChange([...excluded, c.code]);
+  const without = (c) => excluded.filter((e) => String(e).toUpperCase().split("=")[0].trim() !== codeOf(c));
+  const remove = (c) => onChange([...without(c), c.code]);
+  const reset = (c) => onChange(without(c));
+  const saveAmount = (c) => {
+    const amount = Number(editing?.text);
+    if (editing?.text !== "" && Number.isFinite(amount) && amount >= 0 && !(amount === 0 && codeOf(c) === "BASIC"))
+      onChange([...without(c), `${c.code}=${amount}`]);
+    setEditing(null);
+  };
   const shown = structure.components.filter((c) => !isRemoved(c));
 
   return (
@@ -93,38 +142,129 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
         </div>
         {state.loading && <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />}
       </div>
-      <div className="divide-border divide-y">
-        {shown.map((c) => {
-          const basic = String(c.code).toUpperCase() === "BASIC";
-          return (
-            <div key={c.code} className="flex items-center gap-3 px-3 py-2 text-sm">
-              <Badge variant="outline" className="w-20 justify-center text-[10px]">
-                {c.section}
-              </Badge>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-medium">{c.label}</div>
-                <div className="text-muted-foreground text-xs">{valueText(c)}</div>
-              </div>
-              <div className="w-28 text-right tabular-nums">
-                {state.amounts ? inr(state.amounts[c.code] ?? 0) : "—"}
-              </div>
-              <div className="flex w-8 justify-end">
-                {!basic && (
-                  <button
-                    type="button"
-                    title="Delete this component for this employee"
-                    aria-label={`Delete ${c.label}`}
-                    className="text-muted-foreground hover:text-destructive"
-                    onClick={() => remove(c)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
+      {GROUPS.map((g) => {
+        const rows = shown.filter((c) => configOf(c) === g.configuration);
+        const employer = g.configuration === "Employer";
+        const bk = state.bk;
+        const totals = employer
+          ? [
+              ["Employee CTC / year", bk?.employee_ctc_annual],
+              ["Employee CTC / month", bk?.employee_ctc_monthly],
+            ]
+          : [
+              ["Monthly gross (inclusions)", bk?.monthly_gross],
+              ["Deductions (exclusions)", bk?.monthly_deductions],
+              ["Monthly net pay", bk?.monthly_net],
+            ];
+        return (
+          <div key={g.configuration} className="border-border border-t">
+            <div className="bg-muted/20 px-3 py-2">
+              <span className="text-xs font-semibold">{g.title}</span>
+              <span className="text-muted-foreground ml-2 text-xs">{g.hint}</span>
             </div>
-          );
-        })}
-      </div>
+            <div className="divide-border divide-y">
+              {rows.length === 0 && (
+                <div className="text-muted-foreground px-3 py-2 text-xs">
+                  No {g.configuration.toLowerCase()} component.
+                </div>
+              )}
+              {rows.map((c) => {
+                const basic = String(c.code).toUpperCase() === "BASIC";
+                const found = state.amounts?.[c.code];
+                const mine = fixed.has(codeOf(c));
+                const typing = editing?.code === c.code;
+                return (
+                  <div key={c.code} className="flex items-center gap-3 px-3 py-2 text-sm">
+                    <Badge variant="outline" className="w-20 justify-center text-[10px]">
+                      {c.section}
+                    </Badge>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">{c.label}</div>
+                      {typing ? (
+                        <input
+                          type="number"
+                          min="0"
+                          autoFocus
+                          aria-label={`${c.label} amount a month for this employee`}
+                          placeholder="₹ / month for this employee"
+                          className="border-input bg-background mt-1 h-7 w-48 rounded-md border px-2 text-xs"
+                          value={editing.text}
+                          onChange={(e) => setEditing({ code: c.code, text: e.target.value })}
+                          onBlur={() => saveAmount(c)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              saveAmount(c);
+                            } else if (e.key === "Escape") setEditing(null);
+                          }}
+                        />
+                      ) : (
+                        <div className="text-muted-foreground text-xs">
+                          {mine ? `${inr(fixed.get(codeOf(c)))} / month · set for this employee` : valueText(c)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="w-36 text-right tabular-nums">
+                      {state.amounts
+                        ? `${c.section === "Exclusion" ? "− " : "+ "}${
+                            employer ? `${inr(found?.annual)} / year` : inr(found?.monthly)
+                          }`
+                        : "—"}
+                    </div>
+                    <div className="flex w-16 justify-end gap-2">
+                      {mine ? (
+                        <button
+                          type="button"
+                          title="Back to the structure's own rule"
+                          aria-label={`Reset ${c.label}`}
+                          className="text-muted-foreground hover:text-foreground"
+                          onClick={() => reset(c)}
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          title="Set a fixed monthly amount for this employee"
+                          aria-label={`Set ${c.label} amount`}
+                          className="text-muted-foreground hover:text-foreground"
+                          onClick={() =>
+                            setEditing({ code: c.code, text: found ? String(found.monthly) : "" })
+                          }
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                      )}
+                      {!basic && (
+                        <button
+                          type="button"
+                          title="Delete this component for this employee"
+                          aria-label={`Delete ${c.label}`}
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => remove(c)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              {bk &&
+                !daily &&
+                totals.map(([label, value]) => (
+                  <div
+                    key={label}
+                    className="flex items-center justify-between px-3 py-2 text-xs font-semibold"
+                  >
+                    <span>{label}</span>
+                    <span className="mr-[4.75rem] tabular-nums">{value != null ? inr(value) : "—"}</span>
+                  </div>
+                ))}
+            </div>
+          </div>
+        );
+      })}
       <div className="bg-muted/20 flex items-center justify-between px-3 py-2 text-xs">
         {state.error ? (
           <span className="text-destructive">{state.error}</span>
@@ -132,16 +272,18 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
           <span className="text-muted-foreground">
             {!daily && !annual
               ? "Enter the annual CTC to see the amounts."
-              : "Deleting a component changes this employee only, not the structure."}
+              : "Setting an amount or deleting a component changes this employee only, not the structure."}
             {excluded.length > 0 && (
               <button type="button" className="text-primary ml-2 hover:underline" onClick={() => onChange([])}>
-                Restore all ({excluded.length} deleted)
+                Restore all ({excluded.length} changed)
               </button>
             )}
           </span>
         )}
-        {state.gross != null && (
-          <span className="font-semibold">Monthly gross {inr(state.gross)}</span>
+        {state.bk && (
+          <span className="font-semibold">
+            Monthly net pay {inr(state.bk.monthly_net ?? state.bk.monthly_gross)}
+          </span>
         )}
       </div>
     </div>

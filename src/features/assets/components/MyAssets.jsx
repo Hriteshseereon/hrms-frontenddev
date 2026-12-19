@@ -5,7 +5,6 @@ import {
   Laptop,
   Plus,
   KeyRound,
-  Download,
   Undo2,
   ShieldAlert,
   CheckCircle2,
@@ -33,7 +32,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useCurrentUser, can } from "@/features/auth/data/auth-session";
-import { exportReportPdf } from "@/lib/export-utils";
 import { Field, KV } from "@/features/employees/components/CasePieces";
 import {
   useMyAssets,
@@ -65,6 +63,7 @@ import { useMyAssignedAssets } from "@/features/assets/data/useMyAssignedAssets"
 import { useMyAssetRequestsApi } from "@/features/assets/data/useMyAssetRequestsApi";
 import { assetAssignmentApi } from "@/api/assetAssignmentApi";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
+import { HandoverButton } from "@/features/assets/components/AssignAssetFields";
 
 const todayLocal = () => {
   const d = new Date();
@@ -148,6 +147,7 @@ export function MyAssetsScreen() {
   const [issueId, setIssueId] = useState(null);
   const [requestOpen, setRequestOpen] = useState(false);
   const [withdrawFor, setWithdrawFor] = useState(null);
+  const [handBack, setHandBack] = useState(null); // an assigned asset being returned
   const issue = issues.find((i) => i.id === issueId) ?? null;
   const activeOf = (a) => issuances.find((i) => i.assetId === a.id && i.status === "Active");
   const openIssues = issues.filter((i) => i.status !== "Closed");
@@ -164,50 +164,6 @@ export function MyAssetsScreen() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              exportReportPdf({
-                title: "My Assets",
-                subtitle: `${me.name} · ${me.designation}`,
-                columns: [
-                  "Tag",
-                  "Asset",
-                  "Type",
-                  "Serial / Key",
-                  "Issued on",
-                  "Expected return",
-                  "Condition",
-                ],
-                rows: [
-                  ...assigned.assets.map((a) => [
-                    a.tag,
-                    a.name,
-                    a.type,
-                    a.serial,
-                    a.issuedOn,
-                    a.expectedReturn,
-                    a.condition,
-                  ]),
-                  ...assets.map((a) => {
-                    const i = activeOf(a);
-                    return [
-                      a.tag,
-                      a.name,
-                      a.type,
-                      a.licenseKey ?? a.serial,
-                      i?.issuedOn ?? a.issuedOn ?? "—",
-                      i?.expectedReturn ?? "Until separation",
-                      a.condition,
-                    ];
-                  }),
-                ],
-              })
-            }
-          >
-            <Download className="h-4 w-4" /> Download
-          </Button>
-          <Button
             size="sm"
             className="bg-gradient-emerald shadow-premium text-white"
             onClick={() => setRequestOpen(true)}
@@ -223,7 +179,7 @@ export function MyAssetsScreen() {
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {assigned.assets.map((a) => (
-          <AssignedAssetCard key={a.id} asset={a} />
+          <AssignedAssetCard key={a.id} asset={a} onReturn={() => setHandBack(a)} />
         ))}
         {assets.map((a) => {
           const i = activeOf(a);
@@ -502,6 +458,15 @@ export function MyAssetsScreen() {
       </Card>
 
       {/* dialogs */}
+      {handBack && (
+        <ReturnAssetDialog
+          asset={handBack}
+          onClose={(changed) => {
+            setHandBack(null);
+            if (changed) assigned.reload();
+          }}
+        />
+      )}
       {withdrawFor && (
         <WithdrawRequestDialog
           request={withdrawFor}
@@ -568,8 +533,70 @@ export function MyAssetsScreen() {
   );
 }
 
-/** An asset assigned through the approval flow. Its return is recorded by the asset team. */
-function AssignedAssetCard({ asset }) {
+/** Ask to return an assigned asset; it stays with the employee until the asset team accepts it. */
+function ReturnAssetDialog({ asset, onClose }) {
+  const asked = asset.returnStatus === "asked"; // the asset team asked for it: no reason needed
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const submit = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await assetAssignmentApi.requestReturn(asset.id, { remarks: remarks.trim() });
+      toast.success("Marked as returned. Hand the asset to the asset team to verify it.");
+      onClose(true);
+    } catch (e) {
+      setError(apiErrorMessage(e, "Could not request the return."));
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose(false)}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Return {asset.name}</DialogTitle>
+          <DialogDescription>
+            {asset.tag} · hand it over with its accessories
+            {asset.accessories.length ? ` (${asset.accessories.join(", ")})` : ""}. It stays in your
+            name until the return is verified.
+          </DialogDescription>
+        </DialogHeader>
+        {asked && asset.returnNote && (
+          <p className="bg-muted/40 rounded-md border p-2 text-sm">
+            <span className="text-muted-foreground">Asked to return: </span>
+            {asset.returnNote}
+          </p>
+        )}
+        <Field label="Reason for returning" required={!asked}>
+          <Textarea
+            rows={3}
+            value={remarks}
+            maxLength={500}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder="e.g. received a replacement"
+          />
+        </Field>
+        {error && <div className="text-destructive text-sm">{error}</div>}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onClose(false)} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            className="bg-gradient-emerald text-white"
+            disabled={saving || (!asked && !remarks.trim())}
+            onClick={submit}
+          >
+            {asked ? "Confirm return" : "Return asset"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** An asset assigned through the approval flow. */
+function AssignedAssetCard({ asset, onReturn }) {
   return (
     <Card className="shadow-card">
       <CardContent className="p-5">
@@ -624,6 +651,28 @@ function AssignedAssetCard({ asset }) {
             ))}
         </div>
         <div className="text-muted-foreground mt-3 text-xs">Request {asset.requestNo}</div>
+        {asset.returnStatus === "asked" && (
+          <div className="text-gold mt-2 text-xs">
+            You are asked to return this asset{asset.returnNote ? `: ${asset.returnNote}` : ""}
+          </div>
+        )}
+        {asset.returnStatus === "rejected" && (
+          <div className="text-destructive mt-2 text-xs">
+            Return rejected on {asset.returnOn}: {asset.returnNote}
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <HandoverButton requestId={asset.id} tag={asset.tag} label="Handover form" />
+          {asset.returnStatus === "requested" ? (
+            <Badge variant="outline" className="border-gold/60 text-gold">
+              Returned {asset.returnOn} — awaiting check
+            </Badge>
+          ) : (
+            <Button size="sm" variant="outline" onClick={onReturn}>
+              <Undo2 className="h-4 w-4" /> Return asset
+            </Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   );

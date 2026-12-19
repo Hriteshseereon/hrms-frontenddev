@@ -1,5 +1,6 @@
 // Adapter between the Leave Approvals API (src/api/leave_approval.js) and the Leave Applications screen.
 import { Leave_approval_manager, Leave_approval_hr } from "@/api/leave_approval";
+import { approvalStepsOf, clubbingFromApi, mergeClubbed } from "@/features/leave/data/leaveRequestAdapter";
 
 const PAGE_SIZE = 100;
 
@@ -47,6 +48,10 @@ export const fromApproval = (r = {}, level = "manager") => {
     decisionReason: r.decision_reason ?? "",
     decidedOn: r.decided_on ? String(r.decided_on).slice(0, 10) : "",
     appliedOn: r.applied_on ?? "",
+    // First and final approval apart: each step's own approver, decision, date and remark.
+    approvalSteps: approvalStepsOf(r.approval_steps),
+    // one part of a clubbed leave (CL + EL + LOP): the server decides every part together
+    clubbing: clubbingFromApi(r.clubbing),
     canApprove: Boolean(r.actions?.can_approve),
     canReject: Boolean(r.actions?.can_reject),
     actionMessage: r.actions?.message ?? "",
@@ -102,7 +107,7 @@ export async function listLeaveApprovals(params = {}) {
   const nMgr = add(mgr, "manager");
   const nHr = add(hr, "hr");
 
-  const items = [...rows.values()].sort((a, b) => String(b.appliedOn).localeCompare(String(a.appliedOn)) || String(b.id).localeCompare(String(a.id)));
+  const items = mergeClubbed([...rows.values()]).sort((a, b) => String(b.appliedOn).localeCompare(String(a.appliedOn)) || String(b.id).localeCompare(String(a.id)));
   if (import.meta.env.DEV) {
     debugApprovalCaller(
       `manager list: ${mgr.status === "fulfilled" ? `${nMgr} item(s)` : denied(mgr) ? "403 (not a manager)" : "failed"}; ` +
