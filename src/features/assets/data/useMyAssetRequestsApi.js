@@ -42,7 +42,13 @@ const toRequest = (r) => ({
 
 export function useMyAssetRequestsApi() {
   const signedIn = useSessionStore((s) => s.isAuthenticated);
-  const [state, setState] = useState({ requests: [], types: [], loading: signedIn, error: "" });
+  const [state, setState] = useState({
+    requests: [],
+    types: [],
+    noticeMessage: "", // set while the employee is in the notice period: no new asset requests
+    loading: signedIn,
+    error: "",
+  });
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
@@ -55,6 +61,7 @@ export function useMyAssetRequestsApi() {
           setState({
             requests: mine.items.map(toRequest),
             types: types.asset_types,
+            noticeMessage: types.on_notice ? (types.notice_message ?? "You are in your notice period, so you cannot request new assets.") : "",
             loading: false,
             error: "",
           });
