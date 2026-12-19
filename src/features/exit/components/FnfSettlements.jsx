@@ -704,6 +704,11 @@ function FnfForm({ id, onClose, onChanged }) {
             {open && form.actions.can_settle && (
               <section className="space-y-3 rounded-lg border p-4">
                 <h3 className="font-semibold">Settle</h3>
+                <p className="text-muted-foreground text-xs">
+                  The employee&apos;s access (login and sessions) ends on the last working day,{" "}
+                  {formatDate(form.last_working_day)}, once this is settled. If that day has already
+                  come, it ends as soon as you settle.
+                </p>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label className="text-muted-foreground text-xs font-medium">
