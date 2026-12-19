@@ -1,5 +1,5 @@
 // What the Asset Lifecycle page needs from the server-side assignment flow: whether to show the approvals tab (the
-// user holds a step of the flow, or may assign assets) and how many requests wait for the user.
+// user holds a step of the flow, or may assign assets) and how many requests and returns wait for the user.
 import { useEffect, useState } from "react";
 import { assetAssignmentApi, assetFlowApi } from "@/api/assetAssignmentApi";
 
@@ -20,7 +20,9 @@ export function useAssignmentState(signedIn, refreshKey) {
         if (!alive) return;
         setState({
           canView: Boolean(flow.my_steps?.length || list.can_request),
-          toApprove: list.items.filter((r) => r.actions.can_approve).length,
+          toApprove:
+            list.items.filter((r) => r.actions.can_approve).length +
+            (list.return_requests ?? 0),
         });
       })
       // No Assets module or no access: the page works without the approvals tab.

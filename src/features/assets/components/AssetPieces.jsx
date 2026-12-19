@@ -93,6 +93,7 @@ export const assetStatusTone = {
   "Under Maintenance": "bg-gold/15 text-gold border-gold/40",
   Retired: "bg-destructive/10 text-destructive border-destructive/20",
   Lost: "bg-destructive/10 text-destructive border-destructive/20",
+  Damaged: "bg-destructive/10 text-destructive border-destructive/20",
   Pending: "bg-gold/15 text-gold border-gold/40",
   Approved: "bg-primary/10 text-primary border-primary/20",
   Rejected: "bg-destructive/10 text-destructive border-destructive/20",

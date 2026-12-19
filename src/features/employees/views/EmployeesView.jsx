@@ -1147,13 +1147,16 @@ function DepartmentPersonRow({
   noneLabel,
   hint,
   emptyHint,
+  required,
 }) {
   return (
     <FieldRow>
       <Field label={departmentLabel}>
         <Select
           value={departmentId || "none"}
-          onValueChange={(val) => onDepartmentChange(val === "none" ? "" : val)}
+          // The real "no department" choice arrives as "none". An empty string is Radix resetting a value whose option
+          // has not mounted yet; acting on it wiped the saved department and person when Edit opened.
+          onValueChange={(val) => val && onDepartmentChange(val === "none" ? "" : val)}
         >
           <SelectTrigger aria-label={departmentLabel}>
             <SelectValue placeholder="Select department" />
@@ -1168,8 +1171,8 @@ function DepartmentPersonRow({
           </SelectContent>
         </Select>
       </Field>
-      <Field label={label} field={field}>
-        <Select value={value || "none"} onValueChange={(val) => onChange(val === "none" ? "" : val)}>
+      <Field label={label} field={field} required={required}>
+        <Select value={value || "none"} onValueChange={(val) => val && onChange(val === "none" ? "" : val)}>
           <SelectTrigger aria-label={label}>
             <SelectValue />
           </SelectTrigger>
@@ -1927,15 +1930,48 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
 
   // On edit the saved person stays listed until the filter is changed, even when they are outside it,
   // so opening or saving the form never silently drops them.
-  const pickerOptions = (rows, savedId, untouched) => {
+  // The name comes from the employee record itself (manager_name / hr_partner_name / hod_name), so the saved person
+  // shows even when the company staff list or the department list has not loaded.
+  const pickerOptions = (rows, savedId, current, savedName) => {
     const list = rows.filter((e) => e.id !== employee?.id);
+    // The chosen person always stays in the list: a Select whose value has no matching option is reset to empty
+    // by Radix, which is what used to blank these boxes while the department's people were still loading.
     const saved =
-      untouched && savedId && !list.some((e) => e.id === savedId) && staff.find((e) => e.id === savedId);
+      savedId &&
+      current === savedId &&
+      !list.some((e) => e.id === savedId) &&
+      (staff.find((e) => e.id === savedId) || (savedName ? { id: savedId, first_name: savedName } : null));
     return saved ? [saved, ...list] : list;
   };
-  const managerOptions = pickerOptions(managerStaff.rows, employee?.manager_id, managerDeptPick === null);
-  const hrOptions = pickerOptions(hrStaff.rows, employee?.hr_partner_id, hrDeptPick === null);
-  const hodOptions = pickerOptions(hodStaff.rows, employee?.hod_id, hodDeptPick === null);
+  const managerOptions = pickerOptions(managerStaff.rows, employee?.manager_id, managerId, employee?.manager_name);
+  const hrOptions = pickerOptions(hrStaff.rows, employee?.hr_partner_id, hrId, employee?.hr_partner_name);
+  const hodOptions = pickerOptions(hodStaff.rows, employee?.hod_id, hodId, employee?.hod_name);
+
+  // Edit: when the saved person is not in the company staff list, read their record to find their department,
+  // so the department box above the picker is filled in as well.
+  useEffect(() => {
+    if (!isEdit || !departments.length) return undefined;
+    let alive = true;
+    [
+      [employee.manager_id, managerDeptPick, setManagerDeptPick],
+      [employee.hr_partner_id, hrDeptPick, setHrDeptPick],
+      [employee.hod_id, hodDeptPick, setHodDeptPick],
+    ].forEach(([personId, pick, setPick]) => {
+      if (!personId || pick !== null || departmentOf(personId)) return;
+      getEmployeeById(personId)
+        .then((p) => {
+          const match = departments.find(
+            (d) => String(d.id) === String(p.department_id) || d.name === p.department,
+          );
+          if (alive && match) setPick((cur) => cur ?? String(match.id));
+        })
+        .catch((err) => console.warn("Could not load the saved person's department:", err));
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit, departments, staff]);
 
   // Another company has other departments and people: start the three pickers over.
   const pickerCompanyRef = useRef(pickerCompanyId);
@@ -2147,6 +2183,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
     if (isSuperAdmin && placementMode === "company" && !isUuid(selectedCompanyId)) {
       missing.push("Company");
     }
+    if (!isEdit && !isUuid(managerId)) missing.push("Reporting manager");
     if (missing.length) {
       toast.error(`Complete the required fields: ${missing.join(", ")}`);
       setTab(
@@ -3710,8 +3747,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                 </Field>
               </FieldRow>
               <DepartmentPersonRow
-                label="Reporting Manager (Optional)"
+                label="Reporting Manager"
                 field="manager_id"
+                required={!isEdit}
                 departmentLabel="Reporting Manager Department"
                 departments={departments}
                 departmentId={managerDeptId}

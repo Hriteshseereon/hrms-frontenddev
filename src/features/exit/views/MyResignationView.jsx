@@ -167,9 +167,13 @@ function MyResignation() {
           <CardContent className="p-6 text-sm">
             <div className="font-semibold">No resignation in progress</div>
             <p className="text-muted-foreground mt-1">
-              Your reporting manager is{" "}
-              <b className="text-foreground">{manager?.name ?? "your reporting manager"}</b>. When
-              you apply, HR may open a retention discussion before the exit proceeds; if you
+              {manager ? (
+                <>
+                  Your reporting manager is <b className="text-foreground">{manager.name}</b>.{" "}
+                </>
+              ) : null}
+              Your resignation goes through the approval steps saved in the Career &amp; Exit flow,
+              whatever your position, and you cannot approve your own. When you apply, HR may open a retention discussion before the exit proceeds; if you
               complete the exit and return within the continuity window, your original joining date
               is kept.
             </p>

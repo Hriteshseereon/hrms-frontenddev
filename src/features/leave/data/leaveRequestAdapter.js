@@ -100,13 +100,43 @@ export const fromApi = (r = {}) => {
 
     attachment: docNames[0] ?? "",
     documents: docNames,
+    // Name + link of each supporting document, so it can be opened.
+    files: docs
+      .map((d) => ({ name: d?.document_name ?? d?.name ?? "", url: d?.file_url ?? "" }))
+      .filter((f) => f.name),
 
     canCancel: Boolean(r.actions?.can_cancel),
+
+    // Where each approval step stands: approved / rejected (by whom, when), pending, or skipped. Empty from a server
+    // that does not send `approval_steps` yet.
+    approvalSteps: approvalStepsOf(r.approval_steps),
 
     // Set when this request is one part of a clubbed leave (CL + EL + LOP).
     ...clubbingFields(r.clubbing),
   };
 };
+
+/**
+ * A request's `approval_steps`: each step's own outcome, who approved or rejected it ("you" in the approvals lists),
+ * when, and their remark; a pending step names who it is pending with (any one of them decides it).
+ */
+export const approvalStepsOf = (steps) =>
+  (Array.isArray(steps) ? steps : []).map((s) => ({
+    key: s?.key ?? "",
+    label: s?.label ?? "",
+    status: s?.status ?? "",
+    by: s?.decided_by ?? "",
+    on: s?.decided_on ?? "",
+    remarks: s?.remarks ?? "",
+    pendingWith: Array.isArray(s?.pending_with) ? s.pending_with.filter(Boolean) : [],
+    byYou: Boolean(s?.by_you),
+  }));
+
+/** "A", "A or B", "A, B or C". */
+export const namesText = (names = []) =>
+  names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -163,6 +193,8 @@ export async function loadMyClubbing() {
     lopUsed: num(d.lop_used),
     lopPending: num(d.lop_pending),
     lopAvailable: d.lop_available !== false,
+    // the unpaid type extra days go to: Loss of Pay, or the company's Leave Without Pay
+    lopLeaveType: d.lop_leave_type ?? "",
   };
 }
 
@@ -186,6 +218,11 @@ export async function previewLeaveClubbing({ leaveType, from, to, dayPart }) {
     summary: d.summary ?? "",
     lopDays: num(d.lop_days),
     parts: (Array.isArray(d.parts) ? d.parts : []).map(clubbingPart),
+    // false when these dates cannot be applied for; `message` says why (shown as a note, not an error)
+    canApply: d.can_apply !== false,
+    // more days at a time than the type allows: fine with a supporting document, so the form asks for one
+    needsDocument: Boolean(d.needs_document),
+    message: d.message ?? "",
   };
 }
 
@@ -194,14 +231,68 @@ export async function previewLeaveClubbing({ leaveType, from, to, dayPart }) {
  * Fetch logged-in employee's own leave requests.
  */
 export async function listMyLeaveRequests() {
-  const res = await Employee_leaveRequest.getAll({
-    page: 1,
-    page_size: PAGE_SIZE,
-  });
+  // Every page (newest first), up to 1,000 requests.
+  const all = [];
+  for (let page = 1; page <= 10; page += 1) {
+    const res = await Employee_leaveRequest.getAll({ page, page_size: PAGE_SIZE });
+    const items = readItems(res);
+    all.push(...items);
+    const body = unwrap(res);
+    if (!body?.has_next || items.length < PAGE_SIZE) break;
+  }
 
-  return readItems(res)
-    .filter((r) => r && typeof r === "object")
-    .map(fromApi);
+  return mergeClubbed(all.filter((r) => r && typeof r === "object").map(fromApi));
+}
+
+/**
+ * A clubbed leave (e.g. 3 CL + 2 EL + 1 LOP) is stored as one request per leave type, but it is one leave: the server
+ * approves, rejects, withdraws and cancels all its parts together. Its parts are shown as one row: the whole leave's
+ * type, dates and days, with `clubParts` listing each part. Parts that no longer share a status (decided one by one
+ * before parts moved together) stay separate rows.
+ */
+export function mergeClubbed(rows) {
+  const groups = new Map();
+  const out = [];
+  for (const r of rows) {
+    const parts = r?.clubbing?.parts ?? [];
+    const key = parts.length > 1 ? parts[0].requestId : "";
+    if (!key) {
+      out.push(r);
+      continue;
+    }
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      out.push({ __group: key });
+    }
+    groups.get(key).push(r);
+  }
+  return out.flatMap((r) => {
+    if (!r.__group) return [r];
+    const rows_ = groups.get(r.__group);
+    if (new Set(rows_.map((x) => x.status)).size > 1) return rows_;
+    const c = rows_[0].clubbing;
+    // the copy someone can act on (approve / reject / withdraw) carries the actions for the whole leave
+    const lead = rows_.find((x) => x.canApprove || x.canReject || x.canCancel) ?? rows_[0];
+    const dates = c.parts
+      .flatMap((p) => [p.from, p.to])
+      .filter(Boolean)
+      .sort();
+    return [
+      {
+        ...lead,
+        id: c.parts[0].requestId || lead.id,
+        // every leave type of the leave, e.g. "Casual Leave + Earned Leave + Leave Without Pay"
+        leaveType:
+          [...new Set(c.parts.map((p) => p.leaveType).filter(Boolean))].join(" + ") ||
+          c.requestedLeaveType ||
+          lead.leaveType,
+        from: dates[0] ?? lead.from,
+        to: dates[dates.length - 1] ?? lead.to,
+        days: c.totalDays,
+        clubParts: c.parts,
+      },
+    ];
+  });
 }
 
 /**
@@ -284,6 +375,7 @@ export async function loadTeamMembers() {
 
         department: o?.department ?? "",
         designation: o?.designation ?? "",
+        workEmail: o?.work_email ?? "",
       };
     })
     .filter((o) => o.name);
