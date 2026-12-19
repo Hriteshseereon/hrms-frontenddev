@@ -375,6 +375,7 @@ export async function loadTeamMembers() {
 
         department: o?.department ?? "",
         designation: o?.designation ?? "",
+        workEmail: o?.work_email ?? "",
       };
     })
     .filter((o) => o.name);

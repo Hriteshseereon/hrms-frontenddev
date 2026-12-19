@@ -2669,7 +2669,7 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
         confirmLabel="Deactivate"
         onConfirm={confirmDeactivateLeaveType}
       />
-      {showLeave && <LeavePolicyCard gate={gate} />}
+      {/* {showLeave && <LeavePolicyCard gate={gate} />} */}
       {showLeave && (
         <Card className="shadow-card">
           <CardContent className="p-5">
@@ -2679,8 +2679,8 @@ export function LeaveMasterTab({ section = "both", screen } = {}) {
                   <CalendarDays className="text-primary h-4 w-4" /> Leave master
                 </div>
                 <div className="text-muted-foreground text-xs">
-                  Annual entitlement is credited pro-rata each quarter. Comp-off validity, clubbing
-                  and encashment rules live here.
+                  Annual entitlement is credited pro-rata each quarter.clubbing
+                  rules live here.
                 </div>
               </div>
               {gate.can("Create") && leaveStatus === "ready" && missingDefaults.length > 0 && (
