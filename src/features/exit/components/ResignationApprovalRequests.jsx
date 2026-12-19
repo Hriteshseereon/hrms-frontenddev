@@ -219,10 +219,25 @@ export function ActionDialog({ row, action, onClose, onDone }) {
           </div>
         )}
 
+        {!mail && sendsMail && row.letter && (
+          <p className="text-muted-foreground text-xs">
+            Resignation letter:{" "}
+            <button
+              type="button"
+              className="text-primary break-all underline"
+              onClick={() =>
+                openResignationLetter(row.id).catch(() => toast.error("Could not open the letter."))
+              }
+            >
+              {row.letter.name || "View letter"}
+            </button>
+          </p>
+        )}
+
         {!mail && (
           <div className="space-y-1.5">
             <Label className="text-muted-foreground text-xs font-medium">
-              Remarks {config.remarksRequired && <span className="text-destructive">*</span>}
+              Remarks{config.remarksRequired && <span className="text-destructive">*</span>}
             </Label>
             <Textarea
               rows={3}
