@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { OrgSidebar } from "@/components/layout/OrgSidebar";
 import { EmpSidebar } from "@/components/layout/EmpSidebar";
 import { OrgTopbar } from "@/components/layout/OrgTopbar";
-// import { AIAssistant } from "@/components/layout/AIAssistant"; // chatbot disabled for now
+import { AgentLauncher } from "@/features/ai-agent/components/AgentLauncher";
 import { AccessDenied } from "@/components/common/AccessDenied";
 import {
   canOpenPath,
@@ -109,7 +109,7 @@ function OrgShell({ children }) {
         </main>
       </div>
       <GlobalCompanyPicker />
-      {/* chatbot disabled for now: <AIAssistant /> */}
+      <AgentLauncher />
     </div>
   );
 }

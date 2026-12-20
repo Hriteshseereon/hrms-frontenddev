@@ -29,7 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-// import { AIAssistant } from "@/components/layout/AIAssistant"; // chatbot disabled for now
+import { AgentLauncher } from "@/features/ai-agent/components/AgentLauncher";
 import { cn } from "@/lib/utils";
 import { initials } from "@/features/employees/data/employee-directory";
 import {
@@ -270,7 +270,7 @@ function HelpdeskShell({ children }) {
           <>{children}</>
         </main>
       </div>
-      {/* chatbot disabled for now: <AIAssistant /> */}
+      <AgentLauncher />
     </div>
   );
 }
