@@ -630,6 +630,11 @@ function ResignationForm({ onSubmitted }) {
       .catch(() => {});
   }, []);
   const letterError = validateLetter(letter);
+  // shown under the note as soon as the employee starts typing
+  const noteError =
+    description && description.trim().length <= 10
+      ? "Resignation note must be more than 10 characters."
+      : "";
   const valid =
     reason && description.trim().length > 10 && lwd && lwd >= todayISO() && !letterError;
 
@@ -707,7 +712,9 @@ function ResignationForm({ onSubmitted }) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Share the context of your decision and your handover plan…"
+              aria-invalid={!!noteError}
             />
+            {noteError && <p className="text-destructive text-xs">{noteError}</p>}
           </div>
 
           <div className="space-y-1.5">

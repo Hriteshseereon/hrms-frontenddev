@@ -18,6 +18,7 @@ import {
   RotateCcw,
   History,
   LockKeyhole,
+  Pencil,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -35,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { exportCsv } from "@/lib/export-utils";
+import { exportXlsx } from "@/lib/export-utils";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { attendanceSheetApi } from "@/api/attendanceApi";
@@ -292,9 +293,9 @@ export function AttendanceSheetUploadTab() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
-  // Action only holds History / Revert of edited rows, so it shows only when a row on this page has edits.
-  const showAction =
-    mayEdit && updatedView && (Boolean(editing) || visible.some((r) => r.history.length > 0 || r.corrected));
+  // Action (Edit, History, Revert) belongs to the updated table only. A month locked for payroll keeps the
+  // column but offers nothing to change.
+  const showAction = canEdit && updatedView;
 
   const uploadRange = uploadPeriod ? uploadWindow(uploadPeriod, uploadDate, uploadTo) : null;
   const weekProblem =
@@ -470,8 +471,9 @@ export function AttendanceSheetUploadTab() {
   const historyRow = historyKey ? rows.find((r) => r.key === historyKey) : null;
 
   const downloadAttendance = () =>
-    exportCsv(
+    exportXlsx(
       `attendance-${day}`,
+      `Attendance ${day}`,
       ["Emp code", "Employee", "Date", "Original in", "Original out", "Revised in", "Revised out", "Hours", "Punch SNo", "Status", "Revised by", "Revised at", "Reason", "Versions"],
       rows.map((r) => [
         r.code,
@@ -489,7 +491,7 @@ export function AttendanceSheetUploadTab() {
         r.corrected ? (r.history[r.history.length - 1].reason ?? "") : "",
         r.history.length + 1,
       ]),
-    );
+    ).catch(() => toast.error("Could not create the Excel file."));
 
   const reset = () => {
     setCorrections({});
@@ -930,12 +932,37 @@ export function AttendanceSheetUploadTab() {
                             </div>
                           ) : (
                             <div className="flex items-center gap-1">
+                              {dayLocked ? (
+                                <span
+                                  className="text-muted-foreground inline-flex items-center gap-1 text-xs"
+                                  title="Attendance for this month is locked for payroll"
+                                >
+                                  <LockKeyhole className="h-3.5 w-3.5" /> Locked
+                                </span>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-8"
+                                  title="Change the punch in / punch out time of this row"
+                                  onClick={() =>
+                                    setEditing({
+                                      key: r.key,
+                                      inTime: r.inTime || "",
+                                      outTime: r.outTime || "",
+                                      reason: "",
+                                    })
+                                  }
+                                >
+                                  <Pencil className="h-3.5 w-3.5" /> Edit
+                                </Button>
+                              )}
                               {r.history.length > 0 && (
                                 <Button size="sm" variant="ghost" className="h-8" onClick={() => setHistoryKey(r.key)}>
                                   <History className="h-3.5 w-3.5" /> History
                                 </Button>
                               )}
-                              {r.corrected && (
+                              {r.corrected && !dayLocked && (
                                 <Button
                                   size="sm"
                                   variant="ghost"

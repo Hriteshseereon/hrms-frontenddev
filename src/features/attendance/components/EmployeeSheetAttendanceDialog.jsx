@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { exportCsv } from "@/lib/export-utils";
+import { exportXlsx } from "@/lib/export-utils";
 import { attendanceSheetApi, attendanceApi, employeeAttendanceApi } from "@/api/attendanceApi";
 import { DAY_STATUS, displayDate, hoursLabel } from "@/features/attendance/data/punch-sheet";
 import { formatAmPm } from "@/components/common/AmPmTimeInput";
@@ -180,8 +180,9 @@ export function EmployeeSheetAttendanceDialog({ employee, day, view, onClose }) 
   const who = data?.employee;
 
   const download = () =>
-    exportCsv(
+    exportXlsx(
       `attendance-${employee.code}-${from}-to-${to}-${view}`,
+      `Attendance ${employee.code}`,
       ["Emp code", "Employee", "Date", "Day", "Shift", "Punch in", "Punch out", "Hours", "All punches", "Location", "Status", "Edited", "Reason"],
       lines.map((r) => [
         employee.code,
