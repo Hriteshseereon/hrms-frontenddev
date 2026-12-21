@@ -291,8 +291,14 @@ function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged 
                   <span>Annual CTC</span>
                   <span className="tabular-nums">{money(line.salary_structure.annual_ctc)}</span>
                 </div>
+                <div className="flex justify-between py-1 font-semibold">
+                  <span>Monthly CTC</span>
+                  <span className="tabular-nums">
+                    {money(Number(line.salary_structure.annual_ctc ?? 0) / 12)}
+                  </span>
+                </div>
                 <div className="text-muted-foreground text-xs">
-                  Employer configuration (taken off the annual CTC for the year)
+                  Exclusions of the employee configuration (taken off the monthly CTC)
                 </div>
                 {(line.salary_structure.employer ?? []).length === 0 && (
                   <div className="text-muted-foreground py-1">—</div>
@@ -305,24 +311,18 @@ function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged 
                     </span>
                     <span className="tabular-nums">
                       {c.section === "Exclusion" ? "− " : "+ "}
-                      {money(c.annual_amount)} / year
+                      {money(Number(c.annual_amount ?? 0) / 12)}
                     </span>
                   </div>
                 ))}
                 <div className="border-border flex justify-between border-t py-1 font-semibold">
-                  <span>Employee CTC / year</span>
-                  <span className="tabular-nums">
-                    {money(line.salary_structure.employee_ctc_annual)}
-                  </span>
-                </div>
-                <div className="flex justify-between py-1 font-semibold">
-                  <span>Employee CTC / month</span>
+                  <span>Gross salary / month</span>
                   <span className="tabular-nums">
                     {money(line.salary_structure.employee_ctc_monthly)}
                   </span>
                 </div>
                 <div className="text-muted-foreground text-xs">
-                  The employee configuration is worked out on this monthly amount: its inclusions are
+                  This monthly gross is split into the inclusions of the employee configuration:
                   the earnings below and its exclusions are deducted. Full-month net pay{" "}
                   <b className="text-foreground">{money(line.salary_structure.monthly_net)}</b>, before
                   loss of pay and other deductions.

@@ -703,6 +703,7 @@ const SALARY_FALLBACK_OPTIONS = {
     "Fixed yearly",
     "Fixed daily",
     "Balancing",
+    "Monthly CTC - Gross",
   ],
   templates: [],
 };
@@ -710,8 +711,8 @@ const SALARY_FALLBACK_OPTIONS = {
 const salaryComponentFromApi = (c) => ({
   code: c.code ?? undefined,
   label: c.label,
-  // a row that does not say is an employer row when it is an Exclusion
-  configuration: c.configuration ?? (c.section === "Exclusion" ? "Employer" : "Employee"),
+  // a row that does not say is an employee row
+  configuration: c.configuration ?? "Employee",
   section: c.section,
   basis: c.basis,
   value: Number(c.value ?? 0),
@@ -786,21 +787,56 @@ const salaryValueText = (c) =>
       ? `${inr(c.value)} / day`
       : c.basis === "Balancing"
         ? "residual"
+        : c.basis === "Monthly CTC - Gross"
+          ? "CTC − gross"
         : `${c.value} %`;
 
-// One pay grade holds two configurations. The employer one works on the actual CTC and leaves the employee
-// CTC; the employee one works on that employee CTC. In both, a component is an Inclusion (its amount is added)
-// or an Exclusion (its amount is deducted).
+// One pay grade holds two configurations, and every component is an Inclusion or an Exclusion:
+//   Employee exclusion (PF, bonus, medical) -> taken off the monthly CTC; what is left is the gross salary
+//   Employee inclusion (Basic, HRA, ...)     -> a part of the gross salary
+//   Employer exclusion (EPS, EPF)            -> deducted from the gross salary; what is left is the net amount
+//   Employer inclusion                       -> added to the monthly CTC
 const SALARY_GROUPS = [
-  {
-    configuration: "Employer",
-    title: "Employer configuration",
-    hint: "Works on the annual CTC, once for the year: exclusions are deducted from it, inclusions are added. What is left is the employee CTC.",
-  },
   {
     configuration: "Employee",
     title: "Employee configuration",
-    hint: "Calculated on a month of the employee CTC: inclusions are added to the pay, exclusions are deducted. What is left is the monthly net amount.",
+    hint: "Exclusions (PF, bonus, medical) are taken off the monthly CTC, and what is left is the gross salary. Inclusions (Basic, HRA, allowances) are the parts of that gross salary.",
+  },
+  {
+    configuration: "Employer",
+    title: "Employer configuration",
+    hint: "Exclusions (EPS, EPF) are deducted from the gross salary. What is left is the monthly net amount.",
+  },
+];
+// whether a component works on the monthly CTC, before the gross salary
+const salaryOffCtc = (c) => (c.configuration === "Employer") !== (c.section === "Exclusion");
+// the structure as it is worked out, top to bottom
+const SALARY_VIEW = [
+  {
+    key: "ctc",
+    title: "Employee configuration — exclusions",
+    hint: "Taken off the monthly CTC. What is left is the gross salary.",
+    match: salaryOffCtc,
+    totals: (bk) => [
+      ["gross-left", "Gross salary / month (monthly CTC − the exclusions above)", bk?.employeeCtcMonthly],
+    ],
+  },
+  {
+    key: "pay",
+    title: "Employee configuration — inclusions",
+    hint: "The parts of the gross salary.",
+    match: (c) => c.configuration !== "Employer" && c.section !== "Exclusion",
+    totals: (bk) => [["gross", "Monthly gross (inclusions)", bk?.monthlyGross]],
+  },
+  {
+    key: "ded",
+    title: "Employer configuration — exclusions",
+    hint: "Deducted from the gross salary. What is left is the monthly net amount.",
+    match: (c) => c.configuration === "Employer" && c.section === "Exclusion",
+    totals: (bk) => [
+      ["ded", "Deducted from the gross salary", bk?.monthlyDeductions],
+      ["net", "Monthly net amount (gross salary − the deductions above)", bk?.monthlyNet],
+    ],
   },
 ];
 const SALARY_SECTIONS = ["Inclusion", "Exclusion"];
@@ -1072,7 +1108,7 @@ export function SalaryConfigTab({ screen } = {}) {
               <div className="text-muted-foreground text-xs">
                 Each grade has an employer and an employee configuration, and every component of
                 either is an inclusion (added) or an exclusion (deducted). The employer
-                configuration is taken off the annual CTC for the year; the employee one is calculated monthly on the CTC that is left. Enter a CTC to see every component computed.
+                exclusions of the employee configuration (PF, bonus, medical) are taken off the monthly CTC (annual CTC ÷ 12) and what is left is the gross salary; the exclusions of the employer configuration (EPS, EPF) are deducted from that gross salary. Enter a CTC to see every component computed.
               </div>
             </div>
             <div className="ml-auto flex w-full min-w-0 flex-wrap gap-2 sm:w-auto">
@@ -1164,13 +1200,20 @@ export function SalaryConfigTab({ screen } = {}) {
                         {bk?.annualCtc != null ? inr(bk.annualCtc) : "—"}
                       </td>
                     </tr>
-                    {SALARY_GROUPS.flatMap((g) => {
+                    <tr className="text-xs font-semibold">
+                      <td className="p-2" colSpan={5}>
+                        Monthly CTC (annual CTC ÷ 12)
+                      </td>
+                      <td className="p-2 text-right tabular-nums">
+                        {bk?.annualCtc != null ? inr(bk.annualCtc / 12) : "—"}
+                      </td>
+                    </tr>
+                    {SALARY_VIEW.flatMap((g) => {
                       const rows = s.components
                         .map((c, i) => ({ c, i }))
-                        .filter((x) => x.c.configuration === g.configuration);
-                      const employer = g.configuration === "Employer";
+                        .filter((x) => g.match(x.c));
                       const totalRow = (key, label, value) => (
-                        <tr key={`${g.configuration}-${key}`} className="text-xs font-semibold">
+                        <tr key={`${g.key}-${key}`} className="text-xs font-semibold">
                           <td className="p-2" colSpan={5}>
                             {label}
                           </td>
@@ -1180,7 +1223,7 @@ export function SalaryConfigTab({ screen } = {}) {
                         </tr>
                       );
                       return [
-                        <tr key={`${g.configuration}-head`} className="bg-muted/30">
+                        <tr key={`${g.key}-head`} className="bg-muted/30">
                           <td className="p-2" colSpan={6}>
                             <span className="text-foreground text-xs font-semibold">{g.title}</span>
                             <span className="text-muted-foreground ml-2 text-xs">{g.hint}</span>
@@ -1189,7 +1232,7 @@ export function SalaryConfigTab({ screen } = {}) {
                         ...(rows.length
                           ? rows.map(({ c, i }) => (
                               <tr
-                                key={`${g.configuration}-${c.code ?? i}`}
+                                key={`${g.key}-${c.code ?? i}`}
                                 className={clickableRow}
                                 onClick={() => setCompDetail(i)}
                               >
@@ -1216,45 +1259,19 @@ export function SalaryConfigTab({ screen } = {}) {
                                 <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
                                 <td className="text-foreground p-2 text-right tabular-nums">
                                   {bk
-                                    ? `${c.section === "Exclusion" ? "− " : "+ "}${
-                                        employer
-                                          ? `${inr(bk.annual[i] ?? 0)} / year`
-                                          : inr(bk.monthly[i] ?? 0)
-                                      }`
+                                    ? `${c.section === "Exclusion" ? "− " : "+ "}${inr(bk.monthly[i] ?? 0)}`
                                     : "—"}
                                 </td>
                               </tr>
                             ))
                           : [
-                              <tr key={`${g.configuration}-none`}>
+                              <tr key={`${g.key}-none`}>
                                 <td className="text-muted-foreground p-2 text-xs" colSpan={6}>
-                                  No {g.configuration.toLowerCase()} component. Add one with Edit
-                                  structure.
+                                  No component here. Add one with Edit structure.
                                 </td>
                               </tr>,
                             ]),
-                        ...(employer
-                          ? [
-                              totalRow(
-                                "ctc-year",
-                                "Employee CTC / year (annual CTC − exclusions + inclusions)",
-                                bk?.employeeCtcAnnual,
-                              ),
-                              totalRow(
-                                "ctc",
-                                "Employee CTC / month (employee CTC of the year ÷ 12)",
-                                bk?.employeeCtcMonthly,
-                              ),
-                            ]
-                          : [
-                              totalRow("gross", "Monthly gross (inclusions)", bk?.monthlyGross),
-                              totalRow("ded", "Deductions (exclusions)", bk?.monthlyDeductions),
-                              totalRow(
-                                "net",
-                                "Monthly net amount (inclusions − exclusions)",
-                                bk?.monthlyNet,
-                              ),
-                            ]),
+                        ...g.totals(bk).map(([key, label, value]) => totalRow(key, label, value)),
                       ];
                     })}
                   </tbody>
@@ -1287,33 +1304,56 @@ export function SalaryConfigTab({ screen } = {}) {
                       <b>{bk?.annualCtc != null ? inr(bk.annualCtc) : "—"}</b>
                     </div>
                     <div className="flex justify-between">
-                      <span>Employer components / year</span>
-                      <b>{bk ? `− ${inr(bk.employerAnnual)}` : "—"}</b>
+                      <span>Monthly CTC</span>
+                      <b>{bk?.annualCtc != null ? inr(bk.annualCtc / 12) : "—"}</b>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Employee CTC / year</span>
-                      <b>{bk?.employeeCtcAnnual != null ? inr(bk.employeeCtcAnnual) : "—"}</b>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Employee CTC / month</span>
-                      <b>{bk?.employeeCtcMonthly != null ? inr(bk.employeeCtcMonthly) : "—"}</b>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Basic</span>
-                      <b>{bk ? inr(bk.basic) : "—"}</b>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Monthly gross</span>
-                      <b>{bk ? inr(bk.monthlyGross) : "—"}</b>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Deductions / month</span>
-                      <b>{bk ? `− ${inr(bk.monthlyDeductions)}` : "—"}</b>
-                    </div>
-                    <div className="flex justify-between">
-                      <span>Monthly net amount</span>
-                      <b>{bk ? inr(bk.monthlyNet) : "—"}</b>
-                    </div>
+                    {/* every amount, in the order it is worked out */}
+                    {SALARY_VIEW.map((g) => {
+                      const rows = s.components
+                        .map((c, i) => ({ c, i }))
+                        .filter((x) => g.match(x.c));
+                      const sign = (c) =>
+                        g.key === "pay" ? "" : c.section === "Exclusion" ? "− " : "+ ";
+                      return (
+                        <div key={g.key} className="border-border space-y-1 border-t pt-1">
+                          {rows.map(({ c, i }) => (
+                            <div key={i} className="text-muted-foreground flex justify-between">
+                              <span>
+                                {sign(c)}
+                                {c.label}
+                              </span>
+                              <span className="tabular-nums">
+                                {bk ? `${sign(c)}${inr(bk.monthly[i] ?? 0)}` : "—"}
+                              </span>
+                            </div>
+                          ))}
+                          {g.key === "ctc" && (
+                            <div className="flex justify-between">
+                              <span>Gross salary / month</span>
+                              <b>{bk?.employeeCtcMonthly != null ? inr(bk.employeeCtcMonthly) : "—"}</b>
+                            </div>
+                          )}
+                          {g.key === "pay" && (
+                            <div className="flex justify-between">
+                              <span>Total of the inclusions</span>
+                              <b>{bk ? inr(bk.monthlyGross) : "—"}</b>
+                            </div>
+                          )}
+                          {g.key === "ded" && (
+                            <>
+                              <div className="flex justify-between">
+                                <span>Deducted from the gross</span>
+                                <b>{bk ? `− ${inr(bk.monthlyDeductions)}` : "—"}</b>
+                              </div>
+                              <div className="flex justify-between">
+                                <span>Monthly net amount</span>
+                                <b>{bk ? inr(bk.monthlyNet) : "—"}</b>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                     <div className="flex justify-between">
                       <span>Daily rate ({s.workingDays} d)</span>
                       <b>{bk ? inr(bk.dailyRate) : "—"}</b>
@@ -1335,9 +1375,10 @@ export function SalaryConfigTab({ screen } = {}) {
           <DialogHeader>
             <DialogTitle>Salary structure — {draft?.grade || "New"}</DialogTitle>
             <DialogDescription>
-              Mark every component as an inclusion (added) or an exclusion (deducted). The employer
-              configuration works on the actual CTC; the employee configuration on the CTC that is
-              left, and its inclusions must leave room for the balancing component.
+              Mark every component as an inclusion (added) or an exclusion (deducted). Exclusions
+              of the employee configuration come off the monthly CTC and leave the gross salary; its
+              inclusions are the parts of that gross. Exclusions of the employer configuration are
+              deducted from the gross salary.
             </DialogDescription>
           </DialogHeader>
           {draft && (
@@ -1496,10 +1537,11 @@ export function SalaryConfigTab({ screen } = {}) {
                               .filter(
                                 (b) =>
                                   b === c.basis ||
-                                  (b === "Balancing"
+                                  (b === "Balancing" || b === "Monthly CTC - Gross"
                                     ? !employer && c.section === "Inclusion"
                                     : b === "Fixed yearly"
-                                      ? employer
+                                      ? // an amount for the whole year: only for a row taken off the CTC
+                                        salaryOffCtc(c)
                                       : b === "% of Gross"
                                         ? // an employee inclusion is itself part of the gross
                                           employer || c.section !== "Inclusion"
@@ -1516,7 +1558,7 @@ export function SalaryConfigTab({ screen } = {}) {
                           className="h-8"
                           type="number"
                           value={c.value}
-                          disabled={c.basis === "Balancing"}
+                          disabled={c.basis === "Balancing" || c.basis === "Monthly CTC - Gross"}
                           onChange={(e) => setComp(i, { value: Number(e.target.value) })}
                         />
                         <Input
@@ -1524,7 +1566,7 @@ export function SalaryConfigTab({ screen } = {}) {
                           type="number"
                           placeholder="cap"
                           value={c.cap ?? ""}
-                          disabled={c.basis === "Balancing"}
+                          disabled={c.basis === "Balancing" || c.basis === "Monthly CTC - Gross"}
                           onChange={(e) =>
                             setComp(i, { cap: e.target.value ? Number(e.target.value) : undefined })
                           }
@@ -1547,13 +1589,11 @@ export function SalaryConfigTab({ screen } = {}) {
                           {
                             label: "New component",
                             configuration: g.configuration,
-                            // the usual kind of each: an employer row is deducted from the CTC, an
+                            // the usual kind of each: an employer row is deducted from the gross, an
                             // employee row is added to the pay. Either can be switched on the row.
                             section: employer ? "Exclusion" : "Inclusion",
-                            // an employer amount is for the whole year
-                            basis: employer ? "Fixed yearly" : "Fixed monthly",
+                            basis: employer ? "% of Basic" : "Fixed monthly",
                             value: 0,
-                            // an employer component is not part of the employee's pay
                             taxable: !employer,
                             showOnPayslip: !employer,
                           },
@@ -1570,9 +1610,9 @@ export function SalaryConfigTab({ screen } = {}) {
                   <div className="text-destructive text-xs">{preview.error}</div>
                 ) : (
                   <div className="text-muted-foreground text-xs">
-                    At an annual CTC of {inr(Number(ctc) || 0)}: employer components{" "}
-                    <b className="text-foreground">{inr(preview.employer ?? 0)}</b> a year, employee
-                    CTC{" "}
+                    At an annual CTC of {inr(Number(ctc) || 0)}: taken off the monthly CTC{" "}
+                    <b className="text-foreground">{inr((preview.employer ?? 0) / 12)}</b>, gross
+                    salary{" "}
                     <b className="text-foreground">
                       {preview.employeeCtc != null ? inr(preview.employeeCtc) : "—"}
                     </b>{" "}
@@ -1648,9 +1688,7 @@ export function SalaryConfigTab({ screen } = {}) {
             employeeCategory: s.employeeCategory,
             annualCtc: inr(Number(ctc) || 0),
             monthlyAtCtc: bk
-              ? detail.configuration === "Employer"
-                ? `${inr(bk.annual[compDetail] ?? 0)} / year`
-                : inr(bk.monthly[compDetail] ?? 0)
+              ? inr(bk.monthly[compDetail] ?? 0)
               : "—",
           }}
           labels={{
