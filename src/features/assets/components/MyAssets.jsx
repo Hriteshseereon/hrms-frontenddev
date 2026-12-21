@@ -173,6 +173,12 @@ export function MyAssetsScreen() {
         </div>
       </div>
 
+      {server.signedIn && server.noticeMessage && (
+        <div className="border-gold/30 bg-gold/10 text-gold rounded-md border p-3 text-sm">
+          {server.noticeMessage} You can still return your assets and view the assets assigned to you.
+        </div>
+      )}
+
       {assigned.error && (
         <div className="text-destructive rounded-md border p-3 text-sm">{assigned.error}</div>
       )}
@@ -974,6 +980,9 @@ function RequestForm({ onDone, server }) {
           />
         </Field>
       </div>
+      {server.signedIn && server.noticeMessage && (
+        <div className="text-destructive text-sm font-medium">{server.noticeMessage}</div>
+      )}
       {error && <div className="text-destructive text-sm">{error}</div>}
       {server.signedIn && master.length === 0 && (
         <div className="text-destructive text-sm">
@@ -986,7 +995,11 @@ function RequestForm({ onDone, server }) {
         </Button>
         <Button
           disabled={
-            saving || !reason.trim() || !assetType || (!!neededBy && neededBy < todayLocal())
+            saving ||
+            !!(server.signedIn && server.noticeMessage) ||
+            !reason.trim() ||
+            !assetType ||
+            (!!neededBy && neededBy < todayLocal())
           }
           className="bg-gradient-emerald text-white"
           onClick={async () => {

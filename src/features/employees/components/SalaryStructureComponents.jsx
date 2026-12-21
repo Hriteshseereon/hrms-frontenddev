@@ -18,21 +18,33 @@ const valueText = (c) =>
         ? `${inr(c.value)} / day`
       : c.basis === "Balancing"
           ? "remaining amount"
+          : c.basis === "Monthly CTC - Gross"
+            ? "monthly CTC − gross"
           : `${Number(c.value)} ${c.basis}`;
 
-// The two configurations of a salary structure, as in Master Data → Salary configuration: the employer one
-// is taken off the annual CTC for the year, the employee one is worked out monthly on the CTC that is left.
-const configOf = (c) => c.configuration ?? (c.section === "Exclusion" ? "Employer" : "Employee");
+// The salary structure as it is worked out, as in Master Data → Salary configuration: the exclusions of the
+// employee configuration come off the monthly CTC and leave the gross salary, its inclusions are the parts of
+// that gross, and the exclusions of the employer configuration are deducted from the gross.
+const configOf = (c) => c.configuration ?? "Employee";
+const offCtc = (c) => (configOf(c) === "Employer") !== (c.section === "Exclusion");
 const GROUPS = [
   {
-    configuration: "Employer",
-    title: "Employer configuration",
-    hint: "Taken off the annual CTC for the year. What is left is the employee CTC.",
+    key: "ctc",
+    title: "Employee configuration — exclusions",
+    hint: "Taken off the monthly CTC. What is left is the gross salary.",
+    match: offCtc,
   },
   {
-    configuration: "Employee",
-    title: "Employee configuration",
-    hint: "Calculated on a month of the employee CTC. What is left is the monthly net pay.",
+    key: "pay",
+    title: "Employee configuration — inclusions",
+    hint: "The parts of the gross salary.",
+    match: (c) => configOf(c) !== "Employer" && c.section !== "Exclusion",
+  },
+  {
+    key: "ded",
+    title: "Employer configuration — exclusions",
+    hint: "Deducted from the gross salary. What is left is the monthly net pay.",
+    match: (c) => configOf(c) === "Employer" && c.section === "Exclusion",
   },
 ];
 
@@ -143,21 +155,22 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
         {state.loading && <Loader2 className="text-muted-foreground h-4 w-4 animate-spin" />}
       </div>
       {GROUPS.map((g) => {
-        const rows = shown.filter((c) => configOf(c) === g.configuration);
-        const employer = g.configuration === "Employer";
+        const rows = shown.filter(g.match);
         const bk = state.bk;
-        const totals = employer
-          ? [
-              ["Employee CTC / year", bk?.employee_ctc_annual],
-              ["Employee CTC / month", bk?.employee_ctc_monthly],
-            ]
-          : [
-              ["Monthly gross (inclusions)", bk?.monthly_gross],
-              ["Deductions (exclusions)", bk?.monthly_deductions],
-              ["Monthly net pay", bk?.monthly_net],
-            ];
+        const totals =
+          g.key === "ctc"
+            ? [
+                ["Monthly CTC (annual CTC ÷ 12)", bk ? Number(bk.annual_ctc ?? annual) / 12 : null],
+                ["Gross salary / month", bk?.employee_ctc_monthly],
+              ]
+            : g.key === "pay"
+              ? [["Monthly gross (inclusions)", bk?.monthly_gross]]
+              : [
+                  ["Deducted from the gross salary", bk?.monthly_deductions],
+                  ["Monthly net pay", bk?.monthly_net],
+                ];
         return (
-          <div key={g.configuration} className="border-border border-t">
+          <div key={g.key} className="border-border border-t">
             <div className="bg-muted/20 px-3 py-2">
               <span className="text-xs font-semibold">{g.title}</span>
               <span className="text-muted-foreground ml-2 text-xs">{g.hint}</span>
@@ -165,7 +178,7 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
             <div className="divide-border divide-y">
               {rows.length === 0 && (
                 <div className="text-muted-foreground px-3 py-2 text-xs">
-                  No {g.configuration.toLowerCase()} component.
+                  No component here.
                 </div>
               )}
               {rows.map((c) => {
@@ -206,9 +219,7 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
                     </div>
                     <div className="w-36 text-right tabular-nums">
                       {state.amounts
-                        ? `${c.section === "Exclusion" ? "− " : "+ "}${
-                            employer ? `${inr(found?.annual)} / year` : inr(found?.monthly)
-                          }`
+                        ? `${c.section === "Exclusion" ? "− " : "+ "}${inr(found?.monthly)}`
                         : "—"}
                     </div>
                     <div className="flex w-16 justify-end gap-2">
