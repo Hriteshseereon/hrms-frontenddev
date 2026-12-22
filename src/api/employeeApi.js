@@ -153,6 +153,12 @@ export async function blobErrorMessage(error, fallback) {
  * Note: employeeId is employee.id, NOT employee.user_id.
  * `config`: extra axios options, e.g. { suppressAccessError: true } when the caller shows a 403 itself.
  */
+/** Next free Employee ID suggested from the existing codes (e.g. 100243 -> 100244); null when none to follow. */
+export async function getNextEmployeeCode() {
+  const response = await SuperAdmin_axios.get("/employees/next-code", { suppressAccessError: true });
+  return response.data?.next_code ?? null;
+}
+
 export async function getEmployeeById(employeeId, config) {
   if (!employeeId) throw new Error("Employee profile ID is required.");
   const response = await SuperAdmin_axios.get(
