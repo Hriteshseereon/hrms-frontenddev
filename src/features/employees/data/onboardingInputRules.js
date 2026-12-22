@@ -187,7 +187,7 @@ const RULES = {
     live: true,
     createOnly: true,
     check: (v) =>
-      !/^\d{4}-\d{2}-\d{2}$/.test(v) ? "enter a valid date" : v < firstJoiningDate() ? "must be a future date" : "",
+      !/^\d{4}-\d{2}-\d{2}$/.test(v) || v < FIRST_JOB_DATE ? "enter a valid date" : "",
   },
   dob: {
     label: "Date of birth",
