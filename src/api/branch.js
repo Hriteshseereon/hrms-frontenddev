@@ -25,6 +25,11 @@ const Branch_api = {
     return SuperAdmin_axios.post("/super-admin/branches", data);
   },
 
+  // POST: create many branches under one company; every row is checked and reported on its own
+  bulkCreateBranches(data) {
+    return SuperAdmin_axios.post("/super-admin/branches/bulk", data, { timeout: 120000 });
+  },
+
   // PUT: Update branch
   updateBranch(branchId, data) {
     return SuperAdmin_axios.put(`/super-admin/branches/${branchId}`, data);

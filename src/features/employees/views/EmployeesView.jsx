@@ -2183,7 +2183,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
     if (isSuperAdmin && placementMode === "company" && !isUuid(selectedCompanyId)) {
       missing.push("Company");
     }
-    if (!isEdit && !isUuid(managerId)) missing.push("Reporting manager");
     if (missing.length) {
       toast.error(`Complete the required fields: ${missing.join(", ")}`);
       setTab(
@@ -3747,9 +3746,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                 </Field>
               </FieldRow>
               <DepartmentPersonRow
-                label="Reporting Manager"
+                label="Reporting Manager (Optional)"
                 field="manager_id"
-                required={!isEdit}
                 departmentLabel="Reporting Manager Department"
                 departments={departments}
                 departmentId={managerDeptId}
