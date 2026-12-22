@@ -85,6 +85,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CompanyAdminDialog } from "@/features/employees/components/CompanyAdminDialog";
 import { DeleteEmployeeDialog } from "@/features/employees/components/DeleteEmployeeDialog";
+import { BulkDeleteEmployeesDialog } from "@/features/employees/components/BulkDeleteEmployeesDialog";
 import {
   canManageCompanyAdmins,
   companyIdFor,
@@ -226,6 +227,7 @@ function Employees() {
     String(session.role || "").toUpperCase(),
   );
   const [deletingEmployee, setDeletingEmployee] = useState(null);
+  const [bulkDeleting, setBulkDeleting] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
   // Always show the live record — the dialog kept the row captured at click time, so a promotion / transfer made from
@@ -241,6 +243,7 @@ function Employees() {
   const [designation, setDesignation] = useState("all");
   const [office, setOffice] = useState("all");
   const [status, setStatus] = useState("all");
+  const [sortOrder, setSortOrder] = useState("asc");
 
   // Backend API Pagination & Data State
   const [backendEmployees, setBackendEmployees] = useState(null);
@@ -290,6 +293,7 @@ function Employees() {
         status: status !== "all" ? status : undefined,
         branch_id: office !== "all" ? office : undefined,
         department_id: designation !== "all" ? designation : undefined,
+        sort_order: sortOrder,
       });
 
       if (res && Array.isArray(res.items)) {
@@ -327,7 +331,7 @@ function Employees() {
     } finally {
       setLoadingList(false);
     }
-  }, [page, limit, debouncedQ, status, office, designation]);
+  }, [page, limit, debouncedQ, status, office, designation, sortOrder]);
 
   useEffect(() => {
     fetchBackendEmployees();
@@ -368,6 +372,8 @@ function Employees() {
     [orgEmployees],
   );
   const chosen = rows.filter((e) => checked.has(e.id));
+  // Your own record can never be deleted, so it is left out of a bulk delete.
+  const deletableChosen = chosen.filter((e) => !isOwnRow(e, session.userId));
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const toggleAll = (on) => setChecked(on ? new Set(rows.map((e) => e.id)) : new Set());
   const toggleOne = (id, on) =>
@@ -476,6 +482,16 @@ function Employees() {
                 {chosen.length ? ` (${chosen.length} selected)` : ""}
               </Button>
             )}
+            {canDeletePeople && deletableChosen.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                onClick={() => setBulkDeleting(deletableChosen)}
+              >
+                <Trash2 className="h-4 w-4" /> Delete ({deletableChosen.length})
+              </Button>
+            )}
             {canCreateOnAllEmployees && <HireEmployeeDialog />}
             {canBulkUploadEmployees && <BulkEmployeeImportDialog open={openBulk} onOpenChange={setOpenBulk} onCreated={fetchBackendEmployees} />}
             <Dialog open={openAdd} onOpenChange={setOpenAdd}>
@@ -582,6 +598,21 @@ function Employees() {
                       {o}
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={sortOrder}
+                onValueChange={(v) => {
+                  setSortOrder(v);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-[190px]" aria-label="Sort by employee code">
+                  <SelectValue placeholder="Sort by Emp ID" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="asc">Emp ID: Ascending</SelectItem>
+                  <SelectItem value="desc">Emp ID: Descending</SelectItem>
                 </SelectContent>
               </Select>
               <Button
@@ -942,6 +973,19 @@ function Employees() {
         action={adminAction}
         onClose={() => setAdminAction(null)}
         onDone={() => fetchBackendEmployees()}
+      />
+
+      <BulkDeleteEmployeesDialog
+        employees={bulkDeleting}
+        onClose={() => setBulkDeleting(null)}
+        onDone={(deleted) => {
+          deleted.forEach((gone) => forgetHireByWorkEmail(gone.work_email || gone.email));
+          const goneIds = new Set(deleted.map((g) => g.id));
+          setChecked((p) => new Set([...p].filter((id) => !goneIds.has(id))));
+          if (picked && goneIds.has(picked.id)) setPicked(null);
+          if (deleted.length >= rows.length && page > 1) setPage(page - 1);
+          else fetchBackendEmployees();
+        }}
       />
 
       <DeleteEmployeeDialog

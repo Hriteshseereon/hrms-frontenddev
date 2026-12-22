@@ -60,6 +60,7 @@ export async function getEmployees({
   company_id = "",
   branch_id = "",
   designation_type = "",
+  sort_order = "asc",
 } = {}, requestOptions = {}) {
   const params = {
     page: Math.max(1, Number(page) || 1),
@@ -84,6 +85,9 @@ export async function getEmployees({
 
   if (designation_type) {
     params.designation_type = designation_type;
+  }
+  if (sort_order === "asc" || sort_order === "desc") {
+    params.sort_order = sort_order;
   }
 
   const response = await SuperAdmin_axios.get("/employees", { ...requestOptions, params });
