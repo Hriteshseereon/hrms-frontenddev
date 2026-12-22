@@ -1096,7 +1096,9 @@ const FORM_TO_API = {
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
   skillCategory: "skill_category",
-  fatherSpouse: "father_spouse_name",
+  fatherName: "father_name",
+  motherName: "mother_name",
+  spouseName: "spouse_name",
   placeOfBirth: "place_of_birth",
   identificationMark: "identification_mark",
   nominee: "nominee_name",
@@ -1117,7 +1119,7 @@ const PERSONAL_KEYS = new Set([
   "first_name", "last_name", "date_of_birth", "gender", "marital_status", "blood_group", "nationality",
   "religion", "personal_email", "work_email", "phone", "whatsapp_number", "emergency_contact_name",
   "emergency_contact_phone", "emergency_contact_relationship", "current_address", "permanent_address", "linkedin_url", "github_url",
-  "twitter_url", "website_url", "father_spouse_name", "place_of_birth", "identification_mark",
+  "twitter_url", "website_url", "father_name", "mother_name", "spouse_name", "place_of_birth", "identification_mark",
 ]);
 const LEGAL_KEYS = new Set([
   "pan_number", "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "driving_license_number", "passport_number",
@@ -1676,7 +1678,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
       pfMemberId: e.pf_member_id ?? "",
       ptState: e.pt_state ?? "",
       skillCategory: e.skill_category || undefined,
-      fatherSpouse: e.father_spouse_name ?? "",
+      fatherName: e.father_name ?? "",
+      motherName: e.mother_name ?? "",
+      spouseName: e.spouse_name ?? "",
       placeOfBirth: e.place_of_birth ?? "",
       identificationMark: e.identification_mark ?? "",
       nominee: e.nominee_name ?? "",
@@ -2397,7 +2401,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
       esi_applicable: String(esiApplicable),
       pf_member_id: v.pfMemberId?.trim() || undefined,
       skill_category: v.skillCategory || undefined,
-      father_spouse_name: v.fatherSpouse?.trim() || undefined,
+      father_name: v.fatherName?.trim() || undefined,
+      mother_name: v.motherName?.trim() || undefined,
+      spouse_name: v.spouseName?.trim() || undefined,
       place_of_birth: v.placeOfBirth?.trim() || undefined,
       identification_mark: v.identificationMark?.trim() || undefined,
       nominee_name: v.nominee?.trim() || undefined,
@@ -2500,7 +2506,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
-        "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
+        "father_name", "mother_name", "spouse_name", "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
         "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url",
         "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
@@ -2966,8 +2972,16 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                 </Field>
               </FieldRow>
               <FieldRow>
-                <Field label="Father / Mother / Spouse Name (Optional)">
-                  <Input name="fatherSpouse" defaultValue={init.fatherSpouse} maxLength={100} placeholder="Full name" />
+                <Field label="Father's Name (Optional)">
+                  <Input name="fatherName" defaultValue={init.fatherName} maxLength={100} placeholder="Full name" />
+                </Field>
+                <Field label="Mother's Name (Optional)">
+                  <Input name="motherName" defaultValue={init.motherName} maxLength={100} placeholder="Full name" />
+                </Field>
+              </FieldRow>
+              <FieldRow>
+                <Field label="Spouse's Name (Optional)">
+                  <Input name="spouseName" defaultValue={init.spouseName} maxLength={100} placeholder="Full name" />
                 </Field>
                 <Field label="Place of Birth (Optional)">
                   <Input name="placeOfBirth" defaultValue={init.placeOfBirth} maxLength={100} placeholder="Town / village" />
