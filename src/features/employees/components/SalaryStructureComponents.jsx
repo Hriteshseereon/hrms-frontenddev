@@ -20,7 +20,7 @@ const valueText = (c) =>
           ? "remaining amount"
           : c.basis === "Monthly CTC - Gross"
             ? "monthly CTC − gross"
-          : `${Number(c.value)} ${c.basis}`;
+          : `${Number(c.value)} ${c.basis === "% of Annual CTC" ? "% of monthly CTC" : c.basis}`;
 
 // The salary structure as it is worked out, as in Master Data → Salary configuration: the exclusions of the
 // employee configuration come off the monthly CTC and leave the gross salary, its inclusions are the parts of
