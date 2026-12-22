@@ -5,6 +5,7 @@ import {
   downloadEmployeeIdCard,
   getEmployees,
   getEmployeeById,
+  getNextEmployeeCode,
   getEmployeeDocuments,
   getPayComponents,
   patchEmployeeForm,
@@ -1720,6 +1721,21 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
     ? bankHolderVal
     : `${firstNameVal} ${lastNameVal}`.replace(/[^\p{L} ]/gu, "").replace(/ +/g, " ").trim();
   const [emailAttempt, setEmailAttempt] = useState(0);
+  // New employee: pre-fill Employee ID with the next number after the existing ones (admin can still change it).
+  const employeeCodeBoxRef = useRef(null);
+  useEffect(() => {
+    if (isEdit) return undefined;
+    let alive = true;
+    getNextEmployeeCode()
+      .then((code) => {
+        const input = employeeCodeBoxRef.current?.querySelector('input[name="employeeCode"]');
+        if (alive && code && input && !input.value.trim()) input.value = code;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isEdit]);
   useEffect(() => {
     if (isEdit) return undefined;
     let alive = true;
@@ -3639,6 +3655,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
               <FieldRow>
                 <Field label="Employee ID" required={!isEdit}>
                   {/* Required on create; fixed once the employee exists (the backend does not allow changing it). */}
+                  <div ref={employeeCodeBoxRef}>
                   <Input
                     name="employeeCode"
                     defaultValue={employee?.employee_code ?? ""}
@@ -3646,6 +3663,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                     maxLength={50}
                     disabled={isEdit}
                   />
+                  </div>
                 </Field>
                 <Field label="Date of Joining" required>
                   <Input name="doj" defaultValue={init.doj} type="date" min={isEdit ? undefined : firstJoiningDate()} />
