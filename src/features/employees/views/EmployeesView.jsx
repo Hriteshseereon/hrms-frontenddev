@@ -5,6 +5,7 @@ import {
   downloadEmployeeIdCard,
   getEmployees,
   getEmployeeById,
+  getNextEmployeeCode,
   getEmployeeDocuments,
   getPayComponents,
   patchEmployeeForm,
@@ -85,6 +86,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CompanyAdminDialog } from "@/features/employees/components/CompanyAdminDialog";
 import { DeleteEmployeeDialog } from "@/features/employees/components/DeleteEmployeeDialog";
+import { BulkDeleteEmployeesDialog } from "@/features/employees/components/BulkDeleteEmployeesDialog";
 import {
   canManageCompanyAdmins,
   companyIdFor,
@@ -155,7 +157,6 @@ import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkE
 import {
   FIRST_JOB_DATE,
   applyInputRule,
-  firstJoiningDate,
   findInputError,
   formatAmount,
   lastJobDate,
@@ -226,6 +227,7 @@ function Employees() {
     String(session.role || "").toUpperCase(),
   );
   const [deletingEmployee, setDeletingEmployee] = useState(null);
+  const [bulkDeleting, setBulkDeleting] = useState(null);
   const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
   // Always show the live record — the dialog kept the row captured at click time, so a promotion / transfer made from
@@ -241,6 +243,7 @@ function Employees() {
   const [designation, setDesignation] = useState("all");
   const [office, setOffice] = useState("all");
   const [status, setStatus] = useState("all");
+  const [sortOrder, setSortOrder] = useState("asc");
 
   // Backend API Pagination & Data State
   const [backendEmployees, setBackendEmployees] = useState(null);
@@ -290,6 +293,7 @@ function Employees() {
         status: status !== "all" ? status : undefined,
         branch_id: office !== "all" ? office : undefined,
         department_id: designation !== "all" ? designation : undefined,
+        sort_order: sortOrder,
       });
 
       if (res && Array.isArray(res.items)) {
@@ -327,7 +331,7 @@ function Employees() {
     } finally {
       setLoadingList(false);
     }
-  }, [page, limit, debouncedQ, status, office, designation]);
+  }, [page, limit, debouncedQ, status, office, designation, sortOrder]);
 
   useEffect(() => {
     fetchBackendEmployees();
@@ -368,6 +372,8 @@ function Employees() {
     [orgEmployees],
   );
   const chosen = rows.filter((e) => checked.has(e.id));
+  // Your own record can never be deleted, so it is left out of a bulk delete.
+  const deletableChosen = chosen.filter((e) => !isOwnRow(e, session.userId));
   const allChecked = rows.length > 0 && chosen.length === rows.length;
   const toggleAll = (on) => setChecked(on ? new Set(rows.map((e) => e.id)) : new Set());
   const toggleOne = (id, on) =>
@@ -476,6 +482,16 @@ function Employees() {
                 {chosen.length ? ` (${chosen.length} selected)` : ""}
               </Button>
             )}
+            {canDeletePeople && deletableChosen.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                onClick={() => setBulkDeleting(deletableChosen)}
+              >
+                <Trash2 className="h-4 w-4" /> Delete ({deletableChosen.length})
+              </Button>
+            )}
             {canCreateOnAllEmployees && <HireEmployeeDialog />}
             {canBulkUploadEmployees && <BulkEmployeeImportDialog open={openBulk} onOpenChange={setOpenBulk} onCreated={fetchBackendEmployees} />}
             <Dialog open={openAdd} onOpenChange={setOpenAdd}>
@@ -582,6 +598,21 @@ function Employees() {
                       {o}
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={sortOrder}
+                onValueChange={(v) => {
+                  setSortOrder(v);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-[190px]" aria-label="Sort by employee code">
+                  <SelectValue placeholder="Sort by Emp ID" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="asc">Emp ID: Ascending</SelectItem>
+                  <SelectItem value="desc">Emp ID: Descending</SelectItem>
                 </SelectContent>
               </Select>
               <Button
@@ -944,6 +975,19 @@ function Employees() {
         onDone={() => fetchBackendEmployees()}
       />
 
+      <BulkDeleteEmployeesDialog
+        employees={bulkDeleting}
+        onClose={() => setBulkDeleting(null)}
+        onDone={(deleted) => {
+          deleted.forEach((gone) => forgetHireByWorkEmail(gone.work_email || gone.email));
+          const goneIds = new Set(deleted.map((g) => g.id));
+          setChecked((p) => new Set([...p].filter((id) => !goneIds.has(id))));
+          if (picked && goneIds.has(picked.id)) setPicked(null);
+          if (deleted.length >= rows.length && page > 1) setPage(page - 1);
+          else fetchBackendEmployees();
+        }}
+      />
+
       <DeleteEmployeeDialog
         employee={deletingEmployee}
         onClose={() => setDeletingEmployee(null)}
@@ -1052,7 +1096,9 @@ const FORM_TO_API = {
   pfMemberId: "pf_member_id",
   ptState: "pt_state",
   skillCategory: "skill_category",
-  fatherSpouse: "father_spouse_name",
+  fatherName: "father_name",
+  motherName: "mother_name",
+  spouseName: "spouse_name",
   placeOfBirth: "place_of_birth",
   identificationMark: "identification_mark",
   nominee: "nominee_name",
@@ -1073,7 +1119,7 @@ const PERSONAL_KEYS = new Set([
   "first_name", "last_name", "date_of_birth", "gender", "marital_status", "blood_group", "nationality",
   "religion", "personal_email", "work_email", "phone", "whatsapp_number", "emergency_contact_name",
   "emergency_contact_phone", "emergency_contact_relationship", "current_address", "permanent_address", "linkedin_url", "github_url",
-  "twitter_url", "website_url", "father_spouse_name", "place_of_birth", "identification_mark",
+  "twitter_url", "website_url", "father_name", "mother_name", "spouse_name", "place_of_birth", "identification_mark",
 ]);
 const LEGAL_KEYS = new Set([
   "pan_number", "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "driving_license_number", "passport_number",
@@ -1632,7 +1678,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
       pfMemberId: e.pf_member_id ?? "",
       ptState: e.pt_state ?? "",
       skillCategory: e.skill_category || undefined,
-      fatherSpouse: e.father_spouse_name ?? "",
+      fatherName: e.father_name ?? "",
+      motherName: e.mother_name ?? "",
+      spouseName: e.spouse_name ?? "",
       placeOfBirth: e.place_of_birth ?? "",
       identificationMark: e.identification_mark ?? "",
       nominee: e.nominee_name ?? "",
@@ -1720,6 +1768,21 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
     ? bankHolderVal
     : `${firstNameVal} ${lastNameVal}`.replace(/[^\p{L} ]/gu, "").replace(/ +/g, " ").trim();
   const [emailAttempt, setEmailAttempt] = useState(0);
+  // New employee: pre-fill Employee ID with the next number after the existing ones (admin can still change it).
+  const employeeCodeBoxRef = useRef(null);
+  useEffect(() => {
+    if (isEdit) return undefined;
+    let alive = true;
+    getNextEmployeeCode()
+      .then((code) => {
+        const input = employeeCodeBoxRef.current?.querySelector('input[name="employeeCode"]');
+        if (alive && code && input && !input.value.trim()) input.value = code;
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isEdit]);
   useEffect(() => {
     if (isEdit) return undefined;
     let alive = true;
@@ -2183,7 +2246,6 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
     if (isSuperAdmin && placementMode === "company" && !isUuid(selectedCompanyId)) {
       missing.push("Company");
     }
-    if (!isEdit && !isUuid(managerId)) missing.push("Reporting manager");
     if (missing.length) {
       toast.error(`Complete the required fields: ${missing.join(", ")}`);
       setTab(
@@ -2339,7 +2401,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
       esi_applicable: String(esiApplicable),
       pf_member_id: v.pfMemberId?.trim() || undefined,
       skill_category: v.skillCategory || undefined,
-      father_spouse_name: v.fatherSpouse?.trim() || undefined,
+      father_name: v.fatherName?.trim() || undefined,
+      mother_name: v.motherName?.trim() || undefined,
+      spouse_name: v.spouseName?.trim() || undefined,
       place_of_birth: v.placeOfBirth?.trim() || undefined,
       identification_mark: v.identificationMark?.trim() || undefined,
       nominee_name: v.nominee?.trim() || undefined,
@@ -2442,7 +2506,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
         "aadhaar_number", "uan_number", "esic_number", "pf_member_id", "bank_name", "bank_account_number", "ifsc_code",
         "marital_status", "blood_group", "nationality", "religion", "whatsapp_number",
         "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relationship", "skill_category",
-        "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
+        "father_name", "mother_name", "spouse_name", "father_spouse_name", "place_of_birth", "identification_mark", "nominee_name", "pension_scheme", "family_details",
         "service_book_number", "biometric_code", "current_address", "permanent_address", "linkedin_url", "github_url", "twitter_url", "website_url",
         "driving_license_number", "passport_number",
         "bank_account_holder_name", "bank_branch", "bank_account_type", "payment_mode",
@@ -2908,8 +2972,16 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                 </Field>
               </FieldRow>
               <FieldRow>
-                <Field label="Father / Mother / Spouse Name (Optional)">
-                  <Input name="fatherSpouse" defaultValue={init.fatherSpouse} maxLength={100} placeholder="Full name" />
+                <Field label="Father's Name (Optional)">
+                  <Input name="fatherName" defaultValue={init.fatherName} maxLength={100} placeholder="Full name" />
+                </Field>
+                <Field label="Mother's Name (Optional)">
+                  <Input name="motherName" defaultValue={init.motherName} maxLength={100} placeholder="Full name" />
+                </Field>
+              </FieldRow>
+              <FieldRow>
+                <Field label="Spouse's Name (Optional)">
+                  <Input name="spouseName" defaultValue={init.spouseName} maxLength={100} placeholder="Full name" />
                 </Field>
                 <Field label="Place of Birth (Optional)">
                   <Input name="placeOfBirth" defaultValue={init.placeOfBirth} maxLength={100} placeholder="Town / village" />
@@ -3640,6 +3712,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
               <FieldRow>
                 <Field label="Employee ID" required={!isEdit}>
                   {/* Required on create; fixed once the employee exists (the backend does not allow changing it). */}
+                  <div ref={employeeCodeBoxRef}>
                   <Input
                     name="employeeCode"
                     defaultValue={employee?.employee_code ?? ""}
@@ -3647,9 +3720,10 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                     maxLength={50}
                     disabled={isEdit}
                   />
+                  </div>
                 </Field>
                 <Field label="Date of Joining" required>
-                  <Input name="doj" defaultValue={init.doj} type="date" min={isEdit ? undefined : firstJoiningDate()} />
+                  <Input name="doj" defaultValue={init.doj} type="date" min={FIRST_JOB_DATE} />
                 </Field>
               </FieldRow>
               <FieldRow>
@@ -3747,9 +3821,8 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                 </Field>
               </FieldRow>
               <DepartmentPersonRow
-                label="Reporting Manager"
+                label="Reporting Manager (Optional)"
                 field="manager_id"
-                required={!isEdit}
                 departmentLabel="Reporting Manager Department"
                 departments={departments}
                 departmentId={managerDeptId}

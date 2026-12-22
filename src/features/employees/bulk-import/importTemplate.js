@@ -22,25 +22,39 @@ const first = (o, ...keys) => {
 };
 
 const SAMPLE = {
-  employee_code: "EMP-0001", first_name: "Asha", last_name: "Patel", wage_type: "Monthly", ctc: 600000,
-  personal_email: "asha.patel@example.com", phone: "9876543210", date_of_birth: "1995-04-12", gender: "Female",
-  employment_type: "Full-time", work_mode: "office", date_of_joining: "2026-12-01", pf_applicable: "Yes",
-  esi_applicable: "No", aadhaar_number: "123412341234", pan_number: "ABCDE1234F",
+  employee_code: "EMP-0001", first_name: "Asha", last_name: "Patel", date_of_birth: "1995-04-12", gender: "Female",
+  marital_status: "married", blood_group: "B+", nationality: "Indian", religion: "Hindu",
   father_spouse_name: "Ramesh Patel", place_of_birth: "Ahmedabad", identification_mark: "Mole on left cheek",
-  nominee_name: "Meena Patel", pension_scheme: "EPS", family_details: "Meena Patel; Karan Patel", service_book_number: "100006",
+  personal_email: "asha.patel@example.com", phone: "9876543210", whatsapp_number: "9876543210",
+  emergency_contact_name: "Ramesh Patel", emergency_contact_phone: "9876500001", emergency_contact_relationship: "Father",
+  current_address: "12 Main Road, Ahmedabad, Gujarat 380001", permanent_address: "Same as current",
+  linkedin_url: "linkedin.com/in/asha-patel", qualification: "B.Tech - Computer Science", institution: "IIT Bombay",
+  year_of_passing: 2019, education_score: "8.4",
+  aadhaar_number: "123412341234", pan_number: "ABCDE1234F", driving_license_number: "GJ01 20220001234",
+  passport_number: "M1234567", uan_number: "100012345678", esic_number: "1234567890", pf_member_id: "GJAHD0012345/000/0001234",
+  nominee_name: "Meena Patel", pension_scheme: "EPS", service_book_number: "100006", biometric_code: "100006",
+  family_details: "Meena Patel; Karan Patel",
   bank_account_holder_name: "Asha Patel", bank_name: "HDFC Bank", bank_account_number: "50100123456789",
-  ifsc_code: "HDFC0001234",
+  ifsc_code: "HDFC0001234", bank_branch: "Navrangpura, Ahmedabad", bank_account_type: "savings", payment_mode: "NEFT",
+  date_of_joining: "2026-12-01", employment_type: "Full-time", notice_period_days: 60, work_mode: "office",
+  wage_type: "Monthly", ctc: 600000, probation_months: 3, pf_applicable: "Yes", esi_applicable: "No",
 };
 
 const FIXED_VALUES = {
-  wage_type: ["Monthly", "Daily"],
   gender: ["Male", "Female", "Other", "Prefer not to say"],
+  marital_status: ["single", "married", "divorced", "widowed"],
+  blood_group: ["A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"],
+  pension_scheme: ["EPS", "NPS"],
+  bank_account_type: ["savings", "current", "salary"],
+  payment_mode: ["NEFT", "IMPS", "RTGS", "UPI", "Cheque"],
   employment_type: ["Full-time", "Part-time", "Contract", "Intern"],
   work_mode: ["office", "remote", "hybrid"],
+  notice_period_days: ["30", "60", "90"],
+  wage_type: ["Monthly", "Daily"],
+  probation_months: ["0", "3", "6"],
   skill_category: ["Unskilled", "Semi-skilled", "Skilled", "Highly skilled"],
   pf_applicable: ["Yes", "No"],
   esi_applicable: ["Yes", "No"],
-  pension_scheme: ["EPS", "NPS"],
 };
 
 /** Returns the list of master lists that could not be loaded, so the caller can tell the user. */
@@ -80,14 +94,17 @@ export async function downloadImportTemplate() {
   validSheet["!cols"] = columns.map((c) => ({ wch: Math.max(c.length + 2, 20) }));
   const notes = XLSX.utils.aoa_to_sheet([
     ["How to fill"],
-    ["Row 1 is the header: do not rename or reorder it. Row 2 is a sample: replace it with your first employee."],
+    ["Row 1 is the header: do not rename or reorder it. Row 2 is a sample: replace it with your first employee. Columns follow the Add Employee form, tab by tab."],
     ["Required on every row: employee_code, first_name, department, gender, and the pay for the wage type (Monthly needs ctc, Daily needs daily_rate)."],
+    ["The Add Employee form also asks for last_name, date_of_birth, personal_email, phone, aadhaar_number, pan_number, bank details, designation and date_of_joining: fill them for a complete record."],
     ["department, designation, branch_name, shift, attendance_pattern and grade must match a name on the 'Valid values' sheet."],
     ["A designation must belong to the department on the same row."],
-    ["Dates are yyyy-mm-dd. Format phone, Aadhaar, account numbers, UAN and ESIC columns as Text so Excel keeps every digit."],
-    ["esic_number is the 10-digit ESIC insurance number. pension_scheme is EPS or NPS. service_book_number is optional."],
+    ["Dropdown columns (gender, marital_status, blood_group, bank_account_type, payment_mode, employment_type, work_mode, notice_period_days, probation_months, skill_category, pension_scheme) take the values on the 'Valid values' sheet."],
+    ["Dates are yyyy-mm-dd. Format phone, whatsapp_number, Aadhaar, passport, account numbers, UAN, ESIC and biometric_code columns as Text so Excel keeps every digit."],
+    ["uan_number is 12 digits; esic_number is the 10-digit ESIC insurance number. service_book_number and biometric_code are optional."],
     ["father_spouse_name, place_of_birth, identification_mark, nominee_name and family_details are optional free text (family_details: names separated by ;)."],
-    ["manager_employee_code and hr_partner_employee_code are employee codes of people in this file or already in the system."],
+    ["qualification, institution, year_of_passing and education_score hold the highest qualification. Further qualifications and previous employment are added on the employee's profile."],
+    ["manager_employee_code, hr_partner_employee_code and hod_employee_code are employee codes of people in this file or already in the system."],
   ]);
   notes["!cols"] = [{ wch: 130 }];
   const wb = XLSX.utils.book_new();

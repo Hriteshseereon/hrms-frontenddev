@@ -200,7 +200,9 @@ export function MyRecord() {
                 ["Blood group", rec.blood_group],
                 ["Nationality", rec.nationality],
                 ["Religion", rec.religion],
-                ["Father / mother / spouse", rec.father_spouse_name],
+                ["Father's name", rec.father_name || rec.father_spouse_name],
+                ["Mother's name", rec.mother_name],
+                ["Spouse's name", rec.spouse_name],
                 ["Place of birth", rec.place_of_birth],
                 ["Identification mark", rec.identification_mark],
               ]}

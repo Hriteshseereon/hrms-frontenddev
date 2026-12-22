@@ -119,13 +119,17 @@ const DESIGNATION_TYPES = [
   { value: "hod", label: "HOD" },
 ];
 
+// Template columns, in the order of the Add Designation form: Department, Name, Code, Promotional Year, Type.
 const TEMPLATE_HEADERS = [
+  "Department Name",
   "Designation Name",
   "Designation Code",
-  "Designation Year",
-  "Department Name",
+  "Promotional Year",
   "Designation Type",
 ];
+// The import API's own column names, in the order the rows are re-packed below. Its year column is still
+// called "Designation Year"; the form and the template call it "Promotional Year".
+const API_HEADERS = ["Designation Name", "Designation Code", "Designation Year", "Department Name", "Designation Type"];
 
 const typeLabel =(value) => DESIGNATION_TYPES.find((t) => t.value === value)?.label ?? "—";
 
@@ -560,16 +564,16 @@ export default function Designation() {
   function downloadTemplate() {
     const sheet = XLSX.utils.aoa_to_sheet([
       TEMPLATE_HEADERS,
-      ["Software Engineer", "SE-01", 3, "Engineering", "manager"],
+      ["Engineering", "Software Engineer", "", 3, "manager"],
     ]);
     sheet["!cols"] = TEMPLATE_HEADERS.map(() => ({ wch: 24 }));
 
     const guide = XLSX.utils.aoa_to_sheet([
       ["Column", "Required", "Notes"],
+      ["Department Name", "No", "Must match an existing department name exactly (leave blank for no department)"],
       ["Designation Name", "Yes", "Letters and spaces only, must start with an uppercase letter, max 100 characters"],
-      ["Designation Code", "No", "Optional — auto-generated if blank (e.g. SE-01)"],
-      ["Designation Year", "No", "Whole number of years, 0 to 99 (e.g. 3)"],
-      ["Department Name", "No", "Must match an existing department name exactly"],
+      ["Designation Code", "No", "Leave blank: it is auto-generated from the designation name (e.g. SE-01), as in the form"],
+      ["Promotional Year", "No", "Whole number of years, 0 to 99 (e.g. 3)"],
       ["Designation Type", "No", "hr, manager, ceo or hod (leave blank for none)"],
       [],
       ["Delete the sample row in the Designations sheet before uploading."],
@@ -614,8 +618,10 @@ export default function Designation() {
       const normalized = header.map((h) => String(h).trim().toLowerCase());
       const col = (label) => normalized.indexOf(label.toLowerCase());
       const idx = Object.fromEntries(TEMPLATE_HEADERS.map((h) => [h, col(h)]));
+      // Older files call the year column "Designation Year".
+      if (idx["Promotional Year"] === -1) idx["Promotional Year"] = col("Designation Year");
 
-      const missingColumns = TEMPLATE_HEADERS.slice(0, 3).filter((h) => idx[h] === -1);
+      const missingColumns = ["Designation Name"].filter((h) => idx[h] === -1);
       if (missingColumns.length) {
         setBulkResult({
           created: 0,
@@ -639,7 +645,7 @@ export default function Designation() {
 
         const name = cell(row, "Designation Name");
         const code = cell(row, "Designation Code");
-        const yearText = cell(row, "Designation Year");
+        const yearText = cell(row, "Promotional Year");
         const deptInput = cell(row, "Department Name");
         const typeInput = cell(row, "Designation Type").toLowerCase();
         const year = Number(yearText);
@@ -648,7 +654,7 @@ export default function Designation() {
         if (nameError) return errors.push(`Row ${line}: ${nameError.replace("Designation name", "Designation Name")}`);
         if (name.length > 100) return errors.push(`Row ${line}: Designation Name exceeds 100 characters.`);
         if (yearText !== "" && (!Number.isInteger(year) || year < 0 || year > 99)) {
-          return errors.push(`Row ${line}: Designation Year must be a whole number of years between 0 and 99.`);
+          return errors.push(`Row ${line}: Promotional Year must be a whole number of years between 0 and 99.`);
         }
         const department = deptInput ? deptByName.get(deptInput.toLowerCase()) : "";
         if (deptInput && !department) {
@@ -670,7 +676,7 @@ export default function Designation() {
 
       if (valid.length) {
         // Re-pack only the valid rows into a clean .xlsx and send it to the import API.
-        const sheet = XLSX.utils.aoa_to_sheet([TEMPLATE_HEADERS, ...valid]);
+        const sheet = XLSX.utils.aoa_to_sheet([API_HEADERS, ...valid]);
         const out = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(out, sheet, "Designations");
         const buffer = XLSX.write(out, { type: "array", bookType: "xlsx" });
