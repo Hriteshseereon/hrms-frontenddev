@@ -30,7 +30,7 @@ const offCtc = (c) => (configOf(c) === "Employer") !== (c.section === "Exclusion
 const GROUPS = [
   {
     key: "ctc",
-    title: "Employee configuration — exclusions",
+    title: "Employer configuration — exclusions",
     hint: "Taken off the monthly CTC. What is left is the gross salary.",
     match: offCtc,
   },
@@ -42,7 +42,7 @@ const GROUPS = [
   },
   {
     key: "ded",
-    title: "Employer configuration — exclusions",
+    title: "Employee configuration — exclusions",
     hint: "Deducted from the gross salary. What is left is the monthly net pay.",
     match: (c) => configOf(c) === "Employer" && c.section === "Exclusion",
   },

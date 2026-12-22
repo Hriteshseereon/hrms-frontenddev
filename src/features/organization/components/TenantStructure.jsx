@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Branch_api from "@/api/branch";
+import { BranchBulkUploadDialog } from "./BranchBulkUploadDialog";
 import Company_api from "@/api/company";
 import SuperAdmin_auth from "@/api/SuperAdmin_auth";
 import organizationApi from "@/api/organizationApi";
@@ -30,6 +31,7 @@ import {
   Receipt,
   ShieldCheck,
   Trash2,
+  Upload,
   UploadCloud,
   X,
 } from "lucide-react";
@@ -650,6 +652,16 @@ export function TenantStructure({
                         <Plus className="h-3 w-3 mr-1" /> Add Branch
                       </Button>
                     )}
+                    {canManage && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-primary hover:text-primary h-6 px-2 text-[11px]"
+                        onClick={() => setDialog({ kind: "branchBulk", org: company })}
+                      >
+                        <Upload className="h-3 w-3 mr-1" /> Bulk upload
+                      </Button>
+                    )}
                   </div>
 
                   <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
@@ -826,11 +838,23 @@ export function TenantStructure({
         <BranchDialog
           dialog={dialog}
           onClose={() => setDialog(null)}
+          onBulk={() => setDialog({ kind: "branchBulk", org: dialog.org })}
           onSuccess={(issuedRow) => {
             setDialog(null);
             if (issuedRow) setIssued(issuedRow);
             void loadBranches();
             void loadCompanies();
+          }}
+        />
+      )}
+
+      {dialog?.kind === "branchBulk" && (
+        <BranchBulkUploadDialog
+          company={dialog.org}
+          onClose={() => setDialog(null)}
+          onDone={async () => {
+            await loadBranches();
+            await loadCompanies();
           }}
         />
       )}
@@ -1903,7 +1927,7 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
 // =========================================================================
 // 🏢 BRANCH CREATE / EDIT DIALOG
 // =========================================================================
-function BranchDialog({ dialog, onClose, onSuccess }) {
+function BranchDialog({ dialog, onClose, onSuccess, onBulk }) {
   const isEdit = dialog.kind === "editBranch";
   const org = dialog.org;
   const editing = isEdit ? dialog.branch : null;
@@ -2011,6 +2035,18 @@ function BranchDialog({ dialog, onClose, onSuccess }) {
               ? "Modify branch location and manager details."
               : "Register an operating branch or regional office under this company."}
           </DialogDescription>
+          {!isEdit && onBulk && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 w-fit text-xs"
+              disabled={loading}
+              onClick={onBulk}
+            >
+              <Upload className="mr-1 h-3.5 w-3.5" /> Bulk upload from Excel
+            </Button>
+          )}
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-3 pt-1">
