@@ -158,7 +158,6 @@ import { BulkEmployeeImportDialog } from "@/features/employees/bulk-import/BulkE
 import {
   FIRST_JOB_DATE,
   applyInputRule,
-  firstJoiningDate,
   findInputError,
   formatAmount,
   lastJobDate,
@@ -3732,7 +3731,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                   </div>
                 </Field>
                 <Field label="Date of Joining" required>
-                  <Input name="doj" defaultValue={init.doj} type="date" min={isEdit ? undefined : firstJoiningDate()} />
+                  <Input name="doj" defaultValue={init.doj} type="date" min={FIRST_JOB_DATE} />
                 </Field>
               </FieldRow>
               <FieldRow>
