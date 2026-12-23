@@ -4,14 +4,16 @@
  * /emp/movements (promotion), /documents/policies-circulars and the holiday calendars.
  * A card whose module is switched off for the employee is not shown and its endpoint is never called.
  *
- * Order, as on mobile: the home card (photo, greeting, name, manager / employee ID pills, then today's punch status),
- * My Overview (present, absent, average hours, overtime), quick actions, the holiday calendar, leave balance,
- * promotion, notices. On wide screens two rows, both sides lined up and the same height: home card | My Overview +
- * quick actions, then calendar | leave balance + promotion + notices; on phones one column in the mobile order.
+ * Order, as on mobile: the greeting (photo, greeting, name, designation, manager / employee ID pills), quick actions,
+ * today's punch card with a live "time worked today" timer and the punch button (only within the office geofence), My Overview (present, absent, average hours, overtime),
+ * the holiday calendar, leave balance, promotion, notices. On wide screens two rows under the greeting, both sides
+ * the same height: punch card | quick actions + My Overview, then calendar | leave balance + promotion + notices; on
+ * phones one column in the mobile order.
  * Neutral cards; colour only on icons and numbers that carry a meaning (present green, absent red, holidays orange …).
  */
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import Link from "@/lib/router";
 import {
   Award,
@@ -23,12 +25,13 @@ import {
   ChevronRight,
   Clock,
   FileText,
-  Fingerprint,
   FolderOpen,
   Hourglass,
   IdCard,
+  Loader2,
   LogIn,
   LogOut,
+  MapPin,
   MessageCircleMore,
   Plane,
   Sun,
@@ -53,6 +56,8 @@ import { canOpen, useCurrentUser } from "@/features/auth/data/auth-session";
 import { useModuleAccess } from "@/features/auth/data/module-access";
 import { useDisplayRole } from "@/features/auth/data/session-store";
 import { fmtDay } from "@/features/employees/components/MyRecordTabs";
+import { GeofenceNotice, useOfficeGeofence } from "@/features/attendance/components/OfficeGeofence";
+import { apiError } from "@/features/attendance/components/RegularisationPieces";
 import {
   FRESH_HOLIDAYS,
   loadEmployeeHolidays,
@@ -116,13 +121,51 @@ function useNow() {
   }, []);
   return now;
 }
-/** "12:08 PM" → { main: "12:08", suffix: "PM" } (any locale's am / pm marker). */
-function splitTime(d) {
-  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const m = /^(.*?)\s*([AaPp]\.?\s?[Mm]\.?)$/.exec(t);
-  return m
-    ? { main: m[1], suffix: m[2].replace(/[.\s]/g, "").toUpperCase() }
-    : { main: t, suffix: "" };
+/** 15130 → "04:12:10". */
+const stopwatch = (secs) => {
+  const s = Math.max(0, Math.floor(secs));
+  return [Math.floor(s / 3600), Math.floor((s % 3600) / 60), s % 60].map(pad).join(":");
+};
+/**
+ * A server date-time ("2026-12-22T04:28:00.123456+00:00") in ms. Fractions are cut to milliseconds, which every
+ * browser parses; a time without a zone is UTC, as the server stores it.
+ */
+function instantMs(v) {
+  if (!v) return NaN;
+  const s = String(v)
+    .trim()
+    .replace(" ", "T")
+    .replace(/(\.\d{3})\d+/, "$1");
+  return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(s) ? s : `${s}Z`);
+}
+/** A punch's date and "HH:MM:SS" in ms. The server sends punch times in India time. */
+const istMs = (date, time) =>
+  date && time ? Date.parse(`${date}T${String(time).slice(0, 8)}+05:30`) : NaN;
+/**
+ * Seconds worked today (the mobile Home tab's timer): each closed punch (in → out, the server's own hours: no break
+ * taken off) plus the open punch up to `nowMs`. A missed punch-out counts nothing until it is regularised.
+ */
+function workedSeconds(t, nowMs) {
+  const punches = t?.today_punches ?? [];
+  let total = 0;
+  for (const p of punches) {
+    if (!p.out_time) continue;
+    const from = istMs(p.date, p.in_time);
+    const to = istMs(p.out_date || p.date, p.out_time);
+    total +=
+      Number.isFinite(from) && Number.isFinite(to) && to >= from
+        ? (to - from) / 1000
+        : (Number(p.hours) || 0) * 3600;
+  }
+  if (t?.is_punched_in) {
+    let start = instantMs(t.active_punch?.punch_in);
+    if (!Number.isFinite(start)) {
+      const open = [...punches].reverse().find((x) => !x.out_time);
+      start = istMs(open?.date, open?.in_time);
+    }
+    if (Number.isFinite(start)) total += Math.max(0, (nowMs - start) / 1000);
+  }
+  return Math.floor(total);
 }
 /** Minutes after midnight of "09:00", "09:00:00" or a date-time; null when there is no time in it. */
 const minutesOf = (v) => {
@@ -270,16 +313,17 @@ function Panel({ title, subtitle, to, action, className = "", children }) {
   );
 }
 
-/** A soft filled pill in the home card: icon and value (Manager, Employee ID). Hidden when there is no value. */
+/** A pill beside / under my name: icon, a muted label and the value (Manager, Emp ID). Hidden when there is no value. */
 function InfoPill({ icon: Icon, label, value }) {
   if (!value) return null;
   return (
     <span
       title={`${label}: ${value}`}
-      className="bg-muted inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-semibold"
+      className="bg-card border-border inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px]"
     >
       <Icon className="text-primary h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">{value}</span>
+      <span className="text-muted-foreground shrink-0 text-xs">{label}</span>
+      <span className="truncate font-bold">{value}</span>
     </span>
   );
 }
@@ -348,10 +392,133 @@ function OverviewTile({ icon: Icon, tone, label, value, unit, ratio, note, to })
 /* ------------------------------------------------------------------ */
 
 /**
- * Today's punch status (GET /attendance/today), the lower half of the home card: the date, the time with the status
- * pill, where now is in the shift, check in / check out and a link to the punch card on My Attendance.
+ * Time worked today, in a soft box: ticks every second from the punch-in and stops at the punch-out (the total of
+ * today's punches then stays). The green dot blinks while it runs. Same as the mobile Home tab.
  */
-function TodaySection({ query }) {
+function WorkTimer({ today: t }) {
+  const running = Boolean(t?.is_punched_in);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return undefined;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  const secs = workedSeconds(t, nowMs);
+  const punches = t?.today_punches ?? [];
+  const open = [...punches].reverse().find((x) => !x.out_time);
+  const lastOut = [...punches].reverse().find((x) => x.out_time);
+  const note = running
+    ? `Running since ${fmtTime(open?.in_time ?? t?.active_punch?.punch_in)}`
+    : lastOut
+      ? `Stopped at ${fmtTime(lastOut.out_time)}`
+      : "Starts when you punch in";
+  return (
+    <div
+      role="timer"
+      aria-label={`Time worked today ${stopwatch(secs)}. ${note}`}
+      className="bg-muted flex flex-col items-center gap-0.5 rounded-2xl px-3 py-3.5"
+    >
+      <span className="text-muted-foreground text-[11.5px] font-bold tracking-[0.06em]">
+        TIME WORKED TODAY
+      </span>
+      <span
+        className={`text-[40px] leading-[48px] font-extrabold tracking-tight tabular-nums ${secs || running ? "" : "text-muted-foreground"}`}
+      >
+        {stopwatch(secs)}
+      </span>
+      <span
+        className={`inline-flex max-w-full items-center gap-1.5 text-[12.5px] font-semibold ${running ? TONES.green.ink : "text-muted-foreground"}`}
+      >
+        {running && (
+          <span
+            className={`h-1.5 w-1.5 shrink-0 rounded-full bg-current transition-opacity ${secs % 2 ? "opacity-100" : "opacity-30"}`}
+          />
+        )}
+        <span className="truncate">{note}</span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The Today card's Punch in / Punch out (a manual punch, as on My Attendance). With an office geofence it shows only
+ * within it and sends the position; outside it, or while the position is unknown, the reason shows instead.
+ */
+function PunchButton({ today: t }) {
+  const qc = useQueryClient();
+  const { fence, retry, punchFields } = useOfficeGeofence(t?.geofence);
+  const [busy, setBusy] = useState(false);
+  const punchedIn = Boolean(t?.is_punched_in);
+
+  const punch = async () => {
+    setBusy(true);
+    try {
+      if (punchedIn) {
+        const rec = await attendanceApi.punchOut(punchFields);
+        if (rec?.warning) toast.info(rec.warning);
+        else
+          toast.success(
+            `Punched out at ${fmtTime(rec?.out_time) || "now"}${rec?.hours != null ? ` · ${Number(rec.hours).toFixed(2)} h` : ""}`,
+          );
+      } else {
+        const rec = await attendanceApi.punchIn({
+          source: "MANUAL",
+          device_id: null,
+          location_name: "Self-marked · Web portal",
+          ...punchFields,
+        });
+        if (rec?.warning?.startsWith("Duplicate")) toast.info(rec.warning);
+        else {
+          toast.success(`Punched in at ${fmtTime(rec?.in_time) || "now"}`);
+          if (rec?.warning) toast.warning(rec.warning);
+        }
+      }
+      await qc.invalidateQueries({ queryKey: ["emp-dashboard"] });
+    } catch (err) {
+      const { general, status } = apiError(err, `Failed to punch ${punchedIn ? "out" : "in"}`);
+      toast.error(status === 423 ? "Attendance for this month is locked" : general);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!fence.canPunch)
+    return <GeofenceNotice fence={fence} onRetry={retry} className="mt-auto" stacked />;
+  return (
+    <div className="mt-auto space-y-1.5">
+      <Button
+        variant={punchedIn ? "outline" : "default"}
+        className="h-[42px] w-full rounded-xl text-[15px]"
+        disabled={!t || busy || Boolean(t.locked)}
+        onClick={() => void punch()}
+      >
+        {busy ? (
+          <Loader2 className="h-[18px] w-[18px] animate-spin" />
+        ) : punchedIn ? (
+          <LogOut className="h-[18px] w-[18px]" />
+        ) : (
+          <LogIn className="h-[18px] w-[18px]" />
+        )}
+        {punchedIn ? "Punch out" : "Punch in"}
+      </Button>
+      {fence.status === "inside" && (
+        <p className="text-muted-foreground flex items-center justify-center gap-1 text-[11.5px]">
+          <MapPin className="h-3 w-3 shrink-0" />
+          <span className="truncate">{fence.detail}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Today's punch card (GET /attendance/today), as on the mobile Home tab: "Today" with the date and the status pill, the
+ * live time-worked timer, where now is in the shift, check in / check out and the punch button (pushed to the bottom
+ * when the card is stretched to the height of its row). Soft shadow and no border in
+ * light mode; a border in dark mode, where a shadow does not show.
+ */
+function TodayCard({ query, className = "" }) {
   const now = useNow();
   const t = query.data;
   const punchedIn = Boolean(t?.is_punched_in);
@@ -362,32 +529,34 @@ function TodaySection({ query }) {
     ? fmtTime(open?.in_time ?? t?.active_punch?.punch_in)
     : fmtTime(punches[0]?.in_time);
   const missed = t?.missed_punch_outs?.length ?? 0;
-  const status = punchedIn ? "Checked in" : t?.locked ? "Locked" : "Not checked in";
+  const status = punchedIn
+    ? "Checked in"
+    : t?.locked
+      ? "Locked"
+      : lastOut
+        ? "Checked out"
+        : "Not checked in";
   const statusTone = punchedIn
     ? `${TONES.green.soft} ${TONES.green.ink}`
     : t?.locked
       ? "bg-gold/15 text-gold"
       : "bg-muted text-muted-foreground";
-  const time = splitTime(now);
   const progress = shiftProgress(t?.shift, now);
   return (
-    <div className="space-y-3.5">
-      <div className="space-y-0.5">
-        <div className="text-muted-foreground flex items-center gap-1.5 text-[12.5px] font-semibold">
-          <CalendarDays className="text-primary h-3.5 w-3.5" />
-          <span className="truncate">
-            Today ·{" "}
-            {now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" })}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <div className="flex flex-1 items-end gap-1.5">
-            <span className="text-4xl leading-[42px] font-extrabold tracking-tight tabular-nums">
-              {time.main}
-            </span>
-            {time.suffix && (
-              <span className="text-muted-foreground mb-1.5 text-sm font-bold">{time.suffix}</span>
-            )}
+    <Card
+      className={`dark:border-border flex flex-col rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${className}`}
+    >
+      <CardContent className="flex flex-1 flex-col gap-3.5 p-5">
+        <div className="flex items-center gap-2.5">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[15px] font-bold">Today</h2>
+            <p className="text-muted-foreground mt-0.5 truncate text-xs">
+              {now.toLocaleDateString(undefined, {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+              })}
+            </p>
           </div>
           {!query.isLoading && !query.error && (
             <span
@@ -398,76 +567,73 @@ function TodaySection({ query }) {
             </span>
           )}
         </div>
-      </div>
 
-      {t?.shift ? (
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[13px]">
-            <Briefcase className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate font-semibold">{t.shift.name}</span>
-            {progress && (
-              <span className="text-muted-foreground shrink-0 text-xs font-semibold">
-                {progress.label}
-              </span>
-            )}
-          </div>
-          {progress && (
-            <div className="bg-muted h-2 overflow-hidden rounded-full">
-              <div
-                className="bg-primary h-full rounded-full"
-                style={{ width: `${Math.round(progress.ratio * 100)}%` }}
-              />
+        {query.isLoading ? (
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        ) : !query.error ? (
+          <WorkTimer today={t} />
+        ) : null}
+
+        {t?.shift ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[13px]">
+              <Briefcase className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+              <span className="min-w-0 flex-1 truncate font-semibold">{t.shift.name}</span>
+              {progress && (
+                <span className="text-muted-foreground shrink-0 text-xs font-semibold">
+                  {progress.label}
+                </span>
+              )}
             </div>
-          )}
-          <div className="text-muted-foreground flex justify-between text-[11.5px]">
-            <span>{fmtTime(t.shift.start)}</span>
-            <span>{fmtTime(t.shift.end)}</span>
+            {progress && (
+              <div className="bg-muted h-2 overflow-hidden rounded-full">
+                <div
+                  className="bg-primary h-full rounded-full"
+                  style={{ width: `${Math.round(progress.ratio * 100)}%` }}
+                />
+              </div>
+            )}
+            <div className="text-muted-foreground flex justify-between text-[11.5px]">
+              <span>{fmtTime(t.shift.start)}</span>
+              <span>{fmtTime(t.shift.end)}</span>
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
 
-      {query.isLoading ? (
-        <Skeleton className="h-[52px] w-full rounded-xl" />
-      ) : query.error ? (
-        <p className="text-destructive text-sm">
-          {errorText(query.error, "Could not load today’s status.")}
-        </p>
-      ) : (
-        <div className="grid grid-cols-2 gap-2.5">
-          <TimeBox icon={LogIn} tone="green" label="Check in" value={checkIn} />
-          <TimeBox
-            icon={LogOut}
-            tone="orange"
-            label="Check out"
-            value={punchedIn ? "—" : fmtTime(lastOut?.out_time)}
-          />
-        </div>
-      )}
+        {query.isLoading ? (
+          <Skeleton className="h-[52px] w-full rounded-xl" />
+        ) : query.error ? (
+          <p className="text-destructive text-sm">
+            {errorText(query.error, "Could not load today’s status.")}
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            <TimeBox icon={LogIn} tone="green" label="Check in" value={checkIn} />
+            <TimeBox
+              icon={LogOut}
+              tone="orange"
+              label="Check out"
+              value={punchedIn ? "—" : fmtTime(lastOut?.out_time)}
+            />
+          </div>
+        )}
 
-      {missed ? (
-        <Link
-          href="/emp/attendance"
-          className="bg-gold/15 text-gold flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold transition hover:opacity-90"
-        >
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span className="flex-1">
-            {missed} missed punch-out{missed > 1 ? "s" : ""} — regularise
-          </span>
-          <ChevronRight className="h-3.5 w-3.5" />
-        </Link>
-      ) : null}
+        {missed ? (
+          <Link
+            href="/emp/attendance"
+            className="bg-gold/15 text-gold flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold transition hover:opacity-90"
+          >
+            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+            <span className="flex-1">
+              {missed} missed punch-out{missed > 1 ? "s" : ""} — regularise
+            </span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Link>
+        ) : null}
 
-      <Button
-        asChild
-        variant={punchedIn ? "outline" : "default"}
-        className="h-[42px] w-full rounded-xl text-[15px]"
-      >
-        <Link href="/emp/attendance">
-          <Fingerprint className="h-[18px] w-[18px]" />
-          {punchedIn ? "Go to punch out" : "Go to punch in"}
-        </Link>
-      </Button>
-    </div>
+        {query.error ? null : <PunchButton today={t} />}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -960,16 +1126,15 @@ function EmpDashboard() {
     { label: "Grievance", to: "/emp/complaints", icon: MessageCircleMore, tone: "teal" },
   ].filter((a) => can(a.to));
 
-  // Rows on wide screens, each lined up at the top with both sides stretched to the same height (the last card of a
-  // stack grows): home card | My Overview + quick actions; the holiday calendar | leave balance; then promotion and
-  // notices. Without a leave balance, promotion and notices sit beside the calendar instead. Phones: one column in
-  // the mobile order. The left column is a third of the width but never under 320 px, so the home card's name, time
-  // and punch tiles keep their room on a narrow desktop window; the cards on the right switch their tile rows by
-  // their own width (container queries).
+  // Under the greeting, rows on wide screens, both sides stretched to the same height (the last card of a stack
+  // grows): today's punch card | quick actions over My Overview; the holiday calendar | leave balance; then promotion
+  // and notices. Without a leave balance, promotion and notices sit beside the calendar instead. Phones: one column in
+  // the mobile order (quick actions, punch card, My Overview, calendar, leave balance …). The left column is a third
+  // of the width but never under 320 px, so the timer and the punch tiles keep their room on a narrow desktop window;
+  // the cards on the right switch their tile rows by their own width (container queries).
   const rowGrid = "grid grid-cols-1 gap-6 lg:grid-cols-[minmax(320px,1fr)_2fr]";
   const hasPromotion = Boolean(promotion.done || promotion.live);
   const hasNotices = noticeList.length > 0;
-  const upperRight = attendanceOn || actions.length > 0;
   const lowerRight = leave.length > 0 || hasPromotion || hasNotices;
   const extrasRow = leave.length > 0 && (hasPromotion || hasNotices);
   const stack = "flex flex-col gap-6 [&>*:last-child]:flex-1";
@@ -1004,6 +1169,37 @@ function EmpDashboard() {
 
   return (
     <div className="space-y-6">
+      {/* As on the mobile Home tab: my photo in a ring in the brand colour, the greeting, my name and designation ·
+          department (opens My Profile); the manager and employee ID pills beside it on wide screens, under it on
+          phones */}
+      <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <Link href="/emp/profile" className="group flex min-w-0 items-center gap-3">
+          <span className="border-primary shrink-0 rounded-full border-2">
+            <Avatar className="border-background h-[58px] w-[58px] border-2">
+              {photo && <AvatarImage src={photo} alt={name} />}
+              <AvatarFallback className="bg-primary/10 text-primary text-lg font-bold">
+                {initials(name)}
+              </AvatarFallback>
+            </Avatar>
+          </span>
+          <div className="min-w-0">
+            <p className="text-muted-foreground truncate text-[13.5px]">{greeting()} 👋</p>
+            <h1 className="group-hover:text-primary truncate text-[21px] leading-tight font-extrabold tracking-tight transition">
+              {name}
+            </h1>
+            {subtitle && (
+              <p className="text-muted-foreground truncate text-[13px] font-medium">{subtitle}</p>
+            )}
+          </div>
+        </Link>
+        {(managerName || employeeCode) && (
+          <div className="flex flex-wrap gap-2 lg:justify-end">
+            <InfoPill icon={UserRound} label="Manager" value={managerName} />
+            <InfoPill icon={IdCard} label="Emp ID" value={employeeCode} />
+          </div>
+        )}
+      </div>
+
       {!linked && (
         <Card className="shadow-card rounded-2xl">
           <CardContent className="text-muted-foreground p-5 text-center text-sm">
@@ -1012,142 +1208,108 @@ function EmpDashboard() {
         </Card>
       )}
 
-      <div className={rowGrid}>
-        {/* Home card: photo, greeting, name, designation · department, manager and ID pills; a divider; then today's
-            punch status. Soft shadow and no border in light mode; a border in dark mode, where a shadow does not show. */}
-        <Card
-          className={`dark:border-border rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${upperRight ? "" : "lg:col-span-2"}`}
-        >
-          <CardContent className="space-y-3.5 p-5">
-            <Link href="/emp/profile" className="group flex items-center gap-3">
-              <span className="border-primary/15 shrink-0 rounded-full border-[3px]">
-                <Avatar className="border-card h-14 w-14 border-2">
-                  {photo && <AvatarImage src={photo} alt={name} />}
-                  <AvatarFallback className="bg-muted text-foreground text-lg font-bold">
-                    {initials(name)}
-                  </AvatarFallback>
-                </Avatar>
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-muted-foreground truncate text-[13px]">{greeting()} 👋</p>
-                <h1 className="truncate text-[21px] leading-tight font-extrabold tracking-tight">
-                  {name}
-                </h1>
-                {subtitle && (
-                  <p className="text-muted-foreground line-clamp-2 text-[13px]">{subtitle}</p>
-                )}
-              </div>
-              <span className="bg-muted text-muted-foreground group-hover:text-foreground grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full transition">
-                <ChevronRight className="h-4 w-4" />
-              </span>
-            </Link>
-            {(managerName || employeeCode) && (
-              <div className="flex flex-wrap gap-2">
-                <InfoPill icon={UserRound} label="Manager" value={managerName} />
-                <InfoPill icon={IdCard} label="Employee ID" value={employeeCode} />
-              </div>
-            )}
-            {attendanceOn && (
-              <>
-                <div className="border-border -mx-5 border-t" />
-                <TodaySection query={today} />
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {upperRight && (
-          <div className={stack}>
-            {/* My Overview: this month's attendance */}
-            {attendanceOn && (
-              <Panel
-                title="My Overview"
-                subtitle={
-                  s
-                    ? `${monthName(s.period)}${s.working_days != null ? ` · ${s.working_days} working days` : ""}`
-                    : monthName()
-                }
-                to="/emp/attendance"
-                action="History"
+      {(actions.length > 0 || attendanceOn) && (
+        <div className={rowGrid}>
+          {/* Quick actions: tiles in even rows that fill the card, so it has no blank band when its row grows */}
+          {actions.length > 0 && (
+            <Panel
+              title="Quick actions"
+              className={attendanceOn ? "lg:col-start-2 lg:row-start-1" : "lg:col-span-2"}
+            >
+              <div
+                className={`grid flex-1 auto-rows-fr gap-1.5 sm:gap-2.5 ${ACTION_GRID[actions.length] ?? "grid-cols-4"}`}
               >
-                {summary.isLoading ? (
-                  <Skeleton className="h-36 w-full rounded-xl" />
-                ) : summary.error ? (
-                  <p className="text-destructive text-sm">
-                    {errorText(summary.error, "Could not load this month’s attendance.")}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-4">
-                    <OverviewTile
-                      icon={CheckCircle2}
-                      tone="green"
-                      label="Present"
-                      value={num(s?.present_days)}
-                      ratio={workDays ? num(s?.present_days) / workDays : null}
-                      note={workDays ? `of ${workDays} working days` : "days this month"}
-                      to="/emp/attendance"
-                    />
-                    <OverviewTile
-                      icon={XCircle}
-                      tone="red"
-                      label="Absent"
-                      value={num(s?.absent_days)}
-                      ratio={workDays ? num(s?.absent_days) / workDays : null}
-                      note={workDays ? `of ${workDays} working days` : "days this month"}
-                      to="/emp/attendance"
-                    />
-                    <OverviewTile
-                      icon={Hourglass}
-                      tone="blue"
-                      label="Avg hours"
-                      value={oneDecimal(s?.avg_work_hours)}
-                      unit=" h"
-                      note="per working day"
-                      to="/emp/attendance"
-                    />
-                    <OverviewTile
-                      icon={Zap}
-                      tone="violet"
-                      label="Overtime"
-                      value={oneDecimal(s?.overtime_hours)}
-                      unit=" h"
-                      note="this month"
-                      to="/emp/attendance"
-                    />
-                  </div>
-                )}
-              </Panel>
-            )}
-
-            {/* Quick actions: tiles in even rows that fill the card, so it has no blank band when it is stretched
-                to the height of the home card */}
-            {actions.length > 0 && (
-              <Panel title="Quick actions">
-                <div
-                  className={`grid flex-1 auto-rows-fr gap-1.5 sm:gap-2.5 ${ACTION_GRID[actions.length] ?? "grid-cols-4"}`}
-                >
-                  {actions.map((a) => (
-                    <Link
-                      key={a.label}
-                      href={a.to}
-                      className="group bg-background border-border hover:border-primary/40 flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-center transition"
+                {actions.map((a) => (
+                  <Link
+                    key={a.label}
+                    href={a.to}
+                    className="group bg-background border-border hover:border-primary/40 flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 text-center transition"
+                  >
+                    <span
+                      className={`grid h-8 w-8 place-items-center rounded-lg transition group-hover:scale-105 ${TONES[a.tone].soft} ${TONES[a.tone].ink}`}
                     >
-                      <span
-                        className={`grid h-8 w-8 place-items-center rounded-lg transition group-hover:scale-105 ${TONES[a.tone].soft} ${TONES[a.tone].ink}`}
-                      >
-                        <a.icon className="h-4 w-4" />
-                      </span>
-                      <span className="w-full truncate text-[10.5px] leading-tight font-semibold sm:text-[11.5px]">
-                        {a.label}
-                      </span>
-                    </Link>
-                  ))}
+                      <a.icon className="h-4 w-4" />
+                    </span>
+                    <span className="w-full truncate text-[10.5px] leading-tight font-semibold sm:text-[11.5px]">
+                      {a.label}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </Panel>
+          )}
+
+          {/* Punch in / out with the live time-worked timer: the left column, as tall as quick actions + My Overview */}
+          {attendanceOn && (
+            <TodayCard
+              query={today}
+              className={actions.length > 0 ? "lg:col-start-1 lg:row-span-2 lg:row-start-1" : ""}
+            />
+          )}
+
+          {/* My Overview: this month's attendance */}
+          {attendanceOn && (
+            <Panel
+              className={actions.length > 0 ? "lg:col-start-2 lg:row-start-2" : ""}
+              title="My Overview"
+              subtitle={
+                s
+                  ? `${monthName(s.period)}${s.working_days != null ? ` · ${s.working_days} working days` : ""}`
+                  : monthName()
+              }
+              to="/emp/attendance"
+              action="History"
+            >
+              {summary.isLoading ? (
+                <Skeleton className="h-36 w-full rounded-xl" />
+              ) : summary.error ? (
+                <p className="text-destructive text-sm">
+                  {errorText(summary.error, "Could not load this month’s attendance.")}
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 @lg:grid-cols-4">
+                  <OverviewTile
+                    icon={CheckCircle2}
+                    tone="green"
+                    label="Present"
+                    value={num(s?.present_days)}
+                    ratio={workDays ? num(s?.present_days) / workDays : null}
+                    note={workDays ? `of ${workDays} working days` : "days this month"}
+                    to="/emp/attendance"
+                  />
+                  <OverviewTile
+                    icon={XCircle}
+                    tone="red"
+                    label="Absent"
+                    value={num(s?.absent_days)}
+                    ratio={workDays ? num(s?.absent_days) / workDays : null}
+                    note={workDays ? `of ${workDays} working days` : "days this month"}
+                    to="/emp/attendance"
+                  />
+                  <OverviewTile
+                    icon={Hourglass}
+                    tone="blue"
+                    label="Avg hours"
+                    value={oneDecimal(s?.avg_work_hours)}
+                    unit=" h"
+                    note="per working day"
+                    to="/emp/attendance"
+                  />
+                  <OverviewTile
+                    icon={Zap}
+                    tone="violet"
+                    label="Overtime"
+                    value={oneDecimal(s?.overtime_hours)}
+                    unit=" h"
+                    note="this month"
+                    to="/emp/attendance"
+                  />
                 </div>
-              </Panel>
-            )}
-          </div>
-        )}
-      </div>
+              )}
+            </Panel>
+          )}
+        </div>
+      )}
 
       {(holidaysOn || lowerRight) && (
         <div className={rowGrid}>

@@ -43,6 +43,10 @@ import {
   apiError,
 } from "@/features/attendance/components/RegularisationPieces";
 import { exportReportPdf, exportCsv } from "@/lib/export-utils";
+import {
+  GeofenceNotice,
+  useOfficeGeofence,
+} from "@/features/attendance/components/OfficeGeofence";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 // Fixed status colours (not the company theme): present green, absent red, week off gray — same as mobile.
@@ -163,12 +167,21 @@ function MarkAttendanceCard({
     source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
   const today = todayStatus?.date;
 
+  // Office geofence: with a company location the punch buttons show only within its radius (the server checks again)
+  const {
+    fence,
+    retry: retryPosition,
+    punchFields,
+    where,
+  } = useOfficeGeofence(todayStatus?.geofence);
+
   const fail = (err, fallback) => {
     const { general, status } = apiError(err, fallback);
     toast.error(status === 423 ? "Attendance for this month is locked" : general);
   };
 
   const punchIn = async () => {
+    if (!fence.canPunch) return toast.error(fence.title);
     if (source === "Biometric" && !device) return toast.error("Choose a biometric device");
     setBusy(true);
     try {
@@ -178,6 +191,7 @@ function MarkAttendanceCard({
         device_id: source === "Biometric" ? device : null,
         location_name: location,
         note: note.trim() || undefined,
+        ...punchFields,
       });
       setWarning(rec?.warning || "");
       // a repeated tap is ignored by the server (the first punch comes back with a warning)
@@ -196,9 +210,13 @@ function MarkAttendanceCard({
   };
 
   const punchOut = async () => {
+    if (!fence.canPunch) return toast.error(fence.title);
     setBusy(true);
     try {
-      const rec = await attendanceApi.punchOut({ note: note.trim() || undefined });
+      const rec = await attendanceApi.punchOut({
+        note: note.trim() || undefined,
+        ...punchFields,
+      });
       if (rec?.warning) toast.info(rec.warning);
       else
         toast.success(
@@ -364,34 +382,40 @@ function MarkAttendanceCard({
                 className="h-9 w-full sm:w-[220px]"
               />
             </div>
-            <Button
-              className="bg-gradient-emerald text-white"
-              disabled={isPunchedIn || busy || locked}
-              onClick={() => void punchIn()}
-            >
-              {busy ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : (
-                <LogIn className="mr-1.5 h-4 w-4" />
-              )}{" "}
-              Punch in
-            </Button>
-            <Button
-              variant="outline"
-              disabled={!isPunchedIn || busy || locked}
-              onClick={() => void punchOut()}
-            >
-              {busy ? (
-                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-              ) : (
-                <LogOut className="mr-1.5 h-4 w-4" />
-              )}{" "}
-              Punch out
-            </Button>
+            {fence.canPunch && (
+              <>
+                <Button
+                  className="bg-gradient-emerald text-white"
+                  disabled={isPunchedIn || busy || locked}
+                  onClick={() => void punchIn()}
+                >
+                  {busy ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  ) : (
+                    <LogIn className="mr-1.5 h-4 w-4" />
+                  )}{" "}
+                  Punch in
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!isPunchedIn || busy || locked}
+                  onClick={() => void punchOut()}
+                >
+                  {busy ? (
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                  ) : (
+                    <LogOut className="mr-1.5 h-4 w-4" />
+                  )}{" "}
+                  Punch out
+                </Button>
+              </>
+            )}
             <div className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs">
-              <MapPin className="h-3.5 w-3.5" /> {location}
+              <MapPin className="h-3.5 w-3.5" />{" "}
+              {where || location}
             </div>
           </div>
+          {!fence.canPunch && <GeofenceNotice fence={fence} onRetry={retryPosition} />}
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
