@@ -407,22 +407,62 @@ function LineDrawer({ runId, employeeId, onClose, canEdit = false, onRunChanged 
                 )}
               </div>
             )}
-            <div>
-              <div className="text-xs font-semibold uppercase">Earnings</div>
-              <Rows items={line.earnings} />
-              <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
-                <span>Gross</span>
-                <span className="tabular-nums">{money(line.gross ?? line.earned_gross)}</span>
-              </div>
-            </div>
-            <div>
-              <div className="text-xs font-semibold uppercase">Deductions</div>
-              <Rows items={line.deductions} />
-              <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
-                <span>Total deductions</span>
-                <span className="tabular-nums">{money(line.total_deductions)}</span>
-              </div>
-            </div>
+            {line.net_salary != null && (line.structure_deduction_items ?? []).length > 0 ? (
+              /* the month starts from the onboarding net salary: its deductions (EPF, EPS…) were already
+                 taken there, so payroll only takes loss of pay and the month's own deductions off it */
+              <>
+                <div>
+                  <div className="text-xs font-semibold uppercase">Net salary (from onboarding)</div>
+                  <div className="text-muted-foreground flex justify-between py-1 text-sm">
+                    <span>Gross</span>
+                    <span className="tabular-nums">{money(line.earned_gross)}</span>
+                  </div>
+                  {line.structure_deduction_items.map((d, idx) => (
+                    <div key={`${d.label}-${idx}`} className="text-muted-foreground flex justify-between py-1 text-sm">
+                      <span>{d.label} · already deducted at onboarding</span>
+                      <span className="tabular-nums">− {money(d.amount)}</span>
+                    </div>
+                  ))}
+                  <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
+                    <span>Net salary</span>
+                    <span className="tabular-nums">{money(line.net_salary)}</span>
+                  </div>
+                  {Number(line.additions) > 0 && (
+                    <div className="flex justify-between py-1 text-sm">
+                      <span>Additions (overtime, inclusions)</span>
+                      <span className="tabular-nums">+ {money(line.additions)}</span>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase">Deducted this month</div>
+                  <Rows items={line.payroll_deductions} />
+                  <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
+                    <span>Total</span>
+                    <span className="tabular-nums">{money(line.payroll_deductions_total)}</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <div className="text-xs font-semibold uppercase">Earnings</div>
+                  <Rows items={line.earnings} />
+                  <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
+                    <span>Gross</span>
+                    <span className="tabular-nums">{money(line.gross ?? line.earned_gross)}</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-xs font-semibold uppercase">Deductions</div>
+                  <Rows items={line.deductions} />
+                  <div className="border-border flex justify-between border-t py-1 text-sm font-semibold">
+                    <span>Total deductions</span>
+                    <span className="tabular-nums">{money(line.total_deductions)}</span>
+                  </div>
+                </div>
+              </>
+            )}
             <div className="bg-muted/50 flex justify-between rounded-md p-3 text-sm font-bold">
               <span>Net pay</span>
               <span className="tabular-nums">{money(line.net)}</span>
@@ -937,8 +977,8 @@ function RunDetail({ runId, onBack, onChanged }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           ["Employees", t.employees],
-          ["Gross", t.gross],
-          ["Deductions", t.deductions],
+          ["Net salary", t.net_salary ?? t.gross],
+          ["Deductions", t.payroll_deductions ?? t.deductions],
           ["Net pay", t.net],
         ].map(([label, value]) => (
           <Card key={label} className="shadow-card">
@@ -1049,7 +1089,7 @@ function RunDetail({ runId, onBack, onChanged }) {
                   <th className="p-3 text-left">Type</th>
                   <th className="p-3 text-right">Paid days</th>
                   <th className="p-3 text-right">LOP</th>
-                  <th className="p-3 text-right">Gross</th>
+                  <th className="p-3 text-right">Net salary</th>
                   <th className="p-3 text-right">Deductions</th>
                   <th className="p-3 text-right">Net</th>
                   <th className="p-3 text-right">Action</th>
@@ -1074,8 +1114,11 @@ function RunDetail({ runId, onBack, onChanged }) {
                     <td className="text-muted-foreground p-3">{l.wage_type ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.paid_days ?? l.lop?.payable_days ?? "—"}</td>
                     <td className="p-3 text-right tabular-nums">{l.lop?.days ?? 0}</td>
-                    <td className="p-3 text-right tabular-nums">{money(l.earned_gross)}</td>
-                    <td className="p-3 text-right tabular-nums">{money(l.total_deductions)}</td>
+                    {/* onboarding net salary (gross less its EPF / EPS…) and what this month takes off it */}
+                    <td className="p-3 text-right tabular-nums">{money(l.net_salary ?? l.earned_gross)}</td>
+                    <td className="p-3 text-right tabular-nums">
+                      {money(l.payroll_deductions_total ?? l.total_deductions)}
+                    </td>
                     <td className="p-3 text-right font-semibold tabular-nums">{money(l.net)}</td>
                     <td className="p-3 text-right" onClick={(event) => event.stopPropagation()}>
                       <Button size="sm" variant="outline" onClick={() => setLineId(l.employee_id)}>
