@@ -778,6 +778,9 @@ const salaryBreakupFromApi = (b) => ({
   employerAnnual: b.annual_exclusions ?? 0,
 });
 
+// "% of Annual CTC" is the stored name; the screen shows it as "% of monthly CTC"
+const salaryBasisLabel = (basis) => (basis === "% of Annual CTC" ? "% of monthly CTC" : basis);
+
 const salaryValueText = (c) =>
   c.basis === "Fixed monthly"
     ? inr(c.value)
@@ -1254,7 +1257,7 @@ export function SalaryConfigTab({ screen } = {}) {
                                     {c.code}
                                   </div>
                                 </td>
-                                <td className="p-2">{c.basis}</td>
+                                <td className="p-2">{salaryBasisLabel(c.basis)}</td>
                                 <td className="p-2">{salaryValueText(c)}</td>
                                 <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
                                 <td className="text-foreground p-2 text-right tabular-nums">
@@ -1549,7 +1552,7 @@ export function SalaryConfigTab({ screen } = {}) {
                               )
                               .map((b) => (
                                 <SelectItem key={b} value={b}>
-                                  {b}
+                                  {salaryBasisLabel(b)}
                                 </SelectItem>
                               ))}
                           </SelectContent>
@@ -1680,7 +1683,7 @@ export function SalaryConfigTab({ screen } = {}) {
             label: detail.label,
             configuration: `${detail.configuration} configuration`,
             section: detail.section,
-            basis: detail.basis,
+            basis: salaryBasisLabel(detail.basis),
             value: salaryValueText(detail),
             cap: detail.cap ? inr(detail.cap) : "—",
             structure: `${s.grade} — ${s.name}`,

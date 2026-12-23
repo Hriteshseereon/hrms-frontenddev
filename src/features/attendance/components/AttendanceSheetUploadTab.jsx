@@ -72,6 +72,14 @@ function readStore() {
     return null;
   }
 }
+// The empty sheet HR fills in: the audit-trail columns the upload reads, with one employee's in and out punch as an
+// example (to be replaced). PAYCODE = employee code, OFFICEPUNCH = "dd/mm/yyyy    hh:mm:ss", one row per punch.
+const SHEET_FORMAT_COLUMNS = ["Sr.No.", "PAYCODE", "OFFICEPUNCH", "ID NO", "INOUT", "LOCATION", "REASON CODE", "ERROR CODE", "PUNCH SNO", "PUNCH MODE"];
+function downloadSheetFormat(isoDate) {
+  const day = (isoDate || new Date().toISOString().slice(0, 10)).split("-").reverse().join("/");
+  const punch = (n, time) => [n, "100001", `${day}    ${time}`, "00001", "N", "Head Office", "", "", n, "FP"];
+  return exportXlsx("Attendance_Sheet_Format", "Attendance", SHEET_FORMAT_COLUMNS, [punch(1, "08:00:00"), punch(2, "17:00:00")]);
+}
 const listIn = (res, key) => (Array.isArray(res) ? res : (res?.[key] ?? res?.data?.[key] ?? res?.items ?? []));
 const errorText = (err) => {
   const detail = err?.response?.data?.detail ?? err?.response?.data?.message;
@@ -509,9 +517,14 @@ export function AttendanceSheetUploadTab() {
       {/* Step 1 — upload */}
       <Card className="shadow-card">
         <CardContent className="space-y-4 p-5">
-          <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="font-semibold">Attendance sheet upload</div>
-           
+            {canUpload && (
+              <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => downloadSheetFormat(uploadDate)}>
+                <Download className="h-4 w-4" />
+                Download Excel format
+              </Button>
+            )}
           </div>
           {/* {mode === "local" && signedIn && (
             <div className="border-gold/40 bg-gold/10 rounded-lg border px-4 py-3 text-xs">

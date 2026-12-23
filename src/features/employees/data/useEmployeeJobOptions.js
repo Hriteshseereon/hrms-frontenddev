@@ -36,6 +36,19 @@ async function getAllEmployees(params) {
   }
 }
 
+/** Every page of the department list (the backend returns 10 a page by default and caps it at 100). */
+async function getAllDepartments(params) {
+  const rows = [];
+  for (let page = 1; page <= 50; page += 1) {
+    const res = await departmentApi.getDepartments({ ...params, page, page_size: 100 });
+    const batch = listOf(res, ["items", "departments", "data"]);
+    rows.push(...batch);
+    const total = Number((res?.data ?? res)?.total ?? Infinity);
+    if (batch.length < 100 || rows.length >= total) break;
+  }
+  return rows;
+}
+
 const NO_ROWS = [];
 
 /** Active employees of one department, optionally only the HR / HOD designation holders. */
@@ -87,7 +100,7 @@ export function useEmployeeJobOptions({ deptId, companyId, orgId }) {
       });
     (async () => {
       const [dRes, rRes, sRes] = await Promise.all([
-        safe(() => departmentApi.getDepartments(companyParams)),
+        safe(() => getAllDepartments(companyParams)),
         safe(() => rbacApi.getRoles(companyParams)),
         safe(() =>
           SuperAdmin_shift.getAll({
