@@ -77,6 +77,7 @@ export const grievanceApi = {
     category,
     overdue,
     search,
+    quiet = false,
   } = {}) => {
     const params = { page, pageSize };
     if (status && status !== "all") params.status = status;
@@ -84,7 +85,7 @@ export const grievanceApi = {
     if (category && category !== "all") params.category = category;
     if (overdue) params.overdue = true;
     if (search) params.search = search;
-    const { data } = await axios.get("/grievances", { params });
+    const { data } = await axios.get("/grievances", { params, ...(quiet ? { suppressAccessError: true } : {}) });
     return data.data || data;
   },
 
@@ -96,20 +97,20 @@ export const grievanceApi = {
   },
 
   // 3. Metadata Dropdowns
-  getMeta: async () => {
-    const { data } = await axios.get("/grievances/meta");
+  getMeta: async ({ quiet = false } = {}) => {
+    const { data } = await axios.get("/grievances/meta", quiet ? { suppressAccessError: true } : undefined);
     return data.data || data;
   },
 
   // 4. Master SLA Routing Table
-  getRouting: async () => {
-    const { data } = await axios.get("/grievances/routing");
+  getRouting: async ({ quiet = false } = {}) => {
+    const { data } = await axios.get("/grievances/routing", quiet ? { suppressAccessError: true } : undefined);
     return data.data || data;
   },
 
   // 5. KPI Dashboard Stats
-  getStats: async () => {
-    const { data } = await axios.get("/grievances/stats");
+  getStats: async ({ quiet = false } = {}) => {
+    const { data } = await axios.get("/grievances/stats", quiet ? { suppressAccessError: true } : undefined);
     return data.data || data;
   },
 
