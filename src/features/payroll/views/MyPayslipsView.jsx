@@ -30,6 +30,7 @@ import {
 import { MyPayslipDetail } from "@/features/payroll/components/MyPayslipDetail";
 import { PayslipBreakdown } from "@/features/payroll/components/PayslipBreakdown";
 import { downloadPayslip } from "@/features/payroll/components/PayslipsTab";
+import { maskId } from "@/features/payroll/data/my-payslip";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { payrollRunApi } from "@/api/payrollRunApi";
 
@@ -297,8 +298,8 @@ function EmpPayslips() {
                   ["Bank", `${current.bank.bankName} · ${current.bank.accountNo}`],
                   ["IFSC", current.bank.ifsc],
                   ["Payment mode", current.bank.mode],
-                  ["PAN", current.statutory.pan],
-                  ["UAN", current.statutory.uan],
+                  ["PAN", maskId(current.statutory.pan)],
+                  ["UAN", maskId(current.statutory.uan)],
                   ["PF number", current.statutory.pfNo],
                   ["ESI number", current.statutory.esiNo || "Not applicable"],
                   ["Tax regime", current.tds.regime],
