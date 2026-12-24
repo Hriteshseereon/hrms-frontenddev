@@ -1,0 +1,768 @@
+// Reimbursement requests: follow the three approval steps of each claim, approve / reject / cancel it, and raise a
+// new claim. What the signed-in user may do on each row comes from the server (`actions`, `can_request`, `can_claim`).
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Ban,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  Loader2,
+  Plus,
+  Receipt,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
+
+const PAGE_SIZE = 20;
+const FILTERS = ["All", "Pending", "Approved", "Rejected", "Cancelled"];
+
+const STATUS_TONE = {
+  Pending: "border-gold/30 bg-gold/10 text-gold",
+  Approved: "border-primary/30 bg-primary/10 text-primary",
+  Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
+  Cancelled: "border-border bg-muted text-muted-foreground",
+};
+
+/** Look of each approval step: label, colours and icon. */
+const STEP_STATE = {
+  approved: { text: "Approved", tone: "border-primary/30 bg-primary/10 text-primary", icon: Check },
+  rejected: {
+    text: "Rejected",
+    tone: "border-destructive/30 bg-destructive/10 text-destructive",
+    icon: X,
+  },
+  current: { text: "Awaiting", tone: "border-gold/30 bg-gold/10 text-gold", icon: null },
+  waiting: { text: "Waiting", tone: "border-border bg-muted text-muted-foreground", icon: null },
+  skipped: { text: "Skipped", tone: "border-border bg-muted text-muted-foreground", icon: null },
+};
+
+/** The dialog opened by each row action. `run` returns the API call. */
+const ACTIONS = {
+  approve: {
+    title: "Approve",
+    button: "Approve",
+    remarksRequired: true,
+    placeholder: "Remarks for approving",
+    run: (row, remarks) => reimbursementApi.approve(row.id, { step: row.current_step, remarks }),
+  },
+  reject: {
+    title: "Reject",
+    button: "Reject",
+    destructive: true,
+    remarksRequired: true,
+    placeholder: "Reason for rejecting",
+    run: (row, remarks) => reimbursementApi.reject(row.id, { step: row.current_step, remarks }),
+  },
+  cancel: {
+    title: "Cancel",
+    button: "Cancel claim",
+    destructive: true,
+    run: (row, remarks) => reimbursementApi.cancel(row.id, { remarks }),
+  },
+};
+
+const errorText = (err, fallback) => {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return detail[0].msg;
+  return err?.userMessage || fallback;
+};
+
+const formatDate = (value) =>
+  value
+    ? new Date(value).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+    : "—";
+
+const formatAmount = (value) =>
+  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(value ?? 0);
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+function useDebounced(value, delay = 300) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(timer);
+  }, [value, delay]);
+  return debounced;
+}
+
+function StepDot({ step }) {
+  const state = STEP_STATE[step.state] ?? STEP_STATE.waiting;
+  const Icon = state.icon;
+  return (
+    <span
+      className={cn(
+        "grid h-6 w-6 shrink-0 place-items-center rounded-full border text-[11px] font-semibold",
+        state.tone,
+      )}
+    >
+      {Icon ? <Icon className="h-3.5 w-3.5" /> : step.order}
+    </span>
+  );
+}
+
+/** One step in words, naming the flow's role: "Approved by Manager (Asha)", "Awaiting Finance". */
+function stepMessage(step) {
+  const role = step.role || "a role to be given this step";
+  if (step.by)
+    return `${(STEP_STATE[step.state] ?? STEP_STATE.waiting).text} by ${step.role ? `${step.role} (${step.by})` : step.by}`;
+  if (step.state === "current") return `Awaiting ${role}`;
+  const text = (STEP_STATE[step.state] ?? STEP_STATE.waiting).text;
+  return step.role ? `${text} · ${step.role}` : text;
+}
+
+/** The three steps of a claim in one line. */
+function StepTrack({ steps }) {
+  return (
+    <div className="flex items-center">
+      {steps.map((step, i) => (
+        <div key={step.key} className="flex items-center">
+          {i > 0 && <span className="bg-border h-px w-3" />}
+          <span title={`${step.label}: ${stepMessage(step)}`}>
+            <StepDot step={step} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Field({ label, required, hint, className, children }) {
+  return (
+    <div className={cn("space-y-1.5", className)}>
+      <Label className="text-muted-foreground text-xs font-medium">
+        {label} {required && <span className="text-destructive">*</span>}
+      </Label>
+      {children}
+      {hint && <p className="text-muted-foreground text-[11px]">{hint}</p>}
+    </div>
+  );
+}
+
+function ActionDialog({ row, action, onClose, onDone }) {
+  const config = ACTIONS[action];
+  const [remarks, setRemarks] = useState("");
+  const [saving, setSaving] = useState(false);
+  const deciding = action === "approve" || action === "reject";
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const saved = await config.run(row, remarks.trim() || null);
+      toast.success(
+        deciding
+          ? `${saved.request_no}: ${saved.status_message}`
+          : `${saved.request_no} cancelled`,
+      );
+      onDone();
+    } catch (e) {
+      toast.error(errorText(e, "Could not save."));
+      // 404 / 409: someone else already acted on it, so show the real state.
+      if ([404, 409].includes(e?.response?.status)) onDone();
+      else setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {config.title} {row.request_no}
+          </DialogTitle>
+          <DialogDescription>
+            {row.category} · {formatAmount(row.amount)} for {row.employee.name}
+            {deciding ? ` — ${row.current_step_label}` : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        <Field label="Remarks" required={config.remarksRequired}>
+          <Textarea
+            rows={3}
+            value={remarks}
+            maxLength={500}
+            onChange={(e) => setRemarks(e.target.value)}
+            placeholder={config.placeholder ?? "Optional"}
+          />
+        </Field>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Back
+          </Button>
+          <Button
+            variant={config.destructive ? "destructive" : "default"}
+            className={config.destructive ? "" : "bg-gradient-emerald text-white"}
+            disabled={saving || (config.remarksRequired && !remarks.trim())}
+            onClick={submit}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {config.button}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const EMPTY_FORM = {
+  employee_id: "",
+  claim_type: "Expense Claim",
+  category: "",
+  amount: "",
+  expense_date: "",
+  bill_no: "",
+  description: "",
+};
+
+/** Raise a claim: for an employee (who may raise for others) or for oneself. */
+function NewClaimDialog({ canRaiseForOthers, onClose, onDone }) {
+  const [options, setOptions] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const set = (key) => (value) => setForm((f) => ({ ...f, [key]: value }));
+
+  useEffect(() => {
+    let alive = true;
+    reimbursementApi
+      .options()
+      .then((next) => alive && setOptions(next))
+      .catch((e) => alive && toast.error(errorText(e, "Could not load the claim form.")));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const amount = Number(form.amount);
+  const valid =
+    form.category &&
+    form.expense_date &&
+    form.description.trim() &&
+    amount > 0 &&
+    (!canRaiseForOthers || form.employee_id);
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const body = {
+        claim_type: form.claim_type,
+        category: form.category,
+        amount,
+        expense_date: form.expense_date,
+        description: form.description.trim(),
+        bill_no: form.bill_no.trim() || null,
+      };
+      const saved = canRaiseForOthers
+        ? await reimbursementApi.create({ ...body, employee_id: form.employee_id })
+        : await reimbursementApi.claim(body);
+      toast.success(`${saved.request_no} raised — ${saved.status_message}`);
+      onDone();
+    } catch (e) {
+      toast.error(errorText(e, "Could not raise the claim."));
+      setSaving(false);
+    }
+  };
+
+  const pick = (key, items) => (
+    <Select value={form[key]} onValueChange={set(key)}>
+      <SelectTrigger>
+        <SelectValue placeholder="Select" />
+      </SelectTrigger>
+      <SelectContent>
+        {items.map((item) => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>New reimbursement claim</DialogTitle>
+          <DialogDescription>
+            It goes through the three approval steps before it is approved for payment.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!options ? (
+          <Skeleton className="h-40 w-full" />
+        ) : (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {canRaiseForOthers && (
+              <Field label="Employee" required className="sm:col-span-2">
+                {pick(
+                  "employee_id",
+                  options.employees.map((e) => ({
+                    value: e.id,
+                    label: `${e.name} (${e.code})`,
+                  })),
+                )}
+              </Field>
+            )}
+            <Field label="Claim type" required>
+              {pick(
+                "claim_type",
+                options.claim_types.map((v) => ({ value: v, label: v })),
+              )}
+            </Field>
+            <Field label="Category" required>
+              {pick(
+                "category",
+                options.categories.map((v) => ({ value: v, label: v })),
+              )}
+            </Field>
+            <Field label="Amount (₹)" required>
+              <Input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.amount}
+                onChange={(e) => set("amount")(e.target.value)}
+              />
+            </Field>
+            <Field label="Expense date" required>
+              <Input
+                type="date"
+                max={today()}
+                value={form.expense_date}
+                onChange={(e) => set("expense_date")(e.target.value)}
+              />
+            </Field>
+            <Field label="Bill number" className="sm:col-span-2">
+              <Input
+                maxLength={60}
+                value={form.bill_no}
+                onChange={(e) => set("bill_no")(e.target.value)}
+                placeholder="Optional"
+              />
+            </Field>
+            <Field label="Description" required className="sm:col-span-2">
+              <Textarea
+                rows={3}
+                maxLength={1000}
+                value={form.description}
+                onChange={(e) => set("description")(e.target.value)}
+                placeholder="What was the expense for?"
+              />
+            </Field>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={saving}>
+            Back
+          </Button>
+          <Button
+            className="bg-gradient-emerald text-white"
+            disabled={saving || !options || !valid}
+            onClick={submit}
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            Submit claim
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DetailDialog({ row, onClose }) {
+  // What each approver typed when approving or rejecting, under the step it belongs to.
+  const decided = row.steps.filter((step) => step.remarks);
+  const remarks = decided.length ? (
+    <ul className="space-y-1.5">
+      {decided.map((step) => (
+        <li key={step.key}>
+          <div className="text-muted-foreground text-xs">
+            {step.label} · {stepMessage(step)}
+          </div>
+          <div className="whitespace-pre-wrap">{step.remarks}</div>
+        </li>
+      ))}
+    </ul>
+  ) : null;
+  const facts = [
+    ["Status", row.status_message],
+    ["Employee", `${row.employee.name} (${row.employee.code})`],
+    ["Claim type", row.claim_type],
+    ["Category", row.category],
+    ["Amount", formatAmount(row.amount)],
+    ["Expense date", formatDate(row.expense_date)],
+    ["Bill number", row.bill_no],
+    ["Description", row.description],
+    ["Remarks", remarks],
+    ["Raised", `${row.requested_by_name} · ${formatDate(row.created_at)}`],
+  ];
+  const cancelled = row.history.find((h) => h.action === "cancelled");
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {row.request_no}
+            <Badge variant="outline" className={STATUS_TONE[row.status]}>
+              {row.withdrawn ? "Withdrawn" : row.status}
+            </Badge>
+          </DialogTitle>
+          <DialogDescription>Reimbursement claim</DialogDescription>
+        </DialogHeader>
+
+        <dl className="divide-border divide-y text-sm">
+          {facts.map(([key, value]) => (
+            <div key={key} className="grid grid-cols-3 gap-3 py-2">
+              <dt className="text-muted-foreground text-xs tracking-wide uppercase">{key}</dt>
+              <dd className="col-span-2 break-words whitespace-pre-wrap">{value || "—"}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <ol className="space-y-3">
+          {row.steps.map((step) => (
+            <li key={step.key} className="flex gap-3">
+              <StepDot step={step} />
+              <div className="min-w-0 text-sm">
+                <div className="font-medium">{step.label}</div>
+                <div className="text-muted-foreground text-xs">
+                  {stepMessage(step)}
+                  {step.by ? ` · ${formatDate(step.at)}` : ""}
+                </div>
+              </div>
+            </li>
+          ))}
+          {cancelled && (
+            <li className="text-muted-foreground pl-9 text-xs">
+              {row.withdrawn ? "Withdrawn" : "Cancelled"} by {cancelled.by_name} ·{" "}
+              {formatDate(cancelled.at)}
+              {cancelled.remarks ? ` — “${cancelled.remarks}”` : ""}
+            </li>
+          )}
+        </ol>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export function ReimbursementRequests() {
+  const [filter, setFilter] = useState("All");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState(null);
+  const [flow, setFlow] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [acting, setActing] = useState(null); // { row, action }
+  const [detail, setDetail] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const term = useDebounced(search.trim());
+  const latest = useRef(0); // only the newest list request may update the table
+
+  const load = useCallback(async () => {
+    const call = ++latest.current;
+    setLoading(true);
+    try {
+      const next = await reimbursementApi.list({
+        status: filter === "All" ? undefined : filter,
+        search: term || undefined,
+        page,
+        page_size: PAGE_SIZE,
+      });
+      if (call !== latest.current) return;
+      setData(next);
+      setError("");
+      // The last row of a page was decided away: step back instead of showing an empty page.
+      if (!next.items.length && page > 1) setPage(page - 1);
+    } catch (e) {
+      if (call !== latest.current) return;
+      setData(null);
+      setError(errorText(e, "Could not load the reimbursement requests."));
+    } finally {
+      if (call === latest.current) setLoading(false);
+    }
+  }, [filter, term, page]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Warns when no flow is saved. The list works without it.
+  useEffect(() => {
+    let alive = true;
+    reimbursementFlowApi
+      .get()
+      .then((next) => alive && setFlow(next))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const rows = data?.items ?? [];
+  const counts = data?.counts ?? {};
+  const allCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const canNew = Boolean(data?.can_request || data?.can_claim);
+
+  const refresh = () => {
+    setActing(null);
+    setCreating(false);
+    load();
+  };
+
+  return (
+    <Card className="shadow-card">
+      <CardContent className="space-y-4 p-6">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="bg-gradient-emerald grid h-10 w-10 place-items-center rounded-xl text-white">
+              <Receipt className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="font-semibold">Reimbursement Requests</div>
+              <div className="text-muted-foreground text-xs">
+                Each claim is approved in three steps before it is approved for payment.
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={load} disabled={loading}>
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} /> Refresh
+            </Button>
+            {canNew && (
+              <Button
+                size="sm"
+                className="bg-gradient-emerald text-white"
+                onClick={() => setCreating(true)}
+              >
+                <Plus className="h-4 w-4" /> New claim
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {flow && !flow.configured && (
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            No approval flow is saved yet, so nobody can approve. Give the three steps to roles
+            under “Approval flow”.
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1">
+            {FILTERS.map((name) => (
+              <Button
+                key={name}
+                size="sm"
+                variant={filter === name ? "default" : "outline"}
+                aria-pressed={filter === name}
+                onClick={() => {
+                  setFilter(name);
+                  setPage(1);
+                }}
+              >
+                {name}
+                {data && (
+                  <span className="text-xs opacity-70">
+                    {name === "All" ? allCount : (counts[name] ?? 0)}
+                  </span>
+                )}
+              </Button>
+            ))}
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="text-muted-foreground absolute top-2.5 left-2.5 h-4 w-4" />
+            <Input
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              maxLength={100}
+              placeholder="Search employee, category or bill"
+              className="pl-8"
+            />
+          </div>
+        </div>
+
+        {error && <p className="text-destructive text-sm">{error}</p>}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
+              <tr>
+                {["Request", "Employee", "Claim", "Approvals"].map((h) => (
+                  <th key={h} className="p-3 text-left">
+                    {h}
+                  </th>
+                ))}
+                <th className="p-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-border divide-y">
+              {loading &&
+                !data &&
+                Array.from({ length: 3 }, (_, i) => (
+                  <tr key={i}>
+                    <td colSpan={5} className="p-3">
+                      <Skeleton className="h-8 w-full" />
+                    </td>
+                  </tr>
+                ))}
+              {!loading && data && !rows.length && (
+                <tr>
+                  <td colSpan={5} className="text-muted-foreground p-8 text-center">
+                    {term || filter !== "All"
+                      ? "No requests match."
+                      : "No reimbursement requests yet."}
+                  </td>
+                </tr>
+              )}
+              {rows.map((row) => (
+                <tr key={row.id} className="hover:bg-muted/30">
+                  <td className="p-3 whitespace-nowrap">
+                    <div className="font-mono text-xs">{row.request_no}</div>
+                    <div className="text-muted-foreground text-xs">
+                      {formatDate(row.created_at)}
+                    </div>
+                    <Badge variant="outline" className={cn("mt-1", STATUS_TONE[row.status])}>
+                      {row.withdrawn ? "Withdrawn" : row.status}
+                    </Badge>
+                  </td>
+                  <td className="p-3">
+                    <div className="font-medium">{row.employee.name}</div>
+                    <div className="text-muted-foreground text-xs">{row.employee.code}</div>
+                  </td>
+                  <td className="p-3">
+                    <div className="font-medium">{formatAmount(row.amount)}</div>
+                    <div className="text-muted-foreground text-xs">
+                      {row.category} · {formatDate(row.expense_date)}
+                    </div>
+                  </td>
+                  <td className="p-3">
+                    <StepTrack steps={row.steps} />
+                    <div className="text-muted-foreground mt-1 text-[11px]">
+                      {row.status_message}
+                    </div>
+                  </td>
+                  <td className="p-3">
+                    <div className="flex items-center justify-end gap-1">
+                      {row.actions.can_approve && (
+                        <Button
+                          size="sm"
+                          className="bg-gradient-emerald text-white"
+                          onClick={() => setActing({ row, action: "approve" })}
+                        >
+                          <Check className="h-4 w-4" /> Approve
+                        </Button>
+                      )}
+                      {row.actions.can_reject && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setActing({ row, action: "reject" })}
+                        >
+                          <X className="h-4 w-4" /> Reject
+                        </Button>
+                      )}
+                      {row.actions.can_cancel && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          title="Cancel claim"
+                          aria-label={`Cancel ${row.request_no}`}
+                          onClick={() => setActing({ row, action: "cancel" })}
+                        >
+                          <Ban className="h-4 w-4" />
+                        </Button>
+                      )}
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8"
+                        title="View"
+                        aria-label={`View ${row.request_no}`}
+                        onClick={() => setDetail(row)}
+                      >
+                        <Eye className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {pages > 1 && (
+          <div className="text-muted-foreground flex items-center justify-end gap-2 text-xs">
+            Page {page} of {pages}
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-8 w-8"
+              aria-label="Previous page"
+              disabled={page <= 1 || loading}
+              onClick={() => setPage(page - 1)}
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="outline"
+              className="h-8 w-8"
+              aria-label="Next page"
+              disabled={page >= pages || loading}
+              onClick={() => setPage(page + 1)}
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+      </CardContent>
+
+      {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={refresh} />}
+      {detail && <DetailDialog row={detail} onClose={() => setDetail(null)} />}
+      {creating && (
+        <NewClaimDialog
+          canRaiseForOthers={Boolean(data?.can_request)}
+          onClose={() => setCreating(false)}
+          onDone={refresh}
+        />
+      )}
+    </Card>
+  );
+}

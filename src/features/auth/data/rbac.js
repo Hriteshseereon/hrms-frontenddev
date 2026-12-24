@@ -60,6 +60,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "statutory-configuration": "statutory",
   "state-policies": "states",
   "payroll-flow": "payrollflow",
+  "reimbursement-flow": "reimbursementflow",
   "asset-master": "assetmaster",
   "asset-flow": "assetflow",
   "career-exit-flow": "careerexitflow",
@@ -150,6 +151,7 @@ export const RBAC_MODULES = [
         { key: "statutory-configuration", name: "Statutory Configuration — PF, ESI", actions: ["Create", "View", "Edit"] },
         { key: "state-policies", name: "State Policies — PT, LWF, Minimum Wages", actions: ["View", "Edit"] },
         { key: "payroll-flow", name: "Payroll Flow — Steps by Role", actions: ["View", "Edit"] },
+        { key: "reimbursement-flow", name: "Reimbursement Approval Flow — 3 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
@@ -249,6 +251,23 @@ export const RBAC_MODULES = [
   ],
 },
   sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
+  // Reimbursement module: one screen per tab of the Reimbursement page, so roles can grant each tab separately.
+  {
+    key: "reimbursement",
+    route: "/org/claims",
+    name: "Reimbursement",
+    submodules: [
+      {
+        key: "reimbursement",
+        name: "Reimbursement",
+        screens: [
+          { key: "reimbursement-claims", name: "Reimbursement Claims", actions: ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"] },
+          { key: "reimbursement-employee-insurance", name: "Employee Insurance", actions: ["Create", "View", "Edit", "Approve", "Export"] },
+          { key: "reimbursement-expenditure", name: "Expenditure", actions: ["Create", "View", "Edit", "Delete", "Export"] },
+        ],
+      },
+    ],
+  },
   // Sidebar "Reports" page: Payment Report tab = the month's salary register (server: payroll.reports.payment-report.view)
   // Form XIII tab = each employee's Form XIII PDF (server: payroll.reports.form-xiii.view)
   {
