@@ -416,7 +416,7 @@ export const REIMBURSEMENT_STAGES = ["Manager", "HR", "CHRO", "CEO", "CFO", "Acc
  * @property {string} paidVia
  */
 
-export const CLAIM_PAYMENT_MODES = ["With salary (payroll)", "Bank transfer", "Petty cash"];
+export const CLAIM_PAYMENT_MODES = ["Bank transfer", "Cash", "Petty cash"];
 export const CLAIM_PAID_VIA = ["Own card / UPI", "Cash", "Corporate card", "Company advance"];
 
 /**
@@ -481,7 +481,7 @@ export const reimbursementStore = createPersistentStore("seereon.claims.reimburs
     costCentre: "CC-ENG-02",
     periodFrom: "2026-07-16",
     periodTo: "2026-07-17",
-    paymentMode: "With salary (payroll)",
+    paymentMode: "Bank transfer",
     advanceAdjusted: 0,
     department: "Engineering",
     designation: "Senior Engineer",
@@ -591,7 +591,7 @@ export const reimbursementStore = createPersistentStore("seereon.claims.reimburs
     costCentre: "CC-SALES-01",
     periodFrom: "2026-07-01",
     periodTo: "2026-07-31",
-    paymentMode: "With salary (payroll)",
+    paymentMode: "Bank transfer",
     department: "Sales",
     designation: "Account Executive",
     branch: "Mumbai",
@@ -633,14 +633,14 @@ export const reimbursementStore = createPersistentStore("seereon.claims.reimburs
     document: "apollo-bill.pdf",
     description: "Annual health check not covered under the policy",
     status: "Paid",
-    remarks: "Settled with July payroll",
+    remarks: "Paid by bank transfer",
     currentStage: "Settled",
     stageStatus: "Processed",
     purpose: "Annual preventive health check (policy benefit)",
     costCentre: "CC-ENG-02",
     periodFrom: "2026-06-26",
     periodTo: "2026-06-26",
-    paymentMode: "With salary (payroll)",
+    paymentMode: "Bank transfer",
     department: "Operations",
     designation: "Ops Manager",
     branch: "Chennai",
@@ -717,7 +717,7 @@ export const reimbursementStore = createPersistentStore("seereon.claims.reimburs
         actor: "Saras Venkatesh",
         action: "Processed",
         at: "2026-07-05",
-        remarks: "Settled with July payroll",
+        remarks: "Paid by bank transfer",
       },
     ],
   },
@@ -964,4 +964,18 @@ export function canActionClaim(user, claim) {
   if (claim.currentStage === "Manager")
     return user.role === "Admin" || isReportingManagerOf(user, claim.empId);
   return canActionStage(user.role, claim.currentStage);
+}
+
+/** Employee withdraws their own claim while it is still with the reporting manager (nothing approved yet). */
+export function withdrawClaim(id, empId) {
+  const claim = reimbursementStore.get().find((r) => r.id === id);
+  if (
+    !claim ||
+    claim.empId !== empId ||
+    claim.currentStage !== "Manager" ||
+    claim.status !== "Submitted"
+  )
+    return false;
+  reimbursementStore.set((p) => p.filter((r) => r.id !== id));
+  return true;
 }

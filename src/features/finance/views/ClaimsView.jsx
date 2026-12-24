@@ -102,7 +102,7 @@ function OrgClaims() {
     inr(r.amount),
     inr(r.advanceAdjusted ?? 0),
     inr(claimPayable(r)),
-    r.paymentMode ?? "With salary (payroll)",
+    r.paymentMode ?? "Bank transfer",
     r.status,
     r.currentStage,
     r.remarks || "—",
