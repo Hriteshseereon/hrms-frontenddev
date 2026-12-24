@@ -816,7 +816,7 @@ const salaryOffCtc = (c) => (c.configuration === "Employer") !== (c.section === 
 const SALARY_VIEW = [
   {
     key: "ctc",
-    title: "Employee configuration — exclusions",
+    title: "Employer configuration — exclusions",
     hint: "Taken off the monthly CTC. What is left is the gross salary.",
     match: salaryOffCtc,
     totals: (bk) => [
@@ -832,7 +832,7 @@ const SALARY_VIEW = [
   },
   {
     key: "ded",
-    title: "Employer configuration — exclusions",
+    title: "Employee configuration — exclusions",
     hint: "Deducted from the gross salary. What is left is the monthly net amount.",
     match: (c) => c.configuration === "Employer" && c.section === "Exclusion",
     totals: (bk) => [
