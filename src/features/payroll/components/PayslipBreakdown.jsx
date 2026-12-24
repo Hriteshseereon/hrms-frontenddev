@@ -2,6 +2,7 @@ import { Check, AlertTriangle, Info } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { inr } from "@/lib/store";
+import { maskId } from "@/features/payroll/data/my-payslip";
 
 /** Generic horizontal stage tracker — same visual as the Exit / Appraisal steppers. */
 export function WorkflowStepper({ steps, active, failed, title, badge }) {
@@ -292,7 +293,7 @@ export function PayslipBreakdown({ slip, showStatutory = true }) {
           </b>
         </span>
         <span>
-          PAN {slip.statutory.pan || "—"} · UAN {slip.statutory.uan || "—"} · ESI{" "}
+          PAN {maskId(slip.statutory.pan) || "—"} · UAN {maskId(slip.statutory.uan) || "—"} · ESI{" "}
           {slip.statutory.esiNo || "—"}
         </span>
       </div>

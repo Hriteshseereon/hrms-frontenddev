@@ -182,7 +182,7 @@ export const payrollRunApi = {
   updatePolicy: (body) => axios.put("/payroll/policy", body).then(unwrap),
   /** One-month estimate at full attendance, from the same calculation a run uses. Needs payroll.view. */
   salaryPreview: (body) => axios.post("/payroll/salary-preview", body).then(unwrap),
-  /** A month's salary from the salary structure and attendance (gross − daily rate × LOP days). Nothing is saved. */
+  /** A month's salary from the salary structure and attendance (daily rate = salary ÷ days of the month). Nothing is saved. */
   salaryCalculation: (period, employeeId) =>
     axios
       .get("/payroll/salary-calculation", { params: { period, ...(employeeId ? { employee_id: employeeId } : {}) } })
