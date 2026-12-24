@@ -105,7 +105,7 @@ export function RoleFlowEditor({ api, onApply, icon: Icon = Workflow, title, des
             </div>
           </div>
           {canEdit && (
-            <div className="flex items-center gap-2">
+            <div className="ml-auto flex items-center justify-end gap-2">
               <Button size="sm" variant="outline" disabled={!changed.length || saving} onClick={() => setDraft(saved)}>
                 <RotateCcw className="h-4 w-4" /> Reset
               </Button>

@@ -2,12 +2,11 @@
 // (bills / receipts / any supporting file), then tracks the request through approval. Approved requests show as
 // "Approved" here; payment is made separately and never appears on the payslip. A reporting manager also sees
 // "Team approvals" for the Manager stage.
-import { useMemo, useState } from "react";
-import { Receipt, Plus, Eye, Clock, CheckCircle2, XCircle } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Receipt, Plus, Clock, CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -30,27 +29,15 @@ import {
 import { useCurrentEmployee } from "@/features/auth/data/emp-session";
 import { getEmployeeProfile } from "@/features/employees/data/employee-directory";
 import { inr } from "@/lib/store";
-import {
-  reimbursementStore,
-  addReimbursement,
-  CLAIM_PAYMENT_MODES,
-  approveClaim,
-  rejectClaim,
-  withdrawClaim,
-  isReportingManagerOf,
-} from "@/features/finance/data/claims-data";
-import { useCurrentUser } from "@/features/auth/data/auth-session";
+import { CLAIM_PAYMENT_MODES } from "@/features/finance/data/claims-data";
+import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
+import { ReimbursementRequests } from "@/features/finance/components/ReimbursementRequests";
 import { Field, SectionTitle, AttachmentsInput } from "@/features/employees/components/CasePieces";
-import { ClaimDetailDialog, ClaimStepper, claimBadge } from "@/features/finance/components/ClaimDetail";
 
 const pad = (n) => String(n).padStart(2, "0");
 const today = () => {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
-const titleFrom = (reason) => {
-  const t = reason.trim().replace(/\s+/g, " ");
-  return t.length > 60 ? `${t.slice(0, 57)}…` : t;
 };
 
 function Stat({ icon: Icon, label, value, sub, tone }) {
@@ -70,91 +57,37 @@ function Stat({ icon: Icon, label, value, sub, tone }) {
   );
 }
 
-function ClaimTable({ rows, empty, onOpen, showEmployee }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
-          <tr>
-            <th className="p-3 text-left">Reason</th>
-            {showEmployee && <th className="p-3 text-left">Employee</th>}
-            <th className="p-3 text-left">Submitted</th>
-            <th className="p-3 text-right">Amount</th>
-            <th className="p-3 text-left">Status</th>
-            {!showEmployee && <th className="p-3 text-left">Progress</th>}
-            <th className="p-3" />
-          </tr>
-        </thead>
-        <tbody className="divide-border divide-y">
-          {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-muted/30 cursor-pointer align-top" onClick={() => onOpen(r.id)}>
-              <td className="max-w-sm p-3 font-medium">
-                <div className="line-clamp-2">{r.purpose || r.name}</div>
-                <div className="text-muted-foreground text-xs font-normal">
-                  {r.id} · {r.attachments?.length ?? (r.document ? 1 : 0)} proof file(s)
-                </div>
-              </td>
-              {showEmployee && <td className="p-3">{r.employee}</td>}
-              <td className="text-muted-foreground p-3 whitespace-nowrap">
-                {r.submittedOn?.slice(0, 10) ?? r.date}
-              </td>
-              <td className="p-3 text-right font-semibold tabular-nums">{inr(r.amount)}</td>
-              <td className="p-3">
-                <Badge variant="outline" className={claimBadge(r.status)}>
-                  {r.status === "Submitted" ? `Pending · ${r.currentStage}` : r.status}
-                </Badge>
-                {r.status === "Rejected" && r.remarks && (
-                  <div className="text-muted-foreground mt-1 max-w-48 text-xs">{r.remarks}</div>
-                )}
-              </td>
-              {!showEmployee && (
-                <td className="p-3">
-                  <ClaimStepper claim={r} />
-                </td>
-              )}
-              <td className="p-3">
-                <Eye className="text-muted-foreground h-4 w-4" />
-              </td>
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={7} className="text-muted-foreground p-10 text-center">
-                {empty}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function EmpReimbursements() {
   const me = useCurrentEmployee();
   const profile = getEmployeeProfile(me.id);
-  const user = useCurrentUser();
-  const all = reimbursementStore.use();
-  const mine = useMemo(() => all.filter((r) => r.empId === me.id), [all, me.id]);
-  // Manager stage: claims of my direct reports awaiting my approval.
-  const teamQueue = useMemo(
-    () =>
-      all.filter(
-        (r) =>
-          r.empId !== me.id &&
-          r.currentStage === "Manager" &&
-          r.status !== "Rejected" &&
-          isReportingManagerOf({ id: me.id, name: me.name }, r.empId),
-      ),
-    [all, me.id, me.name],
-  );
-  const [openId, setOpenId] = useState(null);
-  const [teamId, setTeamId] = useState(null);
-  const viewing = mine.find((r) => r.id === openId) ?? null;
-  const teamClaim = teamQueue.find((r) => r.id === teamId) ?? null;
+  // Claims go through the company's reimbursement approval flow (Master Data → Reimbursement approval flow).
+  const [mine, setMine] = useState([]);
+  const [mySteps, setMySteps] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
 
-  const pending = mine.filter((r) => r.status === "Submitted");
-  const approved = mine.filter((r) => r.status === "Approved" || r.status === "Paid");
+  const loadMine = useCallback(() => {
+    reimbursementApi
+      .mine()
+      .then((next) => setMine(next.items))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadMine();
+  }, [loadMine, reloadKey]);
+  useEffect(() => {
+    let alive = true;
+    reimbursementFlowApi
+      .get()
+      .then((flow) => alive && setMySteps(flow.my_steps ?? []))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const pending = mine.filter((r) => r.status === "Pending");
+  const approved = mine.filter((r) => r.status === "Approved");
   const rejected = mine.filter((r) => r.status === "Rejected");
   const sum = (l) => l.reduce((s, r) => s + r.amount, 0);
 
@@ -188,33 +121,30 @@ function EmpReimbursements() {
     setDeclaration(false);
   }
 
-  function submit() {
-    const d = new Date();
-    addReimbursement({
-      empId: me.id,
-      employee: me.name,
-      name: titleFrom(reason),
-      type: "Expense Claim",
-      amount: total,
-      date: expenseDate,
-      document: proofs[0] ?? "",
-      description: "",
-      purpose: reason.trim(),
-      periodFrom: expenseDate,
-      periodTo: expenseDate,
-      paymentMode,
-      items: [],
-      attachments: proofs,
-      submittedOn: `${today()} ${pad(d.getHours())}:${pad(d.getMinutes())}`,
-      department: me.dept,
-      designation: me.role,
-      branch: me.branch,
-      bankAccount: payTo,
-      declaration,
-    });
-    toast.success(`Reimbursement of ${inr(total)} submitted — sent to your manager`);
-    setOpen(false);
-    reset();
+  async function submit() {
+    setSubmitting(true);
+    try {
+      const saved = await reimbursementApi.claim({
+        claim_type: "Expense Claim",
+        category: "Other",
+        amount: total,
+        expense_date: expenseDate,
+        description: reason.trim(),
+        payment_mode: paymentMode,
+        attachments: proofs,
+      });
+      toast.success(`Reimbursement of ${inr(total)} submitted — ${saved.status_message}`);
+      setOpen(false);
+      reset();
+      setReloadKey((k) => k + 1);
+    } catch (e) {
+      const detail = e?.response?.data?.detail;
+      toast.error(
+        typeof detail === "string" ? detail : (detail?.[0]?.msg ?? "Could not submit the reimbursement."),
+      );
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -312,7 +242,7 @@ function EmpReimbursements() {
               <Button variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
-              <Button disabled={!valid} className="bg-gradient-emerald text-white" onClick={submit}>
+              <Button disabled={!valid || submitting} className="bg-gradient-emerald text-white" onClick={submit}>
                 Submit · {inr(total)}
               </Button>
             </DialogFooter>
@@ -329,59 +259,17 @@ function EmpReimbursements() {
       <Tabs defaultValue="mine">
         <TabsList>
           <TabsTrigger value="mine">My requests ({mine.length})</TabsTrigger>
-          {teamQueue.length > 0 && (
-            <TabsTrigger value="team">Team approvals ({teamQueue.length})</TabsTrigger>
-          )}
+          {mySteps.length > 0 && <TabsTrigger value="team">Approvals</TabsTrigger>}
         </TabsList>
         <TabsContent value="mine" className="pt-4">
-          <Card className="shadow-card overflow-hidden">
-            <ClaimTable rows={mine} onOpen={setOpenId} empty="You haven't raised any reimbursements yet." />
-          </Card>
+          <ReimbursementRequests mine hideNew reloadKey={reloadKey} />
         </TabsContent>
-        {teamQueue.length > 0 && (
+        {mySteps.length > 0 && (
           <TabsContent value="team" className="pt-4">
-            <Card className="shadow-card overflow-hidden">
-              <ClaimTable rows={teamQueue} onOpen={setTeamId} showEmployee empty="Nothing waiting for you." />
-            </Card>
+            <ReimbursementRequests reloadKey={reloadKey} hideNew />
           </TabsContent>
         )}
       </Tabs>
-
-      {viewing && (
-        <ClaimDetailDialog
-          claim={viewing}
-          onClose={() => setOpenId(null)}
-          onWithdraw={
-            viewing.currentStage === "Manager" && viewing.status === "Submitted"
-              ? () => {
-                  if (withdrawClaim(viewing.id, me.id)) {
-                    toast.success("Reimbursement withdrawn");
-                    setOpenId(null);
-                  }
-                }
-              : undefined
-          }
-        />
-      )}
-      {teamClaim && (
-        <ClaimDetailDialog
-          claim={teamClaim}
-          canAction
-          onClose={() => setTeamId(null)}
-          onApprove={(rem) => {
-            if (!approveClaim(teamClaim.id, user.name, rem || "Approved", user.id))
-              return void toast.error("This claim can no longer be approved by you.");
-            toast.success(`${teamClaim.id} approved — sent to HR`);
-            setTeamId(null);
-          }}
-          onReject={(why) => {
-            if (rejectClaim(teamClaim.id, user.name, why, user.id)) {
-              toast.success(`${teamClaim.id} rejected — ${teamClaim.employee} has been informed`);
-              setTeamId(null);
-            }
-          }}
-        />
-      )}
     </div>
   );
 }

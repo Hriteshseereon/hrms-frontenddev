@@ -39,6 +39,7 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
+import { AttachmentsInput } from "@/features/employees/components/CasePieces";
 
 const PAGE_SIZE = 20;
 const FILTERS = ["All", "Pending", "Approved", "Rejected", "Cancelled"];
@@ -241,6 +242,8 @@ const EMPTY_FORM = {
   expense_date: "",
   bill_no: "",
   description: "",
+  attachments: [],
+  declaration: false,
 };
 
 /** Raise a claim: for an employee (who may raise for others) or for oneself. */
@@ -267,6 +270,7 @@ function NewClaimDialog({ canRaiseForOthers, onClose, onDone }) {
     form.expense_date &&
     form.description.trim() &&
     amount > 0 &&
+    form.declaration &&
     (!canRaiseForOthers || form.employee_id);
 
   const submit = async () => {
@@ -279,6 +283,7 @@ function NewClaimDialog({ canRaiseForOthers, onClose, onDone }) {
         expense_date: form.expense_date,
         description: form.description.trim(),
         bill_no: form.bill_no.trim() || null,
+        attachments: form.attachments,
       };
       const saved = canRaiseForOthers
         ? await reimbursementApi.create({ ...body, employee_id: form.employee_id })
@@ -377,6 +382,26 @@ function NewClaimDialog({ canRaiseForOthers, onClose, onDone }) {
                 placeholder="What was the expense for?"
               />
             </Field>
+            <div className="sm:col-span-2">
+              <AttachmentsInput
+                value={form.attachments}
+                onChange={set("attachments")}
+                label="Bills / receipts"
+                hint="Optional · file names are recorded with the claim"
+              />
+            </div>
+            <label className="border-border bg-muted/30 flex items-start gap-2 rounded-lg border p-3 text-xs sm:col-span-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={form.declaration}
+                onChange={(e) => set("declaration")(e.target.checked)}
+              />
+              <span>
+                I declare that the proof is genuine, the expense was incurred for official purposes,
+                and it has not been claimed elsewhere.
+              </span>
+            </label>
           </div>
         )}
 
@@ -421,6 +446,7 @@ function DetailDialog({ row, onClose }) {
     ["Amount", formatAmount(row.amount)],
     ["Expense date", formatDate(row.expense_date)],
     ["Bill number", row.bill_no],
+    ["Proof files", row.attachments?.length ? row.attachments.join(", ") : null],
     ["Description", row.description],
     ["Remarks", remarks],
     ["Raised", `${row.requested_by_name} · ${formatDate(row.created_at)}`],
@@ -475,7 +501,14 @@ function DetailDialog({ row, onClose }) {
   );
 }
 
-export function ReimbursementRequests() {
+/**
+ * @param {object} props
+ * @param {boolean} [props.hideNew] the page has its own form for raising a claim
+ * @param {number} [props.reloadKey] change it to reload the list
+ * @param {boolean} [props.mine] only the signed-in employee's own claims (the employee portal); otherwise every claim the
+ *   caller may see, with approve / reject on the steps the caller's roles do
+ */
+export function ReimbursementRequests({ mine = false, hideNew = false, reloadKey = 0 }) {
   const [filter, setFilter] = useState("All");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -495,6 +528,7 @@ export function ReimbursementRequests() {
     try {
       const next = await reimbursementApi.list({
         status: filter === "All" ? undefined : filter,
+        mine: mine || undefined,
         search: term || undefined,
         page,
         page_size: PAGE_SIZE,
@@ -511,14 +545,15 @@ export function ReimbursementRequests() {
     } finally {
       if (call === latest.current) setLoading(false);
     }
-  }, [filter, term, page]);
+  }, [filter, term, page, mine]);
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, reloadKey]);
 
   // Warns when no flow is saved. The list works without it.
   useEffect(() => {
+    if (mine) return undefined;
     let alive = true;
     reimbursementFlowApi
       .get()
@@ -527,13 +562,13 @@ export function ReimbursementRequests() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [mine]);
 
   const rows = data?.items ?? [];
   const counts = data?.counts ?? {};
   const allCount = Object.values(counts).reduce((sum, n) => sum + n, 0);
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
-  const canNew = Boolean(data?.can_request || data?.can_claim);
+  const canNew = hideNew ? false : mine ? Boolean(data?.can_claim) : Boolean(data?.can_request || data?.can_claim);
 
   const refresh = () => {
     setActing(null);
@@ -550,7 +585,7 @@ export function ReimbursementRequests() {
               <Receipt className="h-5 w-5" />
             </div>
             <div>
-              <div className="font-semibold">Reimbursement Requests</div>
+              <div className="font-semibold">{mine ? "My Reimbursements" : "Reimbursement Requests"}</div>
               <div className="text-muted-foreground text-xs">
                 Each claim is approved in three steps before it is approved for payment.
               </div>
@@ -758,7 +793,7 @@ export function ReimbursementRequests() {
       {detail && <DetailDialog row={detail} onClose={() => setDetail(null)} />}
       {creating && (
         <NewClaimDialog
-          canRaiseForOthers={Boolean(data?.can_request)}
+          canRaiseForOthers={!mine && Boolean(data?.can_request)}
           onClose={() => setCreating(false)}
           onDone={refresh}
         />
