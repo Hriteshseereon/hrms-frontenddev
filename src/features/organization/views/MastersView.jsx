@@ -2182,7 +2182,7 @@ function Masters() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[290px_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[250px_1fr]">
         <Card className="shadow-card lg:sticky lg:top-4">
           <CardContent className="scroll-blend [--scroll-surface:var(--card)] max-h-[calc(100vh-8rem)] space-y-4 overflow-y-auto p-3">
             {visible.map((g) => (
