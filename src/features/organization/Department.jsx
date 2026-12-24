@@ -121,7 +121,7 @@ function Modal({ title, onClose, children, footer, wide = false }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`my-auto w-full ${wide ? "max-w-3xl" : "max-w-xl"} overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl`}
+        className={`my-auto flex max-h-[calc(100vh-2rem)] w-full flex-col ${wide ? "max-w-3xl" : "max-w-xl"} overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-5">
           <h2 className="text-lg font-semibold">{title}</h2>
@@ -136,7 +136,7 @@ function Modal({ title, onClose, children, footer, wide = false }) {
           </button>
         </div>
 
-        <div className="p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
 
         {footer && (
           <div className="flex justify-end gap-3 border-t border-border px-6 py-4">
@@ -744,24 +744,24 @@ export default function Department() {
 
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-24 px-5 py-4">
+                <th className="w-24 px-3 py-4">
                   SL No.
                 </th>
 
-                <th className="px-5 py-4">
+                <th className="px-3 py-4">
                   Department Name
                 </th>
 
                 {EXTRA_COLUMNS.map((column) => (
-                  <th key={column.label} className="px-5 py-4">
+                  <th key={column.label} className="px-3 py-4">
                     {column.label}
                   </th>
                 ))}
 
-                <th className="w-44 px-5 py-4">
+                <th className="sticky right-0 w-28 bg-muted px-3 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.4)]">
                   Actions
                 </th>
               </tr>
@@ -788,21 +788,21 @@ export default function Department() {
                     key={department.id}
                     className="transition-colors hover:bg-primary/5"
                   >
-                    <td className={`px-5 py-4 ${mutedClass}`}>
+                    <td className={`px-3 py-4 ${mutedClass}`}>
                       {index + 1}
                     </td>
 
-                    <td className="px-5 py-4 font-medium">
+                    <td className="px-3 py-4 font-medium">
                       {department.name}
                     </td>
 
                     {EXTRA_COLUMNS.map((column) => (
-                      <td key={column.label} className="px-5 py-4">
+                      <td key={column.label} className="px-3 py-4">
                         {showValue(column.get(department))}
                       </td>
                     ))}
 
-                    <td className="px-5 py-4">
+                    <td className="sticky right-0 bg-card px-3 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.4)]">
                       <div className="flex items-center gap-1">
                         {/* View */}
                         {screenAccess.can("View") && <button
