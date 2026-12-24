@@ -172,6 +172,7 @@ export const CATALOG_MODULES = [
       { route: "/emp/goals", name: "My goals" },
       { route: "/emp/appraisals", name: "My appraisals" },
       { route: "/emp/reviews", name: "Reviews I give" },
+      { route: "/emp/growth-reimbursements", name: "Reimbursements" },
     ],
     actions: ["performance.manage", "goal.create"],
   },

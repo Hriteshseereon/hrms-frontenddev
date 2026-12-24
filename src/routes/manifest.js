@@ -48,6 +48,12 @@ export const PAGES = [
     load: () => import("@/features/performance/views/MyAppraisalsView"),
   },
   {
+    path: "/emp/growth-reimbursements",
+    shell: "emp",
+    title: "Reimbursements",
+    load: () => import("@/features/finance/views/MyReimbursementsView"),
+  },
+  {
     path: "/emp/assets",
     shell: "emp",
     title: "My Assets",

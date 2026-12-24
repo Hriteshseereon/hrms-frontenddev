@@ -102,6 +102,7 @@ export const EMP_NAV_ITEMS = [
       { to: "/emp/appraisals", label: "My Appraisals", icon: ClipboardList },
       { to: "/emp/reviews", label: "Team Reviews", icon: Target },
       { to: "/emp/training", label: "My Trainings", icon: GraduationCap },
+      { to: "/emp/growth-reimbursements", label: "Reimbursements", icon: ReceiptText },
     ],
   },
   {
