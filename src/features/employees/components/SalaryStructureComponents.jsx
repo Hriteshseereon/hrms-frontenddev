@@ -84,7 +84,6 @@ export function SalaryStructureComponents({ structure, ctc, excluded, onChange }
           name: structure.name,
           wage_type: structure.wage_type,
           employee_category: structure.employee_category,
-          working_days: structure.working_days,
           is_active: true,
           components: structure.components
             .filter((c) => !isRemoved(c))

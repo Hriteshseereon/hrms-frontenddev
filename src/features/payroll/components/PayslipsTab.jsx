@@ -33,6 +33,7 @@ import {
   usePayrollRuns,
 } from "@/features/payroll/data/payroll-engine";
 import { PayslipBreakdown } from "@/features/payroll/components/PayslipBreakdown";
+import { maskId } from "@/features/payroll/data/my-payslip";
 import { createPersistentStore } from "@/lib/persist";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
@@ -81,8 +82,8 @@ export function payslipExportOpts(slip, status, cfg = payslipConfigStore.get()) 
       branch: `${slip.branch} (${slip.state})`,
     },
     statutory: [
-      { label: "PAN", value: slip.statutory.pan || "—" },
-      { label: "UAN", value: slip.statutory.uan || "—" },
+      { label: "PAN", value: maskId(slip.statutory.pan) || "—" },
+      { label: "UAN", value: maskId(slip.statutory.uan) || "—" },
       { label: "PF No.", value: slip.statutory.pfNo || "—" },
       { label: "ESI No.", value: slip.statutory.esiNo || "—" },
       { label: "Bank", value: `${slip.bank.bankName} ${slip.bank.accountNo}` },
