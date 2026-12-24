@@ -19,7 +19,7 @@ export const updateSalaryConfiguration = (id, payload) => SuperAdmin_axios.put(o
 
 export const deleteSalaryConfiguration = (id) => SuperAdmin_axios.delete(one(id));
 
-/** Salary calculator of a saved structure. params: annual_ctc, working_days */
+/** Salary calculator of a saved structure. params: annual_ctc, working_days (days of the month; the current month when omitted) */
 export const calculateSalaryConfiguration = (id, params = {}, config = {}) =>
   SuperAdmin_axios.get(`${one(id)}/calculate`, { ...config, params });
 

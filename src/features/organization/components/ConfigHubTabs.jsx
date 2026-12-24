@@ -727,7 +727,6 @@ const salaryStructureFromApi = (r) => ({
   name: r.name,
   wageType: r.wage_type,
   employeeCategory: r.employee_category,
-  workingDays: r.working_days,
   notes: r.notes ?? "",
   active: r.is_active,
   components: (r.components ?? []).map(salaryComponentFromApi),
@@ -738,7 +737,6 @@ const salaryStructureToApi = (d) => ({
   name: d.name.trim(),
   wage_type: d.wageType,
   employee_category: d.employeeCategory,
-  working_days: Number(d.workingDays) || 26,
   notes: d.notes?.trim() || null,
   is_active: d.active ?? true,
   components: d.components.map((c) => ({
@@ -757,7 +755,8 @@ const salaryStructureToApi = (d) => ({
 
 const salaryBreakupFromApi = (b) => ({
   wageType: b.wage_type,
-  workingDays: b.working_days,
+  // calendar days of the month the daily rate is worked out on
+  monthDays: b.working_days,
   basic: b.basic,
   monthlyGross: b.monthly_gross,
   employerCostMonthly: b.employer_cost_monthly,
@@ -1042,7 +1041,6 @@ export function SalaryConfigTab({ screen } = {}) {
       wageType,
       employeeCategory,
       components: rows.length ? rows : (s?.components ?? []).map((c) => ({ ...c })),
-      workingDays: 26,
       notes: "",
       active: true,
     });
@@ -1358,7 +1356,7 @@ export function SalaryConfigTab({ screen } = {}) {
                       );
                     })}
                     <div className="flex justify-between">
-                      <span>Daily rate ({s.workingDays} d)</span>
+                      <span>Daily rate{bk ? ` (${bk.monthDays} d)` : ""}</span>
                       <b>{bk ? inr(bk.dailyRate) : "—"}</b>
                     </div>
                     <div className="flex justify-between">
@@ -1464,17 +1462,6 @@ export function SalaryConfigTab({ screen } = {}) {
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Working days / month</Label>
-                  <Input
-                    className="h-8"
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={draft.workingDays}
-                    onChange={(e) => setDraft({ ...draft, workingDays: e.target.value })}
-                  />
                 </div>
               </div>
               {SALARY_GROUPS.map((g) => {
