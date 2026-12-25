@@ -71,7 +71,13 @@ const ACTIONS = {
     button: "Approve",
     remarksRequired: true,
     placeholder: "Remarks for approving",
-    run: (row, remarks) => reimbursementApi.approve(row.id, { step: row.current_step, remarks }),
+    run: (row, remarks, mail) =>
+      reimbursementApi.approve(row.id, {
+        step: row.current_step,
+        remarks,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
+      }),
   },
   reject: {
     title: "Reject",
@@ -79,13 +85,24 @@ const ACTIONS = {
     destructive: true,
     remarksRequired: true,
     placeholder: "Reason for rejecting",
-    run: (row, remarks) => reimbursementApi.reject(row.id, { step: row.current_step, remarks }),
+    run: (row, remarks, mail) =>
+      reimbursementApi.reject(row.id, {
+        step: row.current_step,
+        remarks,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
+      }),
   },
   cancel: {
     title: "Cancel",
     button: "Cancel claim",
     destructive: true,
-    run: (row, remarks) => reimbursementApi.cancel(row.id, { remarks }),
+    run: (row, remarks, mail) =>
+      reimbursementApi.cancel(row.id, {
+        remarks,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
+      }),
   },
 };
 
@@ -168,16 +185,53 @@ function Field({ label, required, hint, className, children }) {
   );
 }
 
-function ActionDialog({ row, action, onClose, onDone }) {
+function ActionDialog({ row, action, mine, onClose, onDone }) {
   const config = ACTIONS[action];
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
   const deciding = action === "approve" || action === "reject";
+  // Approve and reject mail the employee; the employee's own withdrawal mails the first approvers. After the remarks
+  // the person sees that mail and may edit it. {subject, body}; null on the remarks step.
+  const [mail, setMail] = useState(null);
+  const sendsMail = deciding || (action === "cancel" && mine);
+  const mailTo = action === "cancel" ? "the first approvers" : row.employee.name;
+
+  const writeMail = () => {
+    let subject;
+    let parts;
+    if (action === "cancel") {
+      subject = `Reimbursement claim ${row.request_no} withdrawn - ${row.employee.name}`;
+      parts = [`I am writing to withdraw my reimbursement claim ${row.request_no}.`];
+      if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
+      parts.push("Kindly treat the claim as cancelled. No further action is needed on it.");
+    } else {
+      const approved = action === "approve";
+      const step = row.current_step_label.toLowerCase();
+      const at = (row.steps ?? []).findIndex((s) => s.key === row.current_step);
+      const next = at >= 0 ? row.steps[at + 1]?.label : null;
+      subject = approved
+        ? `Reimbursement claim ${row.request_no} approved${next ? ` - ${row.current_step_label}` : ""}`
+        : `Reimbursement claim ${row.request_no} rejected - ${row.current_step_label}`;
+      parts = approved
+        ? [
+            `I have approved your reimbursement claim ${row.request_no} at the ${step}.`,
+            next
+              ? `It is now waiting for the ${next.toLowerCase()}.`
+              : "This was the final approval. Your claim is approved and will be paid to you separately.",
+          ]
+        : [
+            `I regret to inform you that your reimbursement claim ${row.request_no} has been rejected at the ${step}.`,
+            "The claim is now closed.",
+          ];
+      if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
+    }
+    setMail({ subject, body: parts.join("\n\n") });
+  };
 
   const submit = async () => {
     setSaving(true);
     try {
-      const saved = await config.run(row, remarks.trim() || null);
+      const saved = await config.run(row, remarks.trim() || null, mail);
       toast.success(
         deciding
           ? `${saved.request_no}: ${saved.status_message}`
@@ -194,39 +248,68 @@ function ActionDialog({ row, action, onClose, onDone }) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className={mail ? "sm:max-w-xl" : "sm:max-w-md"}>
         <DialogHeader>
           <DialogTitle>
             {config.title} {row.request_no}
           </DialogTitle>
           <DialogDescription>
-            {row.category} · {formatAmount(row.amount)} for {row.employee.name}
-            {deciding ? ` — ${row.current_step_label}` : ""}
+            {mail
+              ? `This mail goes to ${mailTo}. You can edit it before it is sent.`
+              : `${row.category} · ${formatAmount(row.amount)} for ${row.employee.name}${
+                  deciding ? ` — ${row.current_step_label}` : ""
+                }`}
           </DialogDescription>
         </DialogHeader>
 
-        <Field label="Remarks" required={config.remarksRequired}>
-          <Textarea
-            rows={3}
-            value={remarks}
-            maxLength={500}
-            onChange={(e) => setRemarks(e.target.value)}
-            placeholder={config.placeholder ?? "Optional"}
-          />
-        </Field>
+        {mail && (
+          <div className="space-y-3">
+            <Field label="Subject" required>
+              <Input
+                maxLength={300}
+                value={mail.subject}
+                onChange={(e) => setMail({ ...mail, subject: e.target.value })}
+              />
+            </Field>
+            <Field label="Message" required>
+              <Textarea
+                rows={9}
+                maxLength={5000}
+                value={mail.body}
+                onChange={(e) => setMail({ ...mail, body: e.target.value })}
+              />
+            </Field>
+          </div>
+        )}
+
+        {!mail && (
+          <Field label="Remarks" required={config.remarksRequired}>
+            <Textarea
+              rows={3}
+              value={remarks}
+              maxLength={500}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder={config.placeholder ?? "Optional"}
+            />
+          </Field>
+        )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={saving}>
+          <Button variant="outline" onClick={() => (mail ? setMail(null) : onClose())} disabled={saving}>
             Back
           </Button>
           <Button
             variant={config.destructive ? "destructive" : "default"}
             className={config.destructive ? "" : "bg-gradient-emerald text-white"}
-            disabled={saving || (config.remarksRequired && !remarks.trim())}
-            onClick={submit}
+            disabled={
+              saving ||
+              (config.remarksRequired && !remarks.trim()) ||
+              (mail && (!mail.subject.trim() || !mail.body.trim()))
+            }
+            onClick={sendsMail && !mail ? writeMail : submit}
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {config.button}
+            {mail ? `Send and ${action === "cancel" ? "withdraw" : action}` : config.button}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -789,7 +872,7 @@ export function ReimbursementRequests({ mine = false, hideNew = false, reloadKey
         )}
       </CardContent>
 
-      {acting && <ActionDialog {...acting} onClose={() => setActing(null)} onDone={refresh} />}
+      {acting && <ActionDialog {...acting} mine={mine} onClose={() => setActing(null)} onDone={refresh} />}
       {detail && <DetailDialog row={detail} onClose={() => setDetail(null)} />}
       {creating && (
         <NewClaimDialog

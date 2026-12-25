@@ -27,15 +27,23 @@ export const reimbursementApi = {
   mine: () => axios.get(`${REQUESTS}/mine`).then(unwrap),
   /**
    * An employee claims a reimbursement: { claim_type, category, amount, expense_date, description, bill_no?,
-   * document_url? }. It goes through the three approval steps.
+   * document_url?, email_subject?, email_message? }. It goes through the three approval steps; the first approvers
+   * get the mail (the employee's edited text, or a default draft).
    */
   claim: (payload) => axios.post(`${REQUESTS}/mine`, payload).then(unwrap),
   /** Raise a claim for an employee: the same body plus `employee_id`. */
   create: (payload) => axios.post(REQUESTS, payload).then(unwrap),
-  /** `step` is the step being decided; the server answers 409 if the claim has moved on. */
-  approve: (id, { step, remarks }) => axios.post(path(id, "approve"), { step, remarks }).then(unwrap),
-  reject: (id, { step, remarks }) => axios.post(path(id, "reject"), { step, remarks }).then(unwrap),
-  cancel: (id, { remarks }) => axios.post(path(id, "cancel"), { remarks }).then(unwrap),
+  /**
+   * `step` is the step being decided; the server answers 409 if the claim has moved on. `email_subject` /
+   * `email_message` is the mail the approver edited on the pop-up (it goes to the employee); omitted = default text.
+   */
+  approve: (id, { step, remarks, email_subject, email_message }) =>
+    axios.post(path(id, "approve"), { step, remarks, email_subject, email_message }).then(unwrap),
+  reject: (id, { step, remarks, email_subject, email_message }) =>
+    axios.post(path(id, "reject"), { step, remarks, email_subject, email_message }).then(unwrap),
+  /** The employee's own withdrawal also mails the first approvers (`email_subject` / `email_message`). */
+  cancel: (id, { remarks, email_subject, email_message }) =>
+    axios.post(path(id, "cancel"), { remarks, email_subject, email_message }).then(unwrap),
 };
 
 export default reimbursementApi;

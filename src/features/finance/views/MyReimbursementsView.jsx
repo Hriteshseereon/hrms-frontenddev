@@ -32,6 +32,7 @@ import { inr } from "@/lib/store";
 import { CLAIM_PAYMENT_MODES } from "@/features/finance/data/claims-data";
 import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
 import { ReimbursementRequests } from "@/features/finance/components/ReimbursementRequests";
+import { Label } from "@/components/ui/label";
 import { Field, SectionTitle, AttachmentsInput } from "@/features/employees/components/CasePieces";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -98,6 +99,9 @@ function EmpReimbursements() {
   const [paymentMode, setPaymentMode] = useState(CLAIM_PAYMENT_MODES[0]);
   const [proofs, setProofs] = useState([]);
   const [declaration, setDeclaration] = useState(false);
+  // After the form the employee sees the mail the first approvers will get, written in their own words, and may edit
+  // it: {subject, body}; null while filling the form.
+  const [mail, setMail] = useState(null);
 
   const bank = profile?.payroll?.bank;
   const payTo = bank ? `${bank.bankName} · ${bank.accountNo} · ${bank.ifsc}` : "Bank account on record";
@@ -119,6 +123,23 @@ function EmpReimbursements() {
     setPaymentMode(CLAIM_PAYMENT_MODES[0]);
     setProofs([]);
     setDeclaration(false);
+    setMail(null);
+  }
+
+  function writeMail() {
+    const parts = [
+      `I am writing to claim reimbursement of ${inr(total)} for an expense I paid for myself.`,
+      `Reason: ${reason.trim()}\nExpense date: ${new Date(expenseDate).toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      })}\nPreferred payment: ${paymentMode}`,
+      "Kindly review my claim and let me know if you need anything more from me.",
+    ];
+    setMail({
+      subject: `Reimbursement claim - ${me.name ?? "Employee"} (${inr(total)})`,
+      body: parts.join("\n\n"),
+    });
   }
 
   async function submit() {
@@ -132,6 +153,8 @@ function EmpReimbursements() {
         description: reason.trim(),
         payment_mode: paymentMode,
         attachments: proofs,
+        email_subject: mail?.subject,
+        email_message: mail?.body,
       });
       toast.success(`Reimbursement of ${inr(total)} submitted — ${saved.status_message}`);
       setOpen(false);
@@ -167,17 +190,44 @@ function EmpReimbursements() {
           </DialogTrigger>
           <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
             <DialogHeader>
-              <DialogTitle>Request a reimbursement</DialogTitle>
+              <DialogTitle>{mail ? "Send your request" : "Request a reimbursement"}</DialogTitle>
               <DialogDescription>
-                Your manager and the approvers see the reason, amount and the files you attach.
+                {mail
+                  ? "This mail goes to your first approvers. You can edit it before it is sent."
+                  : "Your manager and the approvers see the reason, amount and the files you attach."}
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4 py-1">
+            {mail && (
+              <div className="space-y-3 py-1">
+                <div className="space-y-1.5">
+                  <Label className="text-muted-foreground text-xs font-medium">
+                    Subject <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    maxLength={300}
+                    value={mail.subject}
+                    onChange={(e) => setMail({ ...mail, subject: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-muted-foreground text-xs font-medium">
+                    Message <span className="text-destructive">*</span>
+                  </Label>
+                  <Textarea
+                    rows={9}
+                    maxLength={5000}
+                    value={mail.body}
+                    onChange={(e) => setMail({ ...mail, body: e.target.value })}
+                  />
+                </div>
+              </div>
+            )}
+            <div className={mail ? "hidden" : "space-y-4 py-1"}>
               <SectionTitle n={1} title="Reason" sub="In your own words" />
               <Field
                 label="What is this reimbursement for?"
                 required
-                hint="e.g. Cab and lunch during the Chennai client visit on 12 Dec."
+                hint={`Write at least 10 characters (${reason.trim().length}/10)`}
               >
                 <Textarea
                   rows={3}
@@ -200,6 +250,7 @@ function EmpReimbursements() {
                 value={proofs}
                 onChange={setProofs}
                 label="Bills / receipts / any supporting document"
+                required
                 hint="Add one or more files: bills, receipts, tickets, approval mails…"
               />
 
@@ -238,12 +289,24 @@ function EmpReimbursements() {
               </label>
             </div>
             <DialogFooter>
-              {formError && <span className="text-destructive mr-auto self-center text-xs">{formError}</span>}
-              <Button variant="outline" onClick={() => setOpen(false)}>
-                Cancel
+              {!mail && formError && <span className="text-destructive mr-auto self-center text-xs">{formError}</span>}
+              <Button
+                variant="outline"
+                disabled={submitting}
+                onClick={() => (mail ? setMail(null) : setOpen(false))}
+              >
+                {mail ? "Back" : "Cancel"}
               </Button>
-              <Button disabled={!valid || submitting} className="bg-gradient-emerald text-white" onClick={submit}>
-                Submit · {inr(total)}
+              <Button
+                disabled={
+                  !valid ||
+                  submitting ||
+                  (mail && (!mail.subject.trim() || !mail.body.trim()))
+                }
+                className="bg-gradient-emerald text-white"
+                onClick={mail ? submit : writeMail}
+              >
+                {mail ? "Send and submit" : `Submit · ${inr(total)}`}
               </Button>
             </DialogFooter>
           </DialogContent>
