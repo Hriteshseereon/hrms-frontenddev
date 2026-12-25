@@ -529,7 +529,27 @@ function DetailDialog({ row, onClose }) {
     ["Amount", formatAmount(row.amount)],
     ["Expense date", formatDate(row.expense_date)],
     ["Bill number", row.bill_no],
-    ["Proof files", row.attachments?.length ? row.attachments.join(", ") : null],
+    [
+      "Proof files",
+      row.proofs?.length ? (
+        <div className="flex flex-col items-start gap-0.5">
+          {row.proofs.map((p) => (
+            <button
+              key={p.index}
+              type="button"
+              className="text-primary break-all text-left underline"
+              onClick={() =>
+                reimbursementApi.openProof(row.id, p.index).catch(() => toast.error("Could not open the file."))
+              }
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      ) : row.attachments?.length ? (
+        row.attachments.join(", ")
+      ) : null,
+    ],
     ["Description", row.description],
     ["Remarks", remarks],
     ["Raised", `${row.requested_by_name} · ${formatDate(row.created_at)}`],

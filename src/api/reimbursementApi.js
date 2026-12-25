@@ -31,6 +31,26 @@ export const reimbursementApi = {
    * get the mail (the employee's edited text, or a default draft).
    */
   claim: (payload) => axios.post(`${REQUESTS}/mine`, payload).then(unwrap),
+  /**
+   * Same as `claim` but with the real proof files: `form` is a FormData with amount, expense_date, description,
+   * payment_mode, email_subject, email_message and one or more `proofs` files (at least one). The files are mailed to
+   * the first approvers and can be opened from the claim by the employee and the approvers.
+   */
+  claimWithFiles: (form) => axios.post(`${REQUESTS}/mine/upload`, form).then(unwrap),
+  /** Opens a proof file of a claim in a new tab (read through the API: the storage address is private). */
+  openProof: async (id, index) => {
+    const tab = window.open("", "_blank"); // opened now, while the click still allows it
+    try {
+      const res = await axios.get(`${REQUESTS}/${encodeURIComponent(id)}/proofs/${index}`, { responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      if (tab) tab.location.href = url;
+      else window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      throw err;
+    }
+  },
   /** Raise a claim for an employee: the same body plus `employee_id`. */
   create: (payload) => axios.post(REQUESTS, payload).then(unwrap),
   /**

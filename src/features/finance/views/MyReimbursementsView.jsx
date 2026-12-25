@@ -3,7 +3,7 @@
 // "Approved" here; payment is made separately and never appears on the payslip. A reporting manager also sees
 // "Team approvals" for the Manager stage.
 import { useCallback, useEffect, useState } from "react";
-import { Receipt, Plus, Clock, CheckCircle2, XCircle } from "lucide-react";
+import { Receipt, Plus, Clock, CheckCircle2, XCircle, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ import { CLAIM_PAYMENT_MODES } from "@/features/finance/data/claims-data";
 import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
 import { ReimbursementRequests } from "@/features/finance/components/ReimbursementRequests";
 import { Label } from "@/components/ui/label";
-import { Field, SectionTitle, AttachmentsInput } from "@/features/employees/components/CasePieces";
+import { Field, SectionTitle } from "@/features/employees/components/CasePieces";
 
 const pad = (n) => String(n).padStart(2, "0");
 const today = () => {
@@ -145,17 +145,16 @@ function EmpReimbursements() {
   async function submit() {
     setSubmitting(true);
     try {
-      const saved = await reimbursementApi.claim({
-        claim_type: "Expense Claim",
-        category: "Other",
-        amount: total,
-        expense_date: expenseDate,
-        description: reason.trim(),
-        payment_mode: paymentMode,
-        attachments: proofs,
-        email_subject: mail?.subject,
-        email_message: mail?.body,
-      });
+      // the real files go with the request: the first approvers get them on the mail and can open them on the claim
+      const form = new FormData();
+      form.append("amount", String(total));
+      form.append("expense_date", expenseDate);
+      form.append("description", reason.trim());
+      form.append("payment_mode", paymentMode);
+      if (mail?.subject) form.append("email_subject", mail.subject);
+      if (mail?.body) form.append("email_message", mail.body);
+      proofs.forEach((file) => form.append("proofs", file));
+      const saved = await reimbursementApi.claimWithFiles(form);
       toast.success(`Reimbursement of ${inr(total)} submitted — ${saved.status_message}`);
       setOpen(false);
       reset();
@@ -246,13 +245,42 @@ function EmpReimbursements() {
               </div>
 
               <SectionTitle n={2} title="Proof" sub="Required — approvers check these before approving" />
-              <AttachmentsInput
-                value={proofs}
-                onChange={setProofs}
+              <Field
                 label="Bills / receipts / any supporting document"
                 required
-                hint="Add one or more files: bills, receipts, tickets, approval mails…"
-              />
+                hint="Add one or more files (up to 10, 10 MB each). The approvers get them with your mail."
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="border-border hover:bg-muted inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed px-3 py-1.5 text-xs">
+                    <Paperclip className="h-3.5 w-3.5" /> Add file
+                    <input
+                      type="file"
+                      multiple
+                      className="hidden"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                      onChange={(e) => {
+                        const added = Array.from(e.target.files ?? []);
+                        setProofs((prev) => [
+                          ...prev,
+                          ...added.filter((f) => !prev.some((p) => p.name === f.name && p.size === f.size)),
+                        ]);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  {proofs.map((f) => (
+                    <span
+                      key={`${f.name}-${f.size}`}
+                      className="border-border inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"
+                    >
+                      {f.name}
+                      <button type="button" onClick={() => setProofs((prev) => prev.filter((x) => x !== f))}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </Field>
 
               <SectionTitle n={3} title="Payment" sub="How you would like to receive it" />
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
