@@ -61,9 +61,9 @@ import {
   regularisationTarget,
   usePunchGate,
 } from "@/features/attendance/components/OfficeGeofence";
+import { RegularisationDialog } from "@/features/attendance/components/RegularisationDialog";
 import {
   apiError,
-  RegularisationDialog,
 } from "@/features/attendance/components/RegularisationPieces";
 import {
   FRESH_HOLIDAYS,
