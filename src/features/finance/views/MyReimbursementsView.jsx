@@ -89,6 +89,7 @@ function EmpReimbursements() {
 
   const pending = mine.filter((r) => r.status === "Pending");
   const approved = mine.filter((r) => r.status === "Approved");
+  const paid = mine.filter((r) => r.status === "Paid");
   const rejected = mine.filter((r) => r.status === "Rejected");
   const sum = (l) => l.reduce((s, r) => s + r.amount, 0);
 
@@ -341,9 +342,10 @@ function EmpReimbursements() {
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
         <Stat icon={Clock} label="Pending approval" value={inr(sum(pending))} sub={`${pending.length} request(s)`} tone="bg-gold/10 text-gold" />
-        <Stat icon={CheckCircle2} label="Approved" value={inr(sum(approved))} sub={`${approved.length} request(s)`} tone="bg-primary/10 text-primary" />
+        <Stat icon={CheckCircle2} label="Approved" value={inr(sum(approved))} sub={`${approved.length} request(s) · payment pending`} tone="bg-primary/10 text-primary" />
+        <Stat icon={CheckCircle2} label="Paid" value={inr(sum(paid))} sub={`${paid.length} request(s) · slip available`} tone="bg-emerald-500/10 text-emerald-600" />
         <Stat icon={XCircle} label="Rejected" value={inr(sum(rejected))} sub={`${rejected.length} request(s)`} tone="bg-destructive/10 text-destructive" />
       </div>
 

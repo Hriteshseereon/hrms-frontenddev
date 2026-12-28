@@ -17,6 +17,21 @@ export const reimbursementFlowApi = {
   save: (steps) => axios.put("/reimbursements/flow", { steps }).then(unwrap),
 };
 
+/** Reads a file through the API (the storage address is private) and opens it in a new tab. */
+async function openBlob(url) {
+  const tab = window.open("", "_blank"); // opened now, while the click still allows it
+  try {
+    const res = await axios.get(url, { responseType: "blob" });
+    const href = URL.createObjectURL(res.data);
+    if (tab) tab.location.href = href;
+    else window.open(href, "_blank");
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  } catch (err) {
+    tab?.close();
+    throw err;
+  }
+}
+
 export const reimbursementApi = {
   /** { status?, search?, page?, page_size? } → { items, total, page, page_size, counts, can_request, can_claim } */
   list: (params) => axios.get(REQUESTS, { params }).then(unwrap),
@@ -51,6 +66,16 @@ export const reimbursementApi = {
       throw err;
     }
   },
+  /**
+   * The final approver records the payment of an approved claim. `form` is a FormData: paid_on, method, reference,
+   * remarks, email_subject, email_message and one or more `proofs` files (proof of payment, required). The claim
+   * becomes Paid; the employee gets the mail with the proof and can download the slip.
+   */
+  pay: (id, form) => axios.post(path(id, "pay"), form).then(unwrap),
+  /** Opens a proof-of-payment file of a paid claim in a new tab. */
+  openPaymentProof: (id, index) => openBlob(`${REQUESTS}/${encodeURIComponent(id)}/payment-proofs/${index}`),
+  /** Opens the reimbursement slip (PDF) of a paid claim in a new tab. */
+  openSlip: (id) => openBlob(`${REQUESTS}/${encodeURIComponent(id)}/slip`),
   /** Raise a claim for an employee: the same body plus `employee_id`. */
   create: (payload) => axios.post(REQUESTS, payload).then(unwrap),
   /**

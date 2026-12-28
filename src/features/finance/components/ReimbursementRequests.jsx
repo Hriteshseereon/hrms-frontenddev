@@ -6,8 +6,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   Eye,
   Loader2,
+  Paperclip,
   Plus,
   Receipt,
   RefreshCw,
@@ -42,11 +44,12 @@ import { reimbursementApi, reimbursementFlowApi } from "@/api/reimbursementApi";
 import { AttachmentsInput } from "@/features/employees/components/CasePieces";
 
 const PAGE_SIZE = 20;
-const FILTERS = ["All", "Pending", "Approved", "Rejected", "Cancelled"];
+const FILTERS = ["All", "Pending", "Approved", "Paid", "Rejected", "Cancelled"];
 
 const STATUS_TONE = {
   Pending: "border-gold/30 bg-gold/10 text-gold",
   Approved: "border-primary/30 bg-primary/10 text-primary",
+  Paid: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600",
   Rejected: "border-destructive/30 bg-destructive/10 text-destructive",
   Cancelled: "border-border bg-muted text-muted-foreground",
 };
@@ -92,6 +95,22 @@ const ACTIONS = {
         email_subject: mail?.subject,
         email_message: mail?.body,
       }),
+  },
+  pay: {
+    title: "Mark as paid",
+    button: "Mark as paid",
+    // the form (date, method, reference, proof of payment) is built by the dialog and passed as `pay`
+    run: (row, remarks, mail, pay) => {
+      const form = new FormData();
+      form.append("paid_on", pay.on);
+      form.append("method", pay.method);
+      form.append("reference", pay.reference.trim());
+      if (remarks) form.append("remarks", remarks);
+      if (mail?.subject) form.append("email_subject", mail.subject);
+      if (mail?.body) form.append("email_message", mail.body);
+      pay.files.forEach((file) => form.append("proofs", file));
+      return reimbursementApi.pay(row.id, form);
+    },
   },
   cancel: {
     title: "Cancel",
@@ -193,13 +212,28 @@ function ActionDialog({ row, action, mine, onClose, onDone }) {
   // Approve and reject mail the employee; the employee's own withdrawal mails the first approvers. After the remarks
   // the person sees that mail and may edit it. {subject, body}; null on the remarks step.
   const [mail, setMail] = useState(null);
-  const sendsMail = deciding || (action === "cancel" && mine);
+  const paying = action === "pay";
+  const sendsMail = deciding || paying || (action === "cancel" && mine);
   const mailTo = action === "cancel" ? "the first approvers" : row.employee.name;
+  // payment details (final approver): when, how, the reference and the proof of payment (required)
+  const [payOn, setPayOn] = useState(today());
+  const [payMethod, setPayMethod] = useState("Bank transfer");
+  const [reference, setReference] = useState("");
+  const [payFiles, setPayFiles] = useState([]);
+  const payOk = !paying || (payOn && payOn <= today() && reference.trim() && payFiles.length > 0);
 
   const writeMail = () => {
     let subject;
     let parts;
-    if (action === "cancel") {
+    if (paying) {
+      subject = `Reimbursement claim ${row.request_no} paid`;
+      parts = [
+        `Your reimbursement claim ${row.request_no} of ${formatAmount(row.amount)} has been paid.`,
+        `Paid on: ${formatDate(payOn)}\nMethod: ${payMethod}\nReference: ${reference.trim()}`,
+        "The proof of payment is attached. Your reimbursement slip is ready to download in the employee portal.",
+      ];
+      if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
+    } else if (action === "cancel") {
       subject = `Reimbursement claim ${row.request_no} withdrawn - ${row.employee.name}`;
       parts = [`I am writing to withdraw my reimbursement claim ${row.request_no}.`];
       if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
@@ -231,11 +265,18 @@ function ActionDialog({ row, action, mine, onClose, onDone }) {
   const submit = async () => {
     setSaving(true);
     try {
-      const saved = await config.run(row, remarks.trim() || null, mail);
+      const saved = await config.run(row, remarks.trim() || null, mail, {
+        on: payOn,
+        method: payMethod,
+        reference,
+        files: payFiles,
+      });
       toast.success(
         deciding
           ? `${saved.request_no}: ${saved.status_message}`
-          : `${saved.request_no} cancelled`,
+          : paying
+            ? `${saved.request_no} marked as paid — the employee can download the slip`
+            : `${saved.request_no} cancelled`,
       );
       onDone();
     } catch (e) {
@@ -282,6 +323,68 @@ function ActionDialog({ row, action, mine, onClose, onDone }) {
           </div>
         )}
 
+        {!mail && paying && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Paid on" required>
+              <Input type="date" max={today()} value={payOn} onChange={(e) => setPayOn(e.target.value)} />
+            </Field>
+            <Field label="Payment method" required>
+              <Select value={payMethod} onValueChange={setPayMethod}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {["Bank transfer", "Cash", "Petty cash"].map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Reference (UTR / cheque / voucher no.)" required className="sm:col-span-2">
+              <Input maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} />
+            </Field>
+            <Field
+              label="Proof of payment"
+              required
+              hint="Bank screenshot, transfer receipt or voucher. The employee gets it with the mail."
+              className="sm:col-span-2"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="border-border hover:bg-muted inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed px-3 py-1.5 text-xs">
+                  <Paperclip className="h-3.5 w-3.5" /> Add file
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                    onChange={(e) => {
+                      const added = Array.from(e.target.files ?? []);
+                      setPayFiles((prev) => [
+                        ...prev,
+                        ...added.filter((f) => !prev.some((p) => p.name === f.name && p.size === f.size)),
+                      ]);
+                      e.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+                {payFiles.map((f) => (
+                  <span
+                    key={`${f.name}-${f.size}`}
+                    className="border-border inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs"
+                  >
+                    {f.name}
+                    <button type="button" onClick={() => setPayFiles((prev) => prev.filter((x) => x !== f))}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </Field>
+          </div>
+        )}
+
         {!mail && (
           <Field label="Remarks" required={config.remarksRequired}>
             <Textarea
@@ -304,12 +407,15 @@ function ActionDialog({ row, action, mine, onClose, onDone }) {
             disabled={
               saving ||
               (config.remarksRequired && !remarks.trim()) ||
+              !payOk ||
               (mail && (!mail.subject.trim() || !mail.body.trim()))
             }
             onClick={sendsMail && !mail ? writeMail : submit}
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mail ? `Send and ${action === "cancel" ? "withdraw" : action}` : config.button}
+            {mail
+              ? `Send and ${action === "cancel" ? "withdraw" : paying ? "mark as paid" : action}`
+              : config.button}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -551,6 +657,30 @@ function DetailDialog({ row, onClose }) {
       ) : null,
     ],
     ["Description", row.description],
+    ["Paid on", row.paid ? `${formatDate(row.paid.on)} · ${row.paid.method}` : null],
+    ["Payment reference", row.paid?.reference],
+    ["Paid by", row.paid?.by],
+    [
+      "Proof of payment",
+      row.paid?.proofs?.length ? (
+        <div className="flex flex-col items-start gap-0.5">
+          {row.paid.proofs.map((p) => (
+            <button
+              key={p.index}
+              type="button"
+              className="text-primary break-all text-left underline"
+              onClick={() =>
+                reimbursementApi
+                  .openPaymentProof(row.id, p.index)
+                  .catch(() => toast.error("Could not open the file."))
+              }
+            >
+              {p.name}
+            </button>
+          ))}
+        </div>
+      ) : null,
+    ],
     ["Remarks", remarks],
     ["Raised", `${row.requested_by_name} · ${formatDate(row.created_at)}`],
   ];
@@ -577,6 +707,17 @@ function DetailDialog({ row, onClose }) {
             </div>
           ))}
         </dl>
+
+        {row.actions?.can_download_slip && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() => reimbursementApi.openSlip(row.id).catch(() => toast.error("Could not open the slip."))}
+          >
+            <Download className="h-4 w-4" /> Download reimbursement slip
+          </Button>
+        )}
 
         <ol className="space-y-3">
           {row.steps.map((step) => (
@@ -833,6 +974,29 @@ export function ReimbursementRequests({ mine = false, hideNew = false, reloadKey
                           onClick={() => setActing({ row, action: "reject" })}
                         >
                           <X className="h-4 w-4" /> Reject
+                        </Button>
+                      )}
+                      {row.actions.can_pay && (
+                        <Button
+                          size="sm"
+                          className="bg-gradient-emerald text-white"
+                          onClick={() => setActing({ row, action: "pay" })}
+                        >
+                          <Check className="h-4 w-4" /> Mark as paid
+                        </Button>
+                      )}
+                      {row.actions.can_download_slip && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          title="Download reimbursement slip"
+                          aria-label={`Slip ${row.request_no}`}
+                          onClick={() =>
+                            reimbursementApi.openSlip(row.id).catch(() => toast.error("Could not open the slip."))
+                          }
+                        >
+                          <Download className="h-4 w-4" />
                         </Button>
                       )}
                       {row.actions.can_cancel && (
