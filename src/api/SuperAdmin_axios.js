@@ -135,7 +135,8 @@ SuperAdmin_axios.interceptors.response.use(
     if (error.response?.status === 404) error.userMessage = "Not found";
     if (error.response?.status === 403 && /module not enabled/i.test(detailText)) {
       error.userMessage = "This module is not enabled for this company";
-      flagAccessError("module", request, detailText);
+      // A caller that shows the refusal itself (e.g. an embedded tab) asks for no page-level notice.
+      if (!request?.suppressAccessError) flagAccessError("module", request, detailText);
       return Promise.reject(error);
     }
     if (error.response?.status === 403 && /permission denied/i.test(detailText)) {

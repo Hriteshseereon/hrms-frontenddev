@@ -62,9 +62,10 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
     try {
       setLoading(true);
       const [grievancesRes, statsRes, routingRes] = await Promise.allSettled([
-        grievanceApi.getAdminGrievances(),
-        grievanceApi.getStats(),
-        grievanceApi.getRouting(),
+        // Embedded (People → Complaints): a module that is off for the company must not replace the whole page.
+        grievanceApi.getAdminGrievances({ quiet: embedded }),
+        grievanceApi.getStats({ quiet: embedded }),
+        grievanceApi.getRouting({ quiet: embedded }),
       ]);
 
       if (grievancesRes.status === "fulfilled" && grievancesRes.value) {
@@ -81,7 +82,7 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     loadAdminData();

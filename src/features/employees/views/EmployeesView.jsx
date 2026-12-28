@@ -41,6 +41,7 @@ import { useSessionStore } from "@/features/auth/data/session-store";
 import { useCanScreen } from "@/features/auth/data/module-access";
 import SuperAdmin_auth from "@/api/SuperAdmin_auth";
 import Branch_api from "@/api/branch";
+import designationApi from "@/api/designationApi";
 import {
   isUuid,
   listOf,
@@ -228,7 +229,6 @@ function Employees() {
   );
   const [deletingEmployee, setDeletingEmployee] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(null);
-  const orgName = useOrgs().find((o) => o.id === orgId)?.name ?? "Organization";
   const directory = useDirectory();
   // Always show the live record — the dialog kept the row captured at click time, so a promotion / transfer made from
   // the record's own tabs left the header showing the old designation and branch until it was reopened.
@@ -292,7 +292,7 @@ function Employees() {
         search: debouncedQ,
         status: status !== "all" ? status : undefined,
         branch_id: office !== "all" ? office : undefined,
-        department_id: designation !== "all" ? designation : undefined,
+        designation: designation !== "all" ? designation : undefined,
         sort_order: sortOrder,
       });
 
@@ -337,6 +337,9 @@ function Employees() {
     fetchBackendEmployees();
   }, [fetchBackendEmployees]);
 
+  const [designationNames, setDesignationNames] = useState([]);
+  const [officeOptions, setOfficeOptions] = useState([]); // [{id, name}]
+
   const orgEmployees = useMemo(
     // Working scope: all companies (collective view), one company, or one branch.
     () => directory.filter((e) => inScope(e.orgId, null, e.branch)),
@@ -350,26 +353,49 @@ function Employees() {
         if (t && !`${e.name} ${e.id} ${e.email} ${e.dept} ${e.role}`.toLowerCase().includes(t))
           return false;
         if (designation !== "all" && e.role !== designation) return false;
-        if (office !== "all" && e.branch !== office) return false;
+        if (office !== "all" && e.branch !== (officeOptions.find((o) => o.id === office)?.name ?? office)) return false;
         if (status !== "all" && e.status !== status) return false;
         return true;
       }),
-    [orgEmployees, q, designation, office, status],
+    [orgEmployees, q, designation, office, status, officeOptions],
   );
 
   const rows = backendEmployees !== null ? backendEmployees : fallbackRows;
   const total = backendTotal !== null ? backendTotal : fallbackRows.length;
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
-  const branches = new Set(orgEmployees.map((e) => e.branch)).size;
-  const departments = new Set(orgEmployees.map((e) => e.dept)).size;
+  // Filter options come from the Master Data (every designation / branch), not from the rows on screen.
+  useEffect(() => {
+    let alive = true;
+    designationApi
+      .getDesignations({ page_size: 200, is_active: true })
+      .then((res) => {
+        if (!alive) return;
+        const names = listOf(res, ["items", "results", "designations", "data"])
+          .map((d) => d.designation_name ?? d.name ?? "")
+          .filter(Boolean);
+        setDesignationNames(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b)));
+      })
+      .catch((err) => console.warn("Designation filter options failed:", err));
+    Branch_api.getBranches(isUuid(session.companyId) ? session.companyId : null)
+      .then((res) => {
+        if (!alive) return;
+        const list = listOf(res, ["data", "items", "branches"])
+          .map((b) => ({ id: String(b.id), name: b.branch_name ?? b.name ?? "" }))
+          .filter((b) => b.id && b.name);
+        setOfficeOptions(list.sort((a, b) => a.name.localeCompare(b.name)));
+      })
+      .catch((err) => console.warn("Office filter options failed:", err));
+    return () => {
+      alive = false;
+    };
+  }, [session.companyId]);
   const designations = useMemo(
-    () => Array.from(new Set(orgEmployees.map((e) => e.role))).sort(),
-    [orgEmployees],
-  );
-  const offices = useMemo(
-    () => Array.from(new Set(orgEmployees.map((e) => e.branch))).sort(),
-    [orgEmployees],
+    () =>
+      designationNames.length
+        ? designationNames
+        : Array.from(new Set(orgEmployees.map((e) => e.role))).sort(),
+    [designationNames, orgEmployees],
   );
   const chosen = rows.filter((e) => checked.has(e.id));
   // Your own record can never be deleted, so it is left out of a bulk delete.
@@ -453,10 +479,6 @@ function Employees() {
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
             <Users className="text-primary h-6 w-6" /> Employees
           </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            {orgEmployees.length} employees · {branches} branch{branches === 1 ? "" : "es"} ·{" "}
-            {departments} departments · {orgName}
-          </p>
         </div>
       </div>
 
@@ -574,9 +596,9 @@ function Employees() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All offices</SelectItem>
-                  {offices.map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
+                  {officeOptions.map((o) => (
+                    <SelectItem key={o.id} value={o.id}>
+                      {o.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

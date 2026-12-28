@@ -26,7 +26,7 @@ const str = (v) => (v === null || v === undefined ? "" : String(v));
 
 const WAGE_NUMBERS = [
   { key: "ot_multiplier", label: "Overtime multiplier", hint: "0 to 10. 0 pays no overtime.", min: 0, max: 10, step: "any", show: (v) => (v === 0 ? "No overtime" : `${v}× hourly rate`) },
-  { key: "std_days_per_month", label: "Standard days per month", hint: "Payable days in a month (1 to 31). Daily rate = monthly gross ÷ this; each absent or unpaid-leave day deducts one daily rate.", min: 1, max: 31, step: 1, show: (v) => `${v} days` },
+  { key: "std_days_per_month", label: "Standard days per month", hint: "Days a daily worker is paid in a salary preview (1 to 31). Payroll and payslips use the actual days of the month.", min: 1, max: 31, step: 1, show: (v) => `${v} days` },
   { key: "std_shift_hours", label: "Standard shift hours", hint: "Overtime divisor when an employee has no shift (above 0, up to 24).", min: 0.01, max: 24, step: "any", show: (v) => `${v} hours` },
 ];
 const WAGE_TOGGLES = [

@@ -61,6 +61,7 @@ export async function getEmployees({
   branch_id = "",
   designation_type = "",
   sort_order = "asc",
+  designation = "",
 } = {}, requestOptions = {}) {
   const params = {
     page: Math.max(1, Number(page) || 1),
@@ -85,6 +86,9 @@ export async function getEmployees({
 
   if (designation_type) {
     params.designation_type = designation_type;
+  }
+  if (designation && designation !== "all" && String(designation).trim()) {
+    params.designation = String(designation).trim();
   }
   if (sort_order === "asc" || sort_order === "desc") {
     params.sort_order = sort_order;

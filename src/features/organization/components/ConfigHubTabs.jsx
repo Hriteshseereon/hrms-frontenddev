@@ -727,7 +727,6 @@ const salaryStructureFromApi = (r) => ({
   name: r.name,
   wageType: r.wage_type,
   employeeCategory: r.employee_category,
-  workingDays: r.working_days,
   notes: r.notes ?? "",
   active: r.is_active,
   components: (r.components ?? []).map(salaryComponentFromApi),
@@ -738,7 +737,6 @@ const salaryStructureToApi = (d) => ({
   name: d.name.trim(),
   wage_type: d.wageType,
   employee_category: d.employeeCategory,
-  working_days: Number(d.workingDays) || 26,
   notes: d.notes?.trim() || null,
   is_active: d.active ?? true,
   components: d.components.map((c) => ({
@@ -757,7 +755,8 @@ const salaryStructureToApi = (d) => ({
 
 const salaryBreakupFromApi = (b) => ({
   wageType: b.wage_type,
-  workingDays: b.working_days,
+  // calendar days of the month the daily rate is worked out on
+  monthDays: b.working_days,
   basic: b.basic,
   monthlyGross: b.monthly_gross,
   employerCostMonthly: b.employer_cost_monthly,
@@ -777,6 +776,9 @@ const salaryBreakupFromApi = (b) => ({
   annualCtc: b.annual_ctc,
   employerAnnual: b.annual_exclusions ?? 0,
 });
+
+// "% of Annual CTC" is the stored name; the screen shows it as "% of monthly CTC"
+const salaryBasisLabel = (basis) => (basis === "% of Annual CTC" ? "% of monthly CTC" : basis);
 
 const salaryValueText = (c) =>
   c.basis === "Fixed monthly"
@@ -814,7 +816,7 @@ const salaryOffCtc = (c) => (c.configuration === "Employer") !== (c.section === 
 const SALARY_VIEW = [
   {
     key: "ctc",
-    title: "Employee configuration — exclusions",
+    title: "Employer configuration — exclusions",
     hint: "Taken off the monthly CTC. What is left is the gross salary.",
     match: salaryOffCtc,
     totals: (bk) => [
@@ -830,7 +832,7 @@ const SALARY_VIEW = [
   },
   {
     key: "ded",
-    title: "Employer configuration — exclusions",
+    title: "Employee configuration — exclusions",
     hint: "Deducted from the gross salary. What is left is the monthly net amount.",
     match: (c) => c.configuration === "Employer" && c.section === "Exclusion",
     totals: (bk) => [
@@ -1039,7 +1041,6 @@ export function SalaryConfigTab({ screen } = {}) {
       wageType,
       employeeCategory,
       components: rows.length ? rows : (s?.components ?? []).map((c) => ({ ...c })),
-      workingDays: 26,
       notes: "",
       active: true,
     });
@@ -1254,7 +1255,7 @@ export function SalaryConfigTab({ screen } = {}) {
                                     {c.code}
                                   </div>
                                 </td>
-                                <td className="p-2">{c.basis}</td>
+                                <td className="p-2">{salaryBasisLabel(c.basis)}</td>
                                 <td className="p-2">{salaryValueText(c)}</td>
                                 <td className="p-2">{c.cap ? inr(c.cap) : "—"}</td>
                                 <td className="text-foreground p-2 text-right tabular-nums">
@@ -1355,7 +1356,7 @@ export function SalaryConfigTab({ screen } = {}) {
                       );
                     })}
                     <div className="flex justify-between">
-                      <span>Daily rate ({s.workingDays} d)</span>
+                      <span>Daily rate{bk ? ` (${bk.monthDays} d)` : ""}</span>
                       <b>{bk ? inr(bk.dailyRate) : "—"}</b>
                     </div>
                     <div className="flex justify-between">
@@ -1462,17 +1463,6 @@ export function SalaryConfigTab({ screen } = {}) {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Working days / month</Label>
-                  <Input
-                    className="h-8"
-                    type="number"
-                    min={1}
-                    max={31}
-                    value={draft.workingDays}
-                    onChange={(e) => setDraft({ ...draft, workingDays: e.target.value })}
-                  />
-                </div>
               </div>
               {SALARY_GROUPS.map((g) => {
                 const rows = draft.components
@@ -1549,7 +1539,7 @@ export function SalaryConfigTab({ screen } = {}) {
                               )
                               .map((b) => (
                                 <SelectItem key={b} value={b}>
-                                  {b}
+                                  {salaryBasisLabel(b)}
                                 </SelectItem>
                               ))}
                           </SelectContent>
@@ -1680,7 +1670,7 @@ export function SalaryConfigTab({ screen } = {}) {
             label: detail.label,
             configuration: `${detail.configuration} configuration`,
             section: detail.section,
-            basis: detail.basis,
+            basis: salaryBasisLabel(detail.basis),
             value: salaryValueText(detail),
             cap: detail.cap ? inr(detail.cap) : "—",
             structure: `${s.grade} — ${s.name}`,
