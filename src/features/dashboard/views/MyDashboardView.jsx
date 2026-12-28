@@ -31,7 +31,6 @@ import {
   Loader2,
   LogIn,
   LogOut,
-  MapPin,
   MessageCircleMore,
   Plane,
   Sun,
@@ -56,8 +55,16 @@ import { canOpen, useCurrentUser } from "@/features/auth/data/auth-session";
 import { useModuleAccess } from "@/features/auth/data/module-access";
 import { useDisplayRole } from "@/features/auth/data/session-store";
 import { fmtDay } from "@/features/employees/components/MyRecordTabs";
-import { GeofenceNotice, useOfficeGeofence } from "@/features/attendance/components/OfficeGeofence";
-import { apiError } from "@/features/attendance/components/RegularisationPieces";
+import {
+  PunchNotice,
+  RegularisationLink,
+  regularisationTarget,
+  usePunchGate,
+} from "@/features/attendance/components/OfficeGeofence";
+import {
+  apiError,
+  RegularisationDialog,
+} from "@/features/attendance/components/RegularisationPieces";
 import {
   FRESH_HOLIDAYS,
   loadEmployeeHolidays,
@@ -442,20 +449,24 @@ function WorkTimer({ today: t }) {
 }
 
 /**
- * The Today card's Punch in / Punch out (a manual punch, as on My Attendance). With an office geofence it shows only
- * within it and sends the position; outside it, or while the position is unknown, the reason shows instead.
+ * The Today card's Punch in / Punch out (a manual punch, as on My Attendance). The button always shows; with an office
+ * geofence a click reads the browser's position first and punches only at the office (else it says why). "Request
+ * regularisation" is under it wherever the employee is.
  */
 function PunchButton({ today: t }) {
   const qc = useQueryClient();
-  const { fence, retry, punchFields } = useOfficeGeofence(t?.geofence);
+  const gate = usePunchGate(t?.geofence);
   const [busy, setBusy] = useState(false);
+  const [regTarget, setRegTarget] = useState(null);
   const punchedIn = Boolean(t?.is_punched_in);
 
   const punch = async () => {
     setBusy(true);
     try {
+      const fields = await gate.check();
+      if (!fields) return;
       if (punchedIn) {
-        const rec = await attendanceApi.punchOut(punchFields);
+        const rec = await attendanceApi.punchOut(fields);
         if (rec?.warning) toast.info(rec.warning);
         else
           toast.success(
@@ -466,7 +477,7 @@ function PunchButton({ today: t }) {
           source: "MANUAL",
           device_id: null,
           location_name: "Self-marked · Web portal",
-          ...punchFields,
+          ...fields,
         });
         if (rec?.warning?.startsWith("Duplicate")) toast.info(rec.warning);
         else {
@@ -483,10 +494,8 @@ function PunchButton({ today: t }) {
     }
   };
 
-  if (!fence.canPunch)
-    return <GeofenceNotice fence={fence} onRetry={retry} className="mt-auto" stacked />;
   return (
-    <div className="mt-auto space-y-1.5">
+    <div className="mt-auto space-y-2">
       <Button
         variant={punchedIn ? "outline" : "default"}
         className="h-[42px] w-full rounded-xl text-[15px]"
@@ -500,14 +509,15 @@ function PunchButton({ today: t }) {
         ) : (
           <LogIn className="h-[18px] w-[18px]" />
         )}
-        {punchedIn ? "Punch out" : "Punch in"}
+        {gate.checking ? "Checking your location…" : punchedIn ? "Punch out" : "Punch in"}
       </Button>
-      {fence.status === "inside" && (
-        <p className="text-muted-foreground flex items-center justify-center gap-1 text-[11.5px]">
-          <MapPin className="h-3 w-3 shrink-0" />
-          <span className="truncate">{fence.detail}</span>
-        </p>
-      )}
+      <PunchNotice notice={gate.notice} />
+      <RegularisationLink today={t} onRequest={() => setRegTarget(regularisationTarget(t))} />
+      <RegularisationDialog
+        target={regTarget}
+        onClose={() => setRegTarget(null)}
+        onDone={() => qc.invalidateQueries({ queryKey: ["emp-dashboard"] })}
+      />
     </div>
   );
 }

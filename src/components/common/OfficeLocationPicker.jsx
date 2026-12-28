@@ -6,8 +6,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  MAX_ACCURACY_M,
   OFFICE_RADIUS_M,
   formatCoordinates,
+  formatDistance,
   parseCoordinates,
 } from "@/features/attendance/data/geofence";
 import { cn } from "@/lib/utils";
@@ -153,6 +155,15 @@ export function OfficeLocationPicker({
     navigator.geolocation.getCurrentPosition(
       (p) => {
         setLocating(false);
+        // a computer often knows its place only from the network (kilometres wide): such a guess would put the
+        // geofence in the wrong place, so it is not used as the pin
+        if (p.coords.accuracy > MAX_ACCURACY_M) {
+          toast.warning(
+            `This device knows its location only roughly (±${formatDistance(p.coords.accuracy)}), so it can't place the pin. Paste the office coordinates from Google Maps or click the map instead.`,
+            { duration: 8000 },
+          );
+          return;
+        }
         flyTo(p.coords.latitude, p.coords.longitude);
       },
       (e) => {
@@ -163,7 +174,7 @@ export function OfficeLocationPicker({
             : "Could not find your location",
         );
       },
-      { enableHighAccuracy: true, timeout: 15000 },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
     );
   };
 

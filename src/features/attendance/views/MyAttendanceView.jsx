@@ -44,8 +44,10 @@ import {
 } from "@/features/attendance/components/RegularisationPieces";
 import { exportReportPdf, exportCsv } from "@/lib/export-utils";
 import {
-  GeofenceNotice,
-  useOfficeGeofence,
+  PunchNotice,
+  RegularisationLink,
+  regularisationTarget,
+  usePunchGate,
 } from "@/features/attendance/components/OfficeGeofence";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
@@ -85,7 +87,7 @@ function recentMonths(count = 12) {
   });
 }
 
-/** Elapsed time of the open punch (it may belong to an earlier date: night shift). Server times are IST. */
+/** Elapsed time of the open punch (`active_punch` of GET /attendance/today; it may be from an earlier date). */
 function useElapsed(active) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -93,8 +95,7 @@ function useElapsed(active) {
     const t = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(t);
   }, [active]);
-  if (!active?.date || !active?.in_time) return "";
-  const start = Date.parse(`${active.date}T${String(active.in_time).slice(0, 8)}+05:30`);
+  const start = Date.parse(active?.punch_in ?? "");
   if (!Number.isFinite(start) || now < start) return "";
   const mins = Math.floor((now - start) / 60000);
   return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m`;
@@ -112,7 +113,7 @@ function MarkAttendanceCard({
 }) {
   const me = useCurrentEmployee();
   const [todayStatus, setTodayStatus] = useState(null);
-  const [loadingToday, setLoadingToday] = useState(false);
+  const [loadingToday, setLoadingToday] = useState(true);
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState("Manual");
   const [devices, setDevices] = useState([]);
@@ -159,21 +160,19 @@ function MarkAttendanceCard({
   const shift = todayStatus?.shift;
   const locked = Boolean(todayStatus?.locked);
   const isPunchedIn = Boolean(todayStatus?.is_punched_in);
-  const active = todayStatus?.active_punch;
-  const elapsed = useElapsed(isPunchedIn ? active : null);
+  // active_punch has the punch-in instant only; its row in today_punches has the date and in time
+  const open = isPunchedIn ? todayStatus.active_punch : null;
+  const active = todayStatus?.today_punches?.find((p) => p.id === open?.id);
+  const elapsed = useElapsed(open);
   const missed = todayStatus?.missed_punch_outs ?? [];
   const dev = devices.find((d) => d.id === device);
   const location =
     source === "Manual" ? "Self-marked · Web portal" : (dev?.location ?? "Biometric device");
   const today = todayStatus?.date;
 
-  // Office geofence: with a company location the punch buttons show only within its radius (the server checks again)
-  const {
-    fence,
-    retry: retryPosition,
-    punchFields,
-    where,
-  } = useOfficeGeofence(todayStatus?.geofence);
+  // Office geofence: the buttons stay; with a company location a click reads the browser's position first and punches
+  // only at the office (else gate.notice says why). The server checks the position again.
+  const gate = usePunchGate(todayStatus?.geofence);
 
   const fail = (err, fallback) => {
     const { general, status } = apiError(err, fallback);
@@ -181,17 +180,18 @@ function MarkAttendanceCard({
   };
 
   const punchIn = async () => {
-    if (!fence.canPunch) return toast.error(fence.title);
     if (source === "Biometric" && !device) return toast.error("Choose a biometric device");
     setBusy(true);
     try {
+      const fields = await gate.check();
+      if (!fields) return;
       // No client timestamp is sent — the server clock stamps the punch.
       const rec = await attendanceApi.punchIn({
         source: source === "Biometric" ? "BIOMETRIC" : "MANUAL",
         device_id: source === "Biometric" ? device : null,
         location_name: location,
         note: note.trim() || undefined,
-        ...punchFields,
+        ...fields,
       });
       setWarning(rec?.warning || "");
       // a repeated tap is ignored by the server (the first punch comes back with a warning)
@@ -210,12 +210,13 @@ function MarkAttendanceCard({
   };
 
   const punchOut = async () => {
-    if (!fence.canPunch) return toast.error(fence.title);
     setBusy(true);
     try {
+      const fields = await gate.check();
+      if (!fields) return;
       const rec = await attendanceApi.punchOut({
         note: note.trim() || undefined,
-        ...punchFields,
+        ...fields,
       });
       if (rec?.warning) toast.info(rec.warning);
       else
@@ -301,6 +302,13 @@ function MarkAttendanceCard({
                 <span className="flex items-center gap-1.5">
                   <Loader2 className="h-3 w-3 animate-spin" /> Checking status…
                 </span>
+              ) : !todayStatus ? (
+                <span className="flex items-center gap-1.5">
+                  Could not load your status
+                  <button type="button" className="text-primary hover:underline" onClick={fetchToday}>
+                    Try again
+                  </button>
+                </span>
               ) : isPunchedIn ? (
                 `Punched in at ${hhmm(active?.in_time) || "—"}${elapsed ? ` · ${elapsed}` : ""}`
               ) : (
@@ -382,40 +390,42 @@ function MarkAttendanceCard({
                 className="h-9 w-full sm:w-[220px]"
               />
             </div>
-            {fence.canPunch && (
-              <>
-                <Button
-                  className="bg-gradient-emerald text-white"
-                  disabled={isPunchedIn || busy || locked}
-                  onClick={() => void punchIn()}
-                >
-                  {busy ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                  ) : (
-                    <LogIn className="mr-1.5 h-4 w-4" />
-                  )}{" "}
-                  Punch in
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={!isPunchedIn || busy || locked}
-                  onClick={() => void punchOut()}
-                >
-                  {busy ? (
-                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                  ) : (
-                    <LogOut className="mr-1.5 h-4 w-4" />
-                  )}{" "}
-                  Punch out
-                </Button>
-              </>
-            )}
+            <Button
+              className="bg-gradient-emerald text-white"
+              // until the status is loaded it is not known whether the office geofence needs the position
+              disabled={!todayStatus || isPunchedIn || busy || locked}
+              onClick={() => void punchIn()}
+            >
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogIn className="mr-1.5 h-4 w-4" />
+              )}{" "}
+              Punch in
+            </Button>
+            <Button
+              variant="outline"
+              disabled={!isPunchedIn || busy || locked}
+              onClick={() => void punchOut()}
+            >
+              {busy ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <LogOut className="mr-1.5 h-4 w-4" />
+              )}{" "}
+              Punch out
+            </Button>
             <div className="text-muted-foreground ml-auto flex items-center gap-1.5 text-xs">
               <MapPin className="h-3.5 w-3.5" />{" "}
-              {where || location}
+              {gate.checking ? "Checking your location…" : location}
             </div>
           </div>
-          {!fence.canPunch && <GeofenceNotice fence={fence} onRetry={retryPosition} />}
+          <PunchNotice notice={gate.notice} />
+          <RegularisationLink
+            today={todayStatus}
+            onRequest={() => setRegTarget(regularisationTarget(todayStatus))}
+            className="text-left"
+          />
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             {[
@@ -580,7 +590,11 @@ function MarkAttendanceCard({
         </div>
       </Card>
 
-      <MyRegularisationRequests refreshKey={todayStatus} onChanged={refreshAll} />
+      <MyRegularisationRequests
+        refreshKey={todayStatus}
+        onChanged={refreshAll}
+        onNew={locked ? undefined : () => setRegTarget({ kind: "day", date: today })}
+      />
 
       <RegularisationDialog
         target={regTarget}

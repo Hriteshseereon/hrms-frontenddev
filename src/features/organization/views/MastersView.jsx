@@ -102,6 +102,7 @@ import {
 } from "@/features/payroll/components/PolicyTabs";
 import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
+import { RegularisationFlowTab } from "@/features/attendance/components/RegularisationFlowTab";
 import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
 import { CareerExitFlowTab } from "@/features/exit/components/CareerExitFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
@@ -1867,6 +1868,11 @@ const GROUPS = [
         label: "Holiday calendars (3 types)",
         icon: CalendarDays,
       },
+      {
+        key: "regflow",
+        label: "Regularisation approval flow — steps by role",
+        icon: GitBranch,
+      },
     ],
   },
   {
@@ -2441,6 +2447,8 @@ function Masters() {
           {tab === "rules" && <PenaltyConfigTab />}
 
           {tab === "timesheet" && <TimesheetFormatsTab />}
+
+          {tab === "regflow" && <RegularisationFlowTab />}
 
           {tab === "holidays" && <LeaveMasterTab section="holidays" />}
           {tab === "leavemaster" && <LeaveMasterTab section="leave" />}

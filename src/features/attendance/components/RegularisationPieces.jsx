@@ -1,4 +1,5 @@
-// Missed punch-out regularisation: the employee's request dialog + list, and the approver queue (manager / HR).
+// Regularisation (a missed punch-out, the open punch behind the office geofence, or a day with no punch): the
+// employee's request dialog + list, and the approver queue (manager / HR).
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, ClipboardCheck, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -51,18 +52,40 @@ const STATUS_TONE = {
   CLOSED: "border-border bg-muted text-muted-foreground",
 };
 
+/**
+ * "Pending · First approval" / "Pending · Final approval" (the company's regularisation approval flow, Master Data)
+ * or "Pending · Manager" / "Pending · HR"; under a flow step, who it waits for ("With Asha, Ravi").
+ */
 export function RequestStatus({ r }) {
+  const pending = r.status === "PENDING" && r.stage;
+  const stage = r.stage_label || (r.stage === "HR" ? "HR" : "Manager");
+  const waitingFor = pending && r.pending_with?.length ? r.pending_with.join(", ") : "";
   return (
-    <Badge variant="outline" className={STATUS_TONE[r.status] ?? ""}>
-      {r.status === "PENDING" && r.stage ? `Pending · ${r.stage === "HR" ? "HR" : "Manager"}` : r.status}
-    </Badge>
+    <div className="flex flex-col items-start gap-0.5">
+      <Badge variant="outline" className={STATUS_TONE[r.status] ?? ""}>
+        {pending ? `Pending · ${stage}` : r.status}
+      </Badge>
+      {waitingFor && <span className="text-muted-foreground text-[11px]">With {waitingFor}</span>}
+    </div>
   );
 }
 
 const hhmm = (t) => (t ? String(t).slice(0, 5) : "—");
 
-/** Employee request: actual out time (+ next day for night shifts) and a reason. Server validates the rules. */
+/** Today as YYYY-MM-DD in the browser's time zone (the latest date a request can be for). */
+const todayIso = () => new Date().toLocaleDateString("en-CA");
+
+/**
+ * Employee request. `target`:
+ *   { punch_id, date, in_time }        – a missed punch-out: the actual out time
+ *   { punch_id, date, in_time, open }  – the open punch, when the office geofence stops the punch-out
+ *   { kind: "day", date }              – a day with no punch (e.g. worked away from the office): in + out time
+ * Plus next day (night shifts) and a reason. Server validates the rules.
+ */
 export function RegularisationDialog({ target, onClose, onDone }) {
+  const addDay = target?.kind === "day";
+  const [day, setDay] = useState("");
+  const [inTime, setInTime] = useState("");
   const [outTime, setOutTime] = useState("");
   const [nextDay, setNextDay] = useState(false);
   const [reason, setReason] = useState("");
@@ -70,6 +93,8 @@ export function RegularisationDialog({ target, onClose, onDone }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setDay(target?.date ?? "");
+    setInTime("");
     setOutTime("");
     setNextDay(false);
     setReason("");
@@ -81,7 +106,11 @@ export function RegularisationDialog({ target, onClose, onDone }) {
     setErrors({});
     try {
       await attendanceApi.createRegularisation({
-        ...(target.punch_id ? { punch_id: target.punch_id } : { date: target.date }),
+        ...(addDay
+          ? { date: day, requested_in_time: inTime }
+          : target.punch_id
+            ? { punch_id: target.punch_id }
+            : { date: target.date }),
         requested_out_time: outTime,
         next_day: nextDay,
         reason: reason.trim(),
@@ -98,27 +127,65 @@ export function RegularisationDialog({ target, onClose, onDone }) {
     }
   };
 
+  const description = !target
+    ? ""
+    : addDay
+      ? "No punch that day? Tell us when you started and finished work. Your manager / HR will approve it."
+      : target.open
+        ? `You punched in at ${hhmm(target.in_time)} today. Tell us when you finished work; your manager / HR will approve it.`
+        : `${target.date}${target.in_time ? ` · punched in ${hhmm(target.in_time)}` : ""} — tell us when you actually finished. Your manager / HR will approve it.`;
+  const fieldError = (name) =>
+    errors[name] && <p className="text-destructive text-[11px]">{errors[name]}</p>;
+  const ready = outTime && reason.trim() && (!addDay || (day && inTime));
+  // about today: the out time cannot be later than now, so a request sent while still at work is refused
+  const aboutToday = target?.open || (addDay && day === todayIso());
+
   return (
     <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Request regularisation</DialogTitle>
-          <DialogDescription>
-            {target ? `${target.date}${target.in_time ? ` · punched in ${hhmm(target.in_time)}` : ""}` : ""} —
-            tell us when you actually finished. Your manager / HR will approve it.
-          </DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
+          {addDay && (
+            <>
+              <div className="space-y-1">
+                <Label className="text-xs">Date</Label>
+                <Input
+                  type="date"
+                  value={day}
+                  max={todayIso()}
+                  onChange={(e) => setDay(e.target.value)}
+                  className={errors.date ? "border-destructive" : ""}
+                />
+                {fieldError("date")}
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">In time</Label>
+                <Input
+                  type="time"
+                  value={inTime}
+                  onChange={(e) => setInTime(e.target.value)}
+                  className={errors.requested_in_time ? "border-destructive" : ""}
+                />
+                {fieldError("requested_in_time")}
+              </div>
+            </>
+          )}
           <div className="space-y-1">
-            <Label className="text-xs">Actual out time</Label>
+            <Label className="text-xs">{addDay ? "Out time" : "Actual out time"}</Label>
             <Input
               type="time"
               value={outTime}
               onChange={(e) => setOutTime(e.target.value)}
               className={errors.requested_out_time ? "border-destructive" : ""}
             />
-            {errors.requested_out_time && (
-              <p className="text-destructive text-[11px]">{errors.requested_out_time}</p>
+            {fieldError("requested_out_time")}
+            {aboutToday && !errors.requested_out_time && (
+              <p className="text-muted-foreground text-[11px]">
+                Still working? Send this once you finish for the day: the out time can't be later than now.
+              </p>
             )}
           </div>
           <label className="flex items-center gap-2 text-xs">
@@ -130,10 +197,16 @@ export function RegularisationDialog({ target, onClose, onDone }) {
             <Textarea
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Forgot to punch out, client site, power cut…"
+              placeholder={
+                addDay
+                  ? "Client visit, field work, forgot to punch…"
+                  : target?.open
+                    ? "Client visit, left for a meeting…"
+                    : "Forgot to punch out, client site, power cut…"
+              }
               className={errors.reason ? "border-destructive" : ""}
             />
-            {errors.reason && <p className="text-destructive text-[11px]">{errors.reason}</p>}
+            {fieldError("reason")}
           </div>
         </div>
         <DialogFooter>
@@ -142,7 +215,7 @@ export function RegularisationDialog({ target, onClose, onDone }) {
           </Button>
           <Button
             className="bg-gradient-emerald text-white"
-            disabled={saving || !outTime || !reason.trim()}
+            disabled={saving || !ready}
             onClick={submit}
           >
             {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
@@ -221,8 +294,11 @@ export function MissedPunchBanner({ missed, locked, onRequest, onChanged }) {
   );
 }
 
-/** The employee's own requests with status and withdraw. */
-export function MyRegularisationRequests({ refreshKey, onChanged }) {
+/**
+ * The employee's own requests with status and withdraw. `onNew` adds "New request" (a day with no punch, or any
+ * punch by its date); with it the card shows even before the first request.
+ */
+export function MyRegularisationRequests({ refreshKey, onChanged, onNew }) {
   const [items, setItems] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
@@ -251,16 +327,29 @@ export function MyRegularisationRequests({ refreshKey, onChanged }) {
     }
   };
 
-  if (!items?.length) return null;
+  if (!items?.length && !onNew) return null;
   return (
     <Card className="shadow-card overflow-hidden">
-      <div className="border-border border-b p-4 text-sm font-semibold">My regularisation requests</div>
+      <div className="border-border flex flex-wrap items-center gap-3 border-b p-4">
+        <div className="text-sm font-semibold">My regularisation requests</div>
+        {onNew && (
+          <Button size="sm" variant="outline" className="ml-auto h-8" onClick={onNew}>
+            <Send className="mr-1.5 h-3.5 w-3.5" /> New request
+          </Button>
+        )}
+      </div>
+      {items && !items.length && (
+        <div className="text-muted-foreground p-6 text-center text-sm">
+          No requests yet. Missed a punch, or worked away from the office? Send a request.
+        </div>
+      )}
+      {items?.length > 0 && (
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
             <tr>
               <th className="p-3 text-left">Date</th>
-              <th className="p-3 text-left">Out time</th>
+              <th className="p-3 text-left">Time</th>
               <th className="p-3 text-left">Reason</th>
               <th className="p-3 text-left">Status</th>
               <th className="p-3 text-left">Decision</th>
@@ -272,8 +361,12 @@ export function MyRegularisationRequests({ refreshKey, onChanged }) {
               const d = r.hr_decision ?? r.manager_decision;
               return (
                 <tr key={r.id}>
-                  <td className="p-3 whitespace-nowrap">{r.date}</td>
                   <td className="p-3 whitespace-nowrap">
+                    {r.date}
+                    {r.kind === "ADD_DAY" && <div className="text-muted-foreground text-[11px]">No punch that day</div>}
+                  </td>
+                  <td className="p-3 whitespace-nowrap">
+                    {r.requested_in_time ? `${hhmm(r.requested_in_time)} – ` : "out "}
                     {hhmm(r.approved_out_time || r.requested_out_time)}
                     {r.next_day ? " (+1 day)" : ""}
                   </td>
@@ -301,11 +394,15 @@ export function MyRegularisationRequests({ refreshKey, onChanged }) {
           </tbody>
         </table>
       </div>
+      )}
     </Card>
   );
 }
 
-/** Approver queue. Shown to reporting managers (their line) and HR / admin; anyone else gets nothing. */
+/**
+ * Approver queue. Shown to reporting managers (their line), HR / admin, and the roles given a step of the company's
+ * regularisation approval flow (Master Data); anyone else gets nothing. `can_decide` says which rows are theirs now.
+ */
 export function RegularisationApprovals({ isHr = false, onChanged }) {
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
@@ -347,7 +444,7 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
       const res = await attendanceApi.decideRegularisation(r.id, {
         action,
         ...(e.reason?.trim() ? { reason: e.reason.trim() } : {}),
-        ...(action === "approve" && isHr && r.stage === "HR" && e.outTime ? { approved_out_time: e.outTime } : {}),
+        ...(action === "approve" && r.stage === "HR" && e.outTime ? { approved_out_time: e.outTime } : {}),
       });
       toast.success(res?.message || (action === "approve" ? "Approved" : "Rejected"));
       await load();
@@ -374,7 +471,7 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {["pending", "approved", "rejected", "withdrawn", "all"].map((s) => (
+              {["pending", "approved", "rejected", "withdrawn", "closed", "all"].map((s) => (
                 <SelectItem key={s} value={s} className="capitalize">
                   {s}
                 </SelectItem>
@@ -394,12 +491,16 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
                 {r.date} · in {hhmm(r.requested_in_time)} · out {hhmm(r.requested_out_time)}
                 {r.next_day ? " (+1 day)" : ""}
               </div>
+              {r.kind === "ADD_DAY" && (
+                <Badge variant="outline" className="mt-1 text-[10px]">No punch that day · adds the attendance</Badge>
+              )}
             </div>
             <div className="min-w-[160px] flex-1 text-xs">{r.reason}</div>
             <RequestStatus r={r} />
             {r.can_decide && (
               <div className="flex flex-wrap items-center gap-2">
-                {isHr && r.stage === "HR" && (
+                {/* the last step (HR, or the flow's final approval) may set the out time */}
+                {r.stage === "HR" && (
                   <Input
                     type="time"
                     className="h-8 w-28"
