@@ -1,7 +1,7 @@
 // Shared grievance UI: raise form, detail sheet (HR + employee), KPI/report blocks.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { captureFiles } from "@/lib/attachments";
-import { Paperclip, Send, ShieldAlert, CheckCircle2, Gavel, Download } from "lucide-react";
+import { Paperclip, Send, ShieldAlert, CheckCircle2, Gavel, Download, Forward } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
+import { useSessionStore } from "@/features/auth/data/session-store";
 import { findEmployee } from "@/features/employees/data/employee-directory";
 import {
   GRIEVANCE_CATEGORIES,
@@ -39,7 +40,7 @@ import {
   withdrawGrievance,
 } from "@/features/exit/data/grievance-data";
 import { WorkflowStepper } from "@/features/payroll/components/PayslipBreakdown";
-import { EmployeePicker } from "@/features/employees/components/CasePieces";
+import { EmployeeCombobox, EmployeePicker } from "@/features/employees/components/CasePieces";
 import { BarsChart, ChartCard, DonutChart } from "@/features/dashboard/components/Charts";
 import { exportReportPdf } from "@/lib/export-utils";
 import { grievanceApi, getErrorMessage } from "@/api/grievanceApi";
@@ -49,6 +50,8 @@ const act = (r) => toast[r.ok ? "success" : "error"](r.message);
 /** `onBehalf`: HR logs a grievance received offline — the complainant is picked, not the HR user themselves. */
 export function RaiseGrievanceForm({ onDone, onBehalf }) {
   const me = useCurrentUser();
+  const live = useSessionStore((s) => s.isAuthenticated);
+  const Picker = live ? EmployeeCombobox : EmployeePicker;
   const [complainantId, setComplainantId] = useState(onBehalf ? "" : me.id);
   const emp = findEmployee(complainantId);
   const [category, setCategory] = useState("Payroll / salary dispute");
@@ -64,7 +67,7 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
       {onBehalf && (
         <div className="space-y-1">
           <Label className="text-xs">Complainant *</Label>
-          <EmployeePicker value={complainantId} onChange={(id) => setComplainantId(id)} />
+          <Picker value={complainantId} onChange={(id) => setComplainantId(id)} />
         </div>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -109,10 +112,9 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
         </div>
       </div>
       <div className="bg-muted/40 rounded-lg p-2 text-xs">
-        Routed to <b>{r.committee}</b> (owner {r.owner}) · acknowledgement within {r.ackDays}{" "}
-        working day(s) · resolution within {r.resolveDays} days.{" "}
+        Goes to the employee&apos;s HR Manager, who is notified · <b>{r.committee}</b>.{" "}
         {category === "Harassment (POSH)" &&
-          "POSH cases go directly to the Internal Committee and are never visible to the reporting manager."}
+          "POSH cases are seen only by the person handling them and the company admin, never by the reporting manager."}
       </div>
       <div className="space-y-1">
         <Label className="text-xs">Subject</Label>
@@ -166,7 +168,7 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
                 isAnonymous: anonymous,
                 attachments: files,
               });
-              toast.success("Grievance logged on behalf of employee.");
+              toast.success("Complaint logged. The HR Manager and the employee have been notified.");
               setSubject("");
               setDescription("");
               setAgainst("");
@@ -176,7 +178,10 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
               onDone?.();
               return;
             } catch (err) {
-              // fallback to mock store if offline
+              if (useSessionStore.getState().isAuthenticated) {
+                toast.error(getErrorMessage(err, "The complaint could not be logged."));
+                return;
+              }
             }
           }
           const res = raiseGrievance({
@@ -210,8 +215,32 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
   );
 }
 
-export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove = true }) {
+export function GrievanceDetail({ g: row, mode, onRefresh: onChanged, canEdit = true, canApprove = true }) {
   const me = useCurrentUser();
+  // Signed in through the API: the list row has no notes or history, so the full complaint is read here, and a
+  // refused action is shown as an error (the demo store is only for the demo login).
+  const live = useSessionStore((s) => s.isAuthenticated);
+  const [full, setFull] = useState(null);
+  const g = live && full?.id === row.id ? full : { attachments: [], investigation: [], history: [], ...row };
+  const loadFull = useCallback(async () => {
+    if (!live) return;
+    try {
+      setFull(await grievanceApi.getAdminGrievanceDetail(row.id));
+    } catch (err) {
+      toast.error(getErrorMessage(err, "The complaint could not be loaded."));
+    }
+  }, [live, row.id]);
+  useEffect(() => {
+    loadFull();
+  }, [loadFull]);
+  const onRefresh = () => {
+    loadFull();
+    onChanged?.();
+  };
+  const failed = (err) => {
+    if (live) toast.error(getErrorMessage(err));
+    return live;
+  };
   const [note, setNote] = useState("");
   const [vis, setVis] = useState(true);
   const [resolution, setResolution] = useState("");
@@ -223,6 +252,33 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
   const [committee, setCommittee] = useState(g.committee || "");
   const [showAckFields, setShowAckFields] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
+  const [people, setPeople] = useState(null); // who it can be forwarded to; null = panel closed
+  const [forwardTo, setForwardTo] = useState("");
+  const [remark, setRemark] = useState("");
+
+  const openForward = async () => {
+    try {
+      setPeople(await grievanceApi.getForwardOptions(g.id));
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    }
+  };
+  const handleForward = async () => {
+    setActionLoading(true);
+    try {
+      const res = await grievanceApi.forwardGrievance(g.id, { assignedTo: forwardTo, remark: remark.trim() });
+      toast.success(`Complaint forwarded to ${res.owner_name}.`);
+      setPeople(null);
+      setForwardTo("");
+      setRemark("");
+      // The person forwarding it may no longer have access: let the list decide, do not re-read the complaint.
+      onChanged?.({ forwarded: true });
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setActionLoading(false);
+    }
+  };
 
   const stepIdx =
     g.status === "Appealed" ? 2 : g.status === "Withdrawn" ? 0 : GRIEVANCE_STEPS.indexOf(g.status);
@@ -233,12 +289,13 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
     setActionLoading(true);
     try {
       await grievanceApi.acknowledgeGrievance(g.id || g.code, {
-        ownerName: owner || undefined,
+        ownerName: live ? undefined : owner || undefined,
         committee: committee || undefined,
       });
-      toast.success("Grievance acknowledged and assigned. Complainant notified.");
+      toast.success("Complaint accepted. The employee has been notified.");
       onRefresh?.();
     } catch (err) {
+      if (failed(err)) return;
       const res = acknowledgeGrievance(g.id, me, owner || undefined);
       act(res);
       onRefresh?.();
@@ -259,6 +316,7 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
       setNote("");
       onRefresh?.();
     } catch (err) {
+      if (failed(err)) return;
       const r = addInvestigationNote(g.id, me, note, vis);
       act(r);
       if (r.ok) setNote("");
@@ -282,6 +340,7 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
       toast.success("Grievance marked as resolved. 7-day employee confirmation window started.");
       onRefresh?.();
     } catch (err) {
+      if (failed(err)) return;
       const r = resolveGrievance(g.id, me, resolution, action);
       act(r);
       onRefresh?.();
@@ -297,6 +356,7 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
       toast.success("Grievance closed by HR after 7-day confirmation window.");
       onRefresh?.();
     } catch (err) {
+      if (failed(err)) return;
       const r = closeGrievance(g.id, me, null, "Closed by HR after 7-day confirmation window");
       act(r);
       onRefresh?.();
@@ -310,7 +370,7 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
         steps={GRIEVANCE_STEPS}
         active={stepIdx}
         failed={g.status === "Withdrawn"}
-        title={`${g.id} · ${g.category}`}
+        title={`${g.code || g.id} · ${g.category}`}
         badge={
           <div className="flex flex-wrap gap-1">
             <Badge variant="outline" className={severityTone(g.severity)}>
@@ -329,11 +389,14 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
       />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {[
-          ["Raised by", `${g.employee}${g.anonymous ? "" : ` · ${g.empId}`}`],
+          ["Raised by", `${g.employee}${g.anonymous || live ? "" : ` · ${g.empId}`}`],
           ["Department", `${g.dept} · ${g.branch}`],
           ["Against", g.against || "—"],
           ["Raised on", g.raisedOn],
-          ["Committee / owner", `${g.committee} · ${g.owner}`],
+          [
+            "Assigned to",
+            live && !g.assignedToId ? "Not assigned yet (company admin)" : `${g.owner} · ${g.committee}`,
+          ],
           ["Ack due / Resolve due", `${g.ackDue} / ${g.resolveDue}`],
         ].map(([k, v]) => (
           <div key={k} className="border-border rounded-lg border p-2">
@@ -408,15 +471,15 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
                   disabled={actionLoading}
                   onClick={handleAcknowledge}
                 >
-                  <ShieldAlert className="h-4 w-4 mr-1.5" /> Acknowledge &amp; Notify Complainant
+                  <ShieldAlert className="h-4 w-4 mr-1.5" /> Accept complaint
                 </Button>
-                <button
+                {!live && <button
                   type="button"
                   onClick={() => setShowAckFields(!showAckFields)}
                   className="text-xs text-primary underline"
                 >
                   {showAckFields ? "Hide reassignment" : "Reassign owner/committee"}
-                </button>
+                </button>}
               </div>
 
               {showAckFields && (
@@ -443,9 +506,56 @@ export function GrievanceDetail({ g, mode, onRefresh, canEdit = true, canApprove
               )}
 
               <div className="text-muted-foreground text-xs">
-                Acknowledge first — investigation notes and the resolution open once the SLA clock is
-                acknowledged.
+                Accept it first: comments and the resolution open once the complaint is accepted.
               </div>
+            </div>
+          )}
+          {live && canEdit && g.status !== "Resolved" && (
+            <div className="border-border bg-muted/10 space-y-2 rounded-lg border p-3">
+              {people === null ? (
+                <Button size="sm" variant="outline" onClick={openForward}>
+                  <Forward className="h-4 w-4" /> Forward to another person
+                </Button>
+              ) : people.length === 0 ? (
+                <p className="text-muted-foreground text-xs">
+                  Nobody else is authorised to handle this complaint. Give someone the HR Manager role first.
+                </p>
+              ) : (
+                <>
+                  <Label className="text-xs font-semibold">Forward to</Label>
+                  <Select value={forwardTo} onValueChange={setForwardTo}>
+                    <SelectTrigger aria-label="Forward to">
+                      <SelectValue placeholder="Choose a person" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {people.map((p) => (
+                        <SelectItem key={p.user_id} value={p.user_id}>
+                          {p.name} · {p.role}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Textarea
+                    rows={2}
+                    value={remark}
+                    maxLength={2000}
+                    onChange={(e) => setRemark(e.target.value)}
+                    placeholder="Reason for forwarding (the employee does not see this)"
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      disabled={!forwardTo || remark.trim().length < 3 || actionLoading}
+                      onClick={handleForward}
+                    >
+                      Forward
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPeople(null)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </>
+              )}
             </div>
           )}
           {["Acknowledged", "Under investigation", "Appealed"].includes(g.status) && (
@@ -702,7 +812,7 @@ export function GrievanceTable({ rows, onOpen, showEmployee = true }) {
                   "Days",
                 ],
                 rows: rows.map((g) => [
-                  g.id,
+                  g.code || g.id,
                   g.employee,
                   g.dept,
                   g.category,
@@ -729,7 +839,7 @@ export function GrievanceTable({ rows, onOpen, showEmployee = true }) {
                 "Subject",
                 "Severity",
                 "Raised",
-                "Committee",
+                "Assigned to",
                 "Due",
                 "Status",
               ].map((h) => (
@@ -756,7 +866,7 @@ export function GrievanceTable({ rows, onOpen, showEmployee = true }) {
                 className="hover:bg-muted/30 cursor-pointer"
                 onClick={() => onOpen(g.id)}
               >
-                <td className="p-3 font-mono text-xs">{g.id}</td>
+                <td className="p-3 font-mono text-xs">{g.code || g.id}</td>
                 {showEmployee && (
                   <td className="p-3 font-medium">
                     {g.employee}
@@ -773,7 +883,10 @@ export function GrievanceTable({ rows, onOpen, showEmployee = true }) {
                 <td className="p-3">
                   <span className="whitespace-nowrap">{g.raisedOn}</span>
                 </td>
-                <td className="p-3 text-xs">{g.committee}</td>
+                <td className="p-3 text-xs">
+                  {g.code && !g.assignedToId ? "Not assigned" : g.owner}
+                  <div className="text-muted-foreground">{g.committee}</div>
+                </td>
                 <td className={cn("p-3", isOverdue(g) && "text-destructive font-semibold")}>
                   <span className="whitespace-nowrap">
                     {g.status === "Submitted" ? g.ackDue : g.resolveDue}

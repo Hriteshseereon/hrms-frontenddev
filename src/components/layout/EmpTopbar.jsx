@@ -27,10 +27,15 @@ import { attendanceApi } from "@/api/attendanceApi";
 const NOTIFICATIONS_KEY = ["my-notifications"];
 
 /** Where a server notification leads, by what it is about (employee portal / admin portal). */
-function alertHref(refType, orgPortal) {
+function alertHref(refType, orgPortal, isEmployee) {
   if (refType === "attendance_regularisation" || refType === "attendance_record")
     return orgPortal ? "/org/attendance" : "/emp/attendance";
   if (refType === "promotion" && !orgPortal) return "/emp/movements";
+  if (refType === "grievance_assigned")
+    // An HR Manager is an EMPLOYEE login who also opens /org pages: their complaints are always in My Space, while
+    // Employees > Complaints needs its own permission.
+    return isEmployee ? "/emp/complaints?view=assigned" : "/org/employees?tab=complaints";
+  if (refType === "grievance") return "/emp/complaints";
   return null;
 }
 
@@ -49,6 +54,7 @@ function ServerAlertsBell() {
   const permitted = useSessionStore((s) => s.permittedModules);
   const enabled = (permitted ?? []).includes("attendance");
   const orgPortal = usePathname().startsWith("/org");
+  const isEmployee = useSessionStore((s) => s.role) === "EMPLOYEE";
   const router = useRouter();
   const qc = useQueryClient();
   const query = useQuery({
@@ -68,7 +74,7 @@ function ServerAlertsBell() {
     body: n.message,
     at: n.created_at,
     read: n.read,
-    href: alertHref(n.ref_type, orgPortal),
+    href: alertHref(n.ref_type, orgPortal, isEmployee),
   }));
   return (
     <AlertsMenu

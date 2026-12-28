@@ -57,6 +57,7 @@ import {
   FRESH_HOLIDAYS,
   loadEmployeeHolidays,
 } from "@/features/organization/data/employeeHolidayAdapter";
+import { useAssignedComplaints } from "@/features/exit/components/AssignedComplaints";
 
 const num = (v) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
 const oneDecimal = (v) => (num(v) == null ? null : Number(v).toFixed(1));
@@ -884,6 +885,7 @@ function EmpDashboard() {
   const leaveOn = ready && can("/emp/leave");
   const holidaysOn = can("/emp/holidays");
   const noticesOn = can("/emp/notices");
+  const complaints = useAssignedComplaints(ready && can("/emp/complaints"));
 
   // staleTime 0: a punch made on My Attendance shows as soon as the employee comes back here.
   const today = useQuery({
@@ -1010,6 +1012,29 @@ function EmpDashboard() {
             Your employee profile is not linked yet — ask HR.
           </CardContent>
         </Card>
+      )}
+
+      {complaints.open.length > 0 && (
+        <Panel
+          title="Complaints assigned to you"
+          subtitle={`${complaints.open.length} open`}
+          to="/emp/complaints?view=assigned"
+          action="View all"
+        >
+          <ul className="divide-border -my-2 divide-y">
+            {complaints.open.slice(0, 3).map((g) => (
+              <li key={g.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0 truncate">
+                  <span className="font-medium">{g.subject}</span>
+                  <span className="text-muted-foreground"> · {g.employee}</span>
+                </span>
+                <Badge variant="outline" className="shrink-0">
+                  {g.status}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
 
       <div className={rowGrid}>
