@@ -331,10 +331,11 @@ export function EmployeePicker({
 }
 
 /** File names only (UI-only build) with remove chips. */
-export function AttachmentsInput({ value, onChange, label = "Attachments", hint }) {
+export function AttachmentsInput({ value, onChange, label = "Attachments", hint, required }) {
   return (
     <Field
       label={label}
+      required={required}
       hint={hint ?? "PDF / DOCX / images · file names are recorded in this UI-only build"}
     >
       <div className="flex flex-wrap items-center gap-2">

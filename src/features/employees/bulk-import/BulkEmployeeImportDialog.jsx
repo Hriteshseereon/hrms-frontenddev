@@ -6,6 +6,16 @@ import { AlertTriangle, CheckCircle2, Download, Loader2, Mail, Play, ShieldCheck
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,6 +50,7 @@ export function BulkEmployeeImportDialog({ open, onOpenChange, onCreated }) {
   const batchIdRef = useRef(newBatchId());
   const cancelRef = useRef(false);
 
+  const [confirmBatch, setConfirmBatch] = useState(null); // the import whose login mails wait for a confirmation
   const [file, setFile] = useState(null);
   const [parsed, setParsed] = useState(null);
   const [parseError, setParseError] = useState("");
@@ -198,7 +209,6 @@ export function BulkEmployeeImportDialog({ open, onOpenChange, onCreated }) {
   }, [parsed, failedItems]);
 
   const sendCredentials = async (batch) => {
-    if (!window.confirm(`Email login details to every employee imported in "${batch.file || "this import"}"? They can sign in only after this.`)) return;
     setCreds((c) => ({ ...c, [batch.batch_id]: { loading: true } }));
     try {
       const result = await employeeBulkApi.sendCredentials(batch.batch_id);
@@ -430,7 +440,7 @@ export function BulkEmployeeImportDialog({ open, onOpenChange, onCreated }) {
                           </div>
                         </div>
                         {b.credentialsQueuedAt && !result && <Badge variant="secondary">Queued {when(b.credentialsQueuedAt)}</Badge>}
-                        <Button size="sm" variant="outline" disabled={state.loading} onClick={() => sendCredentials(b)}>
+                        <Button size="sm" variant="outline" disabled={state.loading} onClick={() => setConfirmBatch(b)}>
                           {state.loading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Mail className="mr-1 h-3.5 w-3.5" />}
                           {b.credentialsQueuedAt ? "Send again" : "Send credentials"}
                         </Button>
@@ -458,6 +468,30 @@ export function BulkEmployeeImportDialog({ open, onOpenChange, onCreated }) {
           )}
         </div>
       </DialogContent>
+
+      <AlertDialog open={!!confirmBatch} onOpenChange={(v) => !v && setConfirmBatch(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Send login details?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Login details will be emailed to every employee imported in{" "}
+              <strong>{confirmBatch?.file || "this import"}</strong>. They can sign in only after this.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const batch = confirmBatch;
+                setConfirmBatch(null);
+                sendCredentials(batch);
+              }}
+            >
+              Send emails
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

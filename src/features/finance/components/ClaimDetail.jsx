@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { inr } from "@/lib/store";
 import { KV } from "@/features/employees/components/CasePieces";
-import { REIMBURSEMENT_STAGES, claimPayable } from "@/features/finance/data/claims-data";
+import { REIMBURSEMENT_STAGES } from "@/features/finance/data/claims-data";
 
 export const claimBadge = (s) =>
   s === "Approved" || s === "Paid"
@@ -71,12 +71,11 @@ export function ClaimStepper({ claim }) {
   );
 }
 
-export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true, canReject = true, onApprove, onReject }) {
+export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true, canReject = true, onApprove, onReject, onWithdraw }) {
   const [remarks, setRemarks] = useState("");
   const [rejecting, setRejecting] = useState(false);
   const items = claim.items ?? [];
   const itemsTotal = items.reduce((s, i) => s + i.amount, 0);
-  const overLimit = claim.policyLimit ? claim.amount > claim.policyLimit : false;
   const attachments = claim.attachments ?? (claim.document ? [claim.document] : []);
   const actionable = canAction && claim.currentStage !== "Settled" && claim.status !== "Rejected";
   const isAccounts = claim.currentStage === "Accounts";
@@ -96,34 +95,15 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             ["Claimed", inr(claim.amount)],
-            ["Advance adjusted", claim.advanceAdjusted ? `− ${inr(claim.advanceAdjusted)}` : "—"],
-            ["Net payable", inr(claimPayable(claim))],
-            ["Policy limit", claim.policyLimit ? inr(claim.policyLimit) : "—"],
+            ["Proof files", String(attachments.length)],
+            ["Payment", claim.paymentMode ?? "Bank transfer"],
           ].map(([k, v]) => (
-            <div
-              key={k}
-              className={cn(
-                "border-border bg-muted/30 rounded-lg border p-3",
-                k === "Policy limit" && overLimit && "border-destructive/40 bg-destructive/5",
-              )}
-            >
+            <div key={k} className="border-border bg-muted/30 rounded-lg border p-3">
               <div className="text-muted-foreground text-[11px] tracking-wider uppercase">{k}</div>
-              <div
-                className={cn(
-                  "font-semibold tabular-nums",
-                  k === "Policy limit" && overLimit && "text-destructive",
-                )}
-              >
-                {v}
-              </div>
-              {k === "Policy limit" && overLimit && (
-                <div className="text-destructive text-[10px]">
-                  exceeds limit by {inr(claim.amount - (claim.policyLimit ?? 0))}
-                </div>
-              )}
+              <div className="font-semibold tabular-nums">{v}</div>
             </div>
           ))}
         </div>
@@ -135,10 +115,6 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
           <Badge variant="outline" className={stageBadge(claim.currentStage, claim.status)}>
             Stage: {claim.currentStage}
           </Badge>
-          <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
-            {claim.category}
-          </Badge>
-          <Badge variant="outline">{claim.type}</Badge>
           <div className="ml-auto">
             <ClaimStepper claim={claim} />
           </div>
@@ -150,23 +126,9 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
           </div>
           <KV
             items={[
-              ["Purpose", claim.purpose ?? claim.description],
-              ["Description", claim.description],
-              ["Expense date", claim.date],
-              [
-                "Expense period",
-                claim.periodFrom
-                  ? `${claim.periodFrom} → ${claim.periodTo ?? claim.periodFrom}`
-                  : "—",
-              ],
-              [
-                "Project / client",
-                [claim.project, claim.client].filter(Boolean).join(" · ") || "—",
-              ],
-              ["Cost centre", claim.costCentre ?? "—"],
-              ["Payment preference", claim.paymentMode ?? "With salary (payroll)"],
-              ["Pay to", claim.bankAccount ?? "Salary account on record"],
-              ["Advance reference", claim.advanceRef ?? "—"],
+              ["Reason", claim.purpose ?? claim.description],
+              ["Expense date", claim.periodFrom ? (claim.periodTo && claim.periodTo !== claim.periodFrom ? `${claim.periodFrom} → ${claim.periodTo}` : claim.periodFrom) : claim.date],
+              ["Pay to", claim.bankAccount ?? "Bank account on record"],
               ["Submitted on", claim.submittedOn ?? claim.trail[0]?.at ?? claim.date],
               [
                 "Declaration",
@@ -178,7 +140,7 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
           />
         </div>
 
-        <div className="border-border overflow-hidden rounded-xl border">
+        {items.length > 0 && <div className="border-border overflow-hidden rounded-xl border">
           <div className="border-border bg-muted/30 text-muted-foreground flex items-center justify-between border-b px-4 py-2 text-xs font-semibold tracking-wider uppercase">
             <span>Bills ({items.length})</span>
             <span className="tabular-nums">Total {inr(itemsTotal || claim.amount)}</span>
@@ -190,7 +152,6 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
                 <th className="p-2 text-left">Vendor</th>
                 <th className="p-2 text-left">Bill no.</th>
                 <th className="p-2 text-left">Description</th>
-                <th className="p-2 text-left">Paid via</th>
                 <th className="p-2 text-left">Attachment</th>
                 <th className="p-2 text-right">Amount</th>
               </tr>
@@ -204,7 +165,6 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
                   <td className="p-2 font-medium">{i.vendor}</td>
                   <td className="p-2 font-mono text-xs">{i.billNo || "—"}</td>
                   <td className="p-2">{i.description}</td>
-                  <td className="text-muted-foreground p-2 text-xs">{i.paidVia}</td>
                   <td className="p-2 text-xs">
                     {i.attachment ? (
                       <AttachmentChips
@@ -221,18 +181,18 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
               ))}
               {items.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="text-muted-foreground p-4 text-center text-xs">
+                  <td colSpan={6} className="text-muted-foreground p-4 text-center text-xs">
                     No itemised bills — single document {claim.document || "not attached"}.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
-        </div>
+        </div>}
 
         <div className="border-border space-y-2 rounded-xl border p-4">
           <div className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-            Attachments
+            Proof documents
           </div>
           <div className="flex flex-wrap gap-2">
             <AttachmentChips names={attachments} context={`Claim ${claim.id}`} />
@@ -261,6 +221,14 @@ export function ClaimDetailDialog({ claim, onClose, canAction, canApprove = true
             ))}
           </ul>
         </div>
+
+        {onWithdraw && (
+          <div className="flex justify-end">
+            <Button variant="outline" className="border-destructive/40 text-destructive" onClick={onWithdraw}>
+              Withdraw this claim
+            </Button>
+          </div>
+        )}
 
         {actionable && ((canApprove && onApprove) || (canReject && onReject)) && (
           <div className="border-primary/30 bg-primary/5 space-y-3 rounded-xl border p-4">

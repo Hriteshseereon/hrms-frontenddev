@@ -114,6 +114,7 @@ export const SCREEN_TABS = {
       "label": "Commercials"
     }
   ],
+  "/emp/growth-reimbursements": [],
   "/emp/referrals": [],
   "/emp/reimbursements": [],
   "/emp/reports": [],

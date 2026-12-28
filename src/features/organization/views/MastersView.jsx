@@ -104,6 +104,7 @@ import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
 import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
 import { CareerExitFlowTab } from "@/features/exit/components/CareerExitFlowTab";
+import { ReimbursementFlowTab } from "@/features/finance/components/ReimbursementFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1924,6 +1925,11 @@ const GROUPS = [
         icon: GitBranch,
         perm: "payroll.manage",
       },
+      {
+        key: "reimbursementflow",
+        label: "Reimbursement approval flow — 2 steps",
+        icon: GitBranch,
+      },
       // HIDDEN (go-live): Insurance & benefit plans
       // { key: "insurance", label: "Insurance & benefit plans", icon: ShieldPlus },
       // HIDDEN (go-live): Loan & advance policy
@@ -2176,7 +2182,7 @@ function Masters() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[290px_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[250px_1fr]">
         <Card className="shadow-card lg:sticky lg:top-4">
           <CardContent className="scroll-blend [--scroll-surface:var(--card)] max-h-[calc(100vh-8rem)] space-y-4 overflow-y-auto p-3">
             {visible.map((g) => (
@@ -2503,6 +2509,7 @@ function Masters() {
           {tab === "assetmaster" && <AssetMasterTab />}
 
           {tab === "assetflow" && <AssetAssignFlowTab />}
+          {tab === "reimbursementflow" && <ReimbursementFlowTab />}
 
           {tab === "careerexitflow" && <CareerExitFlowTab />}
 
