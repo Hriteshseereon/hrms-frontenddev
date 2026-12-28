@@ -1,4 +1,4 @@
-// Reimbursement requests: follow the three approval steps of each claim, approve / reject / cancel it, and raise a
+// Reimbursement requests: follow the two approval steps of each claim, approve / reject / cancel it, and raise a
 // new claim. What the signed-in user may do on each row comes from the server (`actions`, `can_request`, `can_claim`).
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -176,7 +176,7 @@ function stepMessage(step) {
   return step.role ? `${text} · ${step.role}` : text;
 }
 
-/** The three steps of a claim in one line. */
+/** The approval steps of a claim in one line. */
 function StepTrack({ steps }) {
   return (
     <div className="flex items-center">
@@ -506,7 +506,7 @@ function NewClaimDialog({ canRaiseForOthers, onClose, onDone }) {
         <DialogHeader>
           <DialogTitle>New reimbursement claim</DialogTitle>
           <DialogDescription>
-            It goes through the three approval steps before it is approved for payment.
+            It goes through the two approval steps before it is approved for payment.
           </DialogDescription>
         </DialogHeader>
 
@@ -831,7 +831,7 @@ export function ReimbursementRequests({ mine = false, hideNew = false, reloadKey
             <div>
               <div className="font-semibold">{mine ? "My Reimbursements" : "Reimbursement Requests"}</div>
               <div className="text-muted-foreground text-xs">
-                Each claim is approved in three steps before it is approved for payment.
+                Each claim is approved in two steps before it is approved for payment.
               </div>
             </div>
           </div>
@@ -853,7 +853,7 @@ export function ReimbursementRequests({ mine = false, hideNew = false, reloadKey
 
         {flow && !flow.configured && (
           <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            No approval flow is saved yet, so nobody can approve. Give the three steps to roles
+            No approval flow is saved yet, so nobody can approve. Give the two steps to roles
             under “Approval flow”.
           </div>
         )}

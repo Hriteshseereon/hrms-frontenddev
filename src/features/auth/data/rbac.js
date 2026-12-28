@@ -151,7 +151,7 @@ export const RBAC_MODULES = [
         { key: "statutory-configuration", name: "Statutory Configuration — PF, ESI", actions: ["Create", "View", "Edit"] },
         { key: "state-policies", name: "State Policies — PT, LWF, Minimum Wages", actions: ["View", "Edit"] },
         { key: "payroll-flow", name: "Payroll Flow — Steps by Role", actions: ["View", "Edit"] },
-        { key: "reimbursement-flow", name: "Reimbursement Approval Flow — 3 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
+        { key: "reimbursement-flow", name: "Reimbursement Approval Flow — 2 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },

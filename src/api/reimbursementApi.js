@@ -1,4 +1,4 @@
-// Master Data → Reimbursement approval flow: which role does which of the three approval steps
+// Master Data → Reimbursement approval flow: which role does which of the two approval steps
 // (/reimbursements/flow), and the reimbursement claims that go through them (/reimbursements/requests).
 // The company comes from the signed-in user (a Super Admin's from X-Company-Id), so no scope is sent here.
 import axios from "./SuperAdmin_axios";
@@ -10,7 +10,7 @@ const path = (id, action) => `${REQUESTS}/${encodeURIComponent(id)}/${action}`;
 export const reimbursementFlowApi = {
   /**
    * { configured, can_edit, my_steps, steps: [{ key, label, order, roles: [{ id, name }] }], roles: [{ id, name, status }] }
-   * `steps` are the three approval steps in order: "first-approval", "second-approval", "final-approval".
+   * `steps` are the two approval steps in order: "first-approval", "final-approval".
    */
   get: () => axios.get("/reimbursements/flow").then(unwrap),
   /** `steps`: [{ key, role_ids }]. A step left out keeps its roles. Returns the saved flow. */
@@ -42,7 +42,7 @@ export const reimbursementApi = {
   mine: () => axios.get(`${REQUESTS}/mine`).then(unwrap),
   /**
    * An employee claims a reimbursement: { claim_type, category, amount, expense_date, description, bill_no?,
-   * document_url?, email_subject?, email_message? }. It goes through the three approval steps; the first approvers
+   * document_url?, email_subject?, email_message? }. It goes through the two approval steps; the first approvers
    * get the mail (the employee's edited text, or a default draft).
    */
   claim: (payload) => axios.post(`${REQUESTS}/mine`, payload).then(unwrap),

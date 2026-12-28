@@ -1927,7 +1927,7 @@ const GROUPS = [
       },
       {
         key: "reimbursementflow",
-        label: "Reimbursement approval flow — 3 steps",
+        label: "Reimbursement approval flow — 2 steps",
         icon: GitBranch,
       },
       // HIDDEN (go-live): Insurance & benefit plans
