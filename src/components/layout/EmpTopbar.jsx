@@ -28,8 +28,9 @@ const NOTIFICATIONS_KEY = ["my-notifications"];
 
 /** Where a server notification leads, by what it is about (employee portal / admin portal). */
 function alertHref(refType, orgPortal) {
-  if (refType === "attendance_regularisation" || refType === "attendance_record")
-    return orgPortal ? "/org/attendance" : "/emp/attendance";
+  if (refType === "attendance_regularisation")
+    return orgPortal ? "/org/attendance?tab=regularisation" : "/emp/attendance";
+  if (refType === "attendance_record") return orgPortal ? "/org/attendance" : "/emp/attendance";
   if (refType === "promotion" && !orgPortal) return "/emp/movements";
   return null;
 }

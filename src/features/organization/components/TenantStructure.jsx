@@ -77,6 +77,8 @@ import { cn } from "@/lib/utils";
 import { useOrgMode } from "@/features/auth/data/module-access";
 import { DEFAULT_OPTIONAL_MODULES } from "@/config/modules";
 import { ModuleChooser } from "@/features/organization/components/ModuleChooser";
+import { OfficeLocationPicker } from "@/components/common/OfficeLocationPicker";
+import { OFFICE_RADIUS_M } from "@/features/attendance/data/geofence";
 import { moduleLabel, optionalOf } from "@/config/modules";
 
 const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
@@ -1003,6 +1005,19 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
   const [pincode, setPincode] = useState(existing?.pincode || "");
   const [country, setCountry] = useState(existing?.country || "India");
 
+  // Office location (mandatory on create and edit): employees punch in / out only within 100 m of it.
+  // Companies made before it was required have none until they are edited.
+  const [officeLocation, setOfficeLocation] = useState(() =>
+    existing?.latitude != null && existing?.longitude != null
+      ? { latitude: Number(existing.latitude), longitude: Number(existing.longitude) }
+      : null,
+  );
+  const [locationMissing, setLocationMissing] = useState(false);
+  const pickOfficeLocation = useCallback((loc) => {
+    setOfficeLocation(loc);
+    setLocationMissing(false);
+  }, []);
+
   // Admin Account (Create only)
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
@@ -1107,6 +1122,12 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
       return toast.error("Colour code must be a 6-digit hex like #0F6B50");
     }
 
+    if (!officeLocation) {
+      setActiveTab("address");
+      setLocationMissing(true);
+      return toast.error("Pick the office location on the map (Address & Contact)");
+    }
+
     const payload = {
       name: name.trim(),
       code: code.trim().toUpperCase(),
@@ -1120,6 +1141,8 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
       state: state.trim(),
       pincode: pincode.trim(),
       country: country.trim(),
+      latitude: officeLocation.latitude,
+      longitude: officeLocation.longitude,
       currency,
       timezone,
       fiscal_year_start: fiscalYearStart,
@@ -1200,6 +1223,16 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
       const payIssue = Array.isArray(detail)
         ? detail.find((d) => Array.isArray(d?.loc) && d.loc.includes("pay_code"))
         : null;
+      const locationIssue = Array.isArray(detail)
+        ? detail.find(
+            (d) =>
+              Array.isArray(d?.loc) && (d.loc.includes("latitude") || d.loc.includes("longitude")),
+          )
+        : null;
+      if (locationIssue) {
+        setActiveTab("address");
+        setLocationMissing(true);
+      }
       if (payIssue) {
         setActiveTab("statutory");
         setPayCodeError(payIssue.msg || "Pay Code is not valid");
@@ -1887,6 +1920,25 @@ function CompanyDialog({ dialog, tenant, actor, onClose, onSuccess }) {
                     placeholder="India"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5 border-t border-border pt-3">
+                <Label className="text-xs font-medium">
+                  Office Location <span className="text-destructive">*</span>
+                </Label>
+                <p className="text-[11px] text-muted-foreground">
+                  Employees can punch in and punch out only within {OFFICE_RADIUS_M} m of this point.
+                </p>
+                <OfficeLocationPicker
+                  value={officeLocation}
+                  onChange={pickOfficeLocation}
+                  radius={OFFICE_RADIUS_M}
+                  invalid={locationMissing}
+                  searchHint={[address, city, state, pincode]
+                    .map((part) => part.trim())
+                    .filter(Boolean)
+                    .join(", ")}
+                />
               </div>
             </div>
           )}
