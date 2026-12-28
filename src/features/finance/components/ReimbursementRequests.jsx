@@ -230,7 +230,7 @@ function ActionDialog({ row, action, mine, onClose, onDone }) {
       parts = [
         `Your reimbursement claim ${row.request_no} of ${formatAmount(row.amount)} has been paid.`,
         `Paid on: ${formatDate(payOn)}\nMethod: ${payMethod}\nReference: ${reference.trim()}`,
-        "The proof of payment is attached. Your reimbursement slip is ready to download in the employee portal.",
+        "The proof of payment and your reimbursement slip are attached. You can also open both in the employee portal.",
       ];
       if (remarks.trim()) parts.push(`Remarks: ${remarks.trim()}`);
     } else if (action === "cancel") {
