@@ -35,11 +35,11 @@ import {
   monthTitle,
   isWeekend,
 } from "@/features/attendance/data/attendance-live";
+import { RegularisationDialog } from "@/features/attendance/components/RegularisationDialog";
 import {
   MissedPunchBanner,
   MyRegularisationRequests,
   RegularisationApprovals,
-  RegularisationDialog,
   apiError,
 } from "@/features/attendance/components/RegularisationPieces";
 import { exportReportPdf, exportCsv } from "@/lib/export-utils";
