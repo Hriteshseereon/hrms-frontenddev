@@ -1,7 +1,7 @@
 // Public application form of one job in the Google Forms style, reached from its "Google Form apply link"
 // (/careers/form/<job-title>/<Job ID>?job=<id>) — no HRMS login. The career page of the same job is CareersApplyView.
 // Always light: it is a standalone page, independent of the workspace theme.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, FileText, Upload, X } from "lucide-react";
 import { useParams } from "@/lib/router";
 import {
@@ -17,6 +17,7 @@ import {
   phoneError,
   scalePoints,
 } from "@/features/recruitment/data/application-form";
+import LocationSelect from "@/features/recruitment/components/LocationSelect";
 import {
   applyToJob,
   getPublicJob,
@@ -79,6 +80,8 @@ function CareersApply({ jobId }) {
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [reference, setReference] = useState(null);
+  // Counts "Clear", so the location dropdowns start again.
+  const [round, setRound] = useState(0);
   const fileInput = useRef(null);
 
   useEffect(() => {
@@ -96,6 +99,10 @@ function CareersApply({ jobId }) {
     setForm((p) => ({ ...p, [k]: inputChars(k, v) }));
     clearError(k);
   };
+  const setLocation = useCallback((v) => {
+    setForm((p) => ({ ...p, location: v }));
+    setErrors((p) => ({ ...p, location: undefined }));
+  }, []);
   // A field is checked when the candidate leaves it, so a mistake shows before Submit.
   const check = (k) => {
     if (!job) return;
@@ -113,6 +120,7 @@ function CareersApply({ jobId }) {
     setCv(null);
     setErrors({});
     setSubmitError("");
+    setRound((n) => n + 1);
   };
 
   const heading = job ? job.form.title || `Application for ${job.title}` : "";
@@ -245,27 +253,49 @@ function CareersApply({ jobId }) {
           type="tel"
           autoComplete="tel"
         />
-        {fields.map((f) => (
-          <TextCard
-            key={f.key}
-            name={f.key}
-            label={f.label}
-            help={f.help}
-            long={f.long}
-            required={job.form.fields[f.key] === "required"}
-            error={errors[f.key]}
-            value={form[f.key]}
-            onChange={set}
-            onBlur={() => check(f.key)}
-            maxLength={f.maxLength}
-            {...(f.number
-              ? {
-                  inputMode: f.whole ? "numeric" : "decimal",
-                  maxLength: 15,
-                }
-              : {})}
-          />
-        ))}
+        {fields.map((f) =>
+          f.place ? (
+            <QCard
+              key={f.key}
+              name={f.key}
+              label={f.label}
+              required={job.form.fields[f.key] === "required"}
+              error={errors[f.key]}
+            >
+              <LocationSelect
+                key={round}
+                id={`apply-${f.key}`}
+                value={form[f.key]}
+                onChange={setLocation}
+                required={job.form.fields[f.key] === "required"}
+                invalid={Boolean(errors[f.key])}
+                className={SELECT}
+                textClassName={cn(LINE, "w-full sm:w-1/2")}
+                maxLength={f.maxLength}
+              />
+            </QCard>
+          ) : (
+            <TextCard
+              key={f.key}
+              name={f.key}
+              label={f.label}
+              help={f.help}
+              long={f.long}
+              required={job.form.fields[f.key] === "required"}
+              error={errors[f.key]}
+              value={form[f.key]}
+              onChange={set}
+              onBlur={() => check(f.key)}
+              maxLength={f.maxLength}
+              {...(f.number
+                ? {
+                    inputMode: f.whole ? "numeric" : "decimal",
+                    maxLength: 15,
+                  }
+                : {})}
+            />
+          ),
+        )}
         {job.form.questions.map((q) => (
           <QuestionCard
             key={q.id}
@@ -474,6 +504,9 @@ function QCard({ name, label, help, required, error, children, group }) {
     </div>
   );
 }
+
+const SELECT =
+  "h-12 w-full rounded border border-[#dadce0] bg-white px-3 text-base outline-none focus:border-[var(--t)] disabled:bg-[#f8f9fa] disabled:text-[#70757a] sm:text-sm";
 
 const LINE =
   "border-0 border-b border-[#dadce0] bg-transparent px-0 py-1.5 text-base sm:text-sm outline-none placeholder:text-[#70757a] focus:border-[var(--t)] focus:shadow-[0_1px_0_0_var(--t)] focus:ring-0";

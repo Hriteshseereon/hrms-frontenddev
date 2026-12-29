@@ -170,6 +170,9 @@ function OfferForm({ a, offer, onCancel, onSent }) {
   const grade = options.grades.find((g) => g.code === f.grade);
   const structures = options.structures.filter((x) => x.grade === f.grade);
   const errors = offerErrors(f, grade);
+  // A vacancy can be offered at another branch of the company. The server keeps only the work location, so the chosen
+  // branch is that text.
+  const branch = options.branches.find((b) => b.branch_name === f.location);
   const set = (patch) => setF((p) => ({ ...p, ...patch }));
   // The CTC is checked against the pay grade as it is typed, not only on Send.
   const ctcError = (tried || f.ctc.trim() !== "") && errors.ctc;
@@ -228,6 +231,23 @@ function OfferForm({ a, offer, onCancel, onSent }) {
         <Box id="company" label="Company name" error={tried && errors.company}>
           <Input id="offer-company" value={f.company} readOnly disabled placeholder="Loading…" />
         </Box>
+        {options.branches.length > 0 && (
+          <Box id="branch" label="Branch">
+            <select
+              id="offer-branch"
+              className={SELECT}
+              value={branch?.branch_name ?? ""}
+              onChange={(e) => set({ location: e.target.value })}
+            >
+              <option value="">No branch</option>
+              {options.branches.map((b) => (
+                <option key={b.id} value={b.branch_name}>
+                  {b.branch_name}
+                </option>
+              ))}
+            </select>
+          </Box>
+        )}
         <Box id="departmentId" label="Department" error={tried && errors.departmentId}>
           <select
             id="offer-departmentId"
@@ -271,31 +291,14 @@ function OfferForm({ a, offer, onCancel, onSent }) {
           </select>
         </Box>
         <Box id="location" label="Work location" error={tried && errors.location}>
-          {options.branches.length ? (
-            <select
-              id="offer-location"
-              className={SELECT}
-              value={f.location}
-              onChange={(e) => set({ location: e.target.value })}
-            >
-              <option value="">Select the branch</option>
-              {f.location && !options.branches.some((b) => b.branch_name === f.location) && (
-                <option value={f.location}>{f.location}</option>
-              )}
-              {options.branches.map((b) => (
-                <option key={b.id} value={b.branch_name}>
-                  {b.branch_name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <Input
-              id="offer-location"
-              value={f.location}
-              aria-invalid={Boolean(tried && errors.location)}
-              onChange={(e) => set({ location: e.target.value })}
-            />
-          )}
+          <Input
+            id="offer-location"
+            value={f.location}
+            readOnly={Boolean(branch)}
+            aria-invalid={Boolean(tried && errors.location)}
+            className={branch ? "opacity-60" : undefined}
+            onChange={(e) => set({ location: e.target.value })}
+          />
         </Box>
         <Box id="grade" label="Pay grade" error={tried && errors.grade}>
           <select
@@ -391,14 +394,19 @@ function OfferForm({ a, offer, onCancel, onSent }) {
       </DialogFooter>
       {preview && (
         <Dialog open onOpenChange={(open) => !open && setPreview("")}>
-          <DialogContent className="h-[90dvh] sm:max-w-3xl">
+          <DialogContent className="flex h-[92dvh] flex-col sm:max-w-4xl">
             <DialogHeader>
               <DialogTitle>Offer letter preview</DialogTitle>
               <DialogDescription>
                 This is how the letter will look. Nothing is sent until you press Send offer letter.
               </DialogDescription>
             </DialogHeader>
-            <iframe title="Offer letter preview" src={preview} className="h-full w-full rounded-md border" />
+            <iframe
+              title="Offer letter preview"
+              // The whole page width in view, without the thumbnail pane.
+              src={`${preview}#view=FitH&navpanes=0`}
+              className="min-h-0 w-full flex-1 rounded-md border"
+            />
           </DialogContent>
         </Dialog>
       )}

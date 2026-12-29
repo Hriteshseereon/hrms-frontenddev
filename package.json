@@ -21,6 +21,7 @@
     "test:responsive": "playwright test tests/e2e/responsive.spec.js"
   },
   "dependencies": {
+    "@countrystatecity/countries-browser": "^3.0.2",
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource-variable/ibm-plex-sans": "^5.3.0",
     "@fontsource-variable/inter": "^5.2.8",

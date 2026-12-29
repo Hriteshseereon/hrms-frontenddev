@@ -16,6 +16,8 @@ import { stageLabel, useScopedApplicants } from "@/features/recruitment/data/rec
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
 
 const CANDIDATES = "/org/recruitment/candidates";
+/** Cards a column shows; the rest are seen on the Candidates page. */
+const PER_STAGE = 5;
 /** The next action of a card per stage. Only the CV screening is done on the board; the rest opens its own page. */
 const NEXT_ACTION = {
   Applied: { label: "CV screening" },
@@ -91,7 +93,7 @@ export function PipelineWorkspace() {
                   </Badge>
                 </div>
                 <div className="space-y-2">
-                  {items.map((c) => (
+                  {items.slice(0, PER_STAGE).map((c) => (
                     <Card key={c.id} className="shadow-card">
                       <CardContent className="space-y-2 p-3">
                         <div className="min-w-0">
@@ -144,6 +146,14 @@ export function PipelineWorkspace() {
                       </CardContent>
                     </Card>
                   ))}
+                  {items.length > PER_STAGE && (
+                    <Button size="sm" variant="outline" className="w-full" asChild>
+                      {/* Every job post's candidates of this stage, in one list. */}
+                      <Link href={`${CANDIDATES}?stage=${stage}`}>
+                        View all {items.length} <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
+                  )}
                   {items.length === 0 && (
                     <div className="text-muted-foreground py-6 text-center text-xs">
                       No candidates
