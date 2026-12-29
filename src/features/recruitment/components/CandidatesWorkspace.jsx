@@ -5,7 +5,8 @@ import { useCallback, useMemo, useState } from "react";
 import { AttachmentChips } from "@/components/common/AttachmentViewer";
 import { attachmentOf, attachmentStore, isImageName, isPdfName } from "@/lib/attachments";
 import { captureFiles } from "@/lib/attachments";
-import Link from "@/lib/router";
+import Link, { useSearchParams } from "@/lib/router";
+import { PIPELINE_STAGES } from "@/features/recruitment/data/recruitment-data";
 import {
   MAIL_VIA,
   SHOW_ATS,
@@ -116,13 +117,17 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
   // Scoped to the entity in view (applicants of every entity were listed and could be shortlisted by any entity).
   const jobs = useScopedJobPosts();
   const all = useScopedApplicants();
-  const [pickedJobId, setJobId] = useState(jobs[0]?.id ?? "all");
+  // "View all" of a pipeline column opens this page on that stage, across every job post.
+  const linkedStage = useSearchParams().get("stage");
+  const [pickedJobId, setJobId] = useState(linkedStage ? "all" : (jobs[0]?.id ?? "all"));
   const jobId = lockedJobId ?? pickedJobId;
   // A job id from another entity (after switching entity) would leave the list empty with no matching option.
   if (!lockedJobId && jobId !== "all" && jobs.length && !jobs.some((j) => j.id === jobId))
     setJobId("all");
   const [q, setQ] = useState("");
-  const [stage, setStage] = useState("all");
+  const [stage, setStage] = useState(
+    !lockedJobId && PIPELINE_STAGES.includes(linkedStage) ? linkedStage : "all",
+  );
   const [cvId, setCvId] = useState(null);
   const [detailsId, setDetailsId] = useState(null);
   const [edit, setEdit] = useState(null);
@@ -270,6 +275,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         {[
           // "all" is the Applied tab: everyone who applied, whatever stage they are in now.
           "all",
+          ...(stage === "Applied" ? ["Applied"] : []),
           NOT_SHORTLISTED,
           "Shortlisted",
           "Interviewing",
@@ -286,7 +292,14 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
             className={stage === s ? "bg-gradient-emerald text-white" : ""}
             onClick={() => setStage(s)}
           >
-            {s === "all" ? "Applied" : s === NOT_SHORTLISTED ? "Not shortlisted" : stageLabel(s)} (
+            {s === "all"
+              ? "Applied"
+              : s === "Applied"
+                ? "Awaiting screening"
+                : s === NOT_SHORTLISTED
+                  ? "Not shortlisted"
+                  : stageLabel(s)}{" "}
+            (
             {counts(s)})
           </Button>
         ))}

@@ -140,7 +140,7 @@ function fieldError(f, v) {
   const s = String(v ?? "").trim();
   if (!s) return null;
   if (f.maxLength && s.length > f.maxLength) return `Must be ${f.maxLength} characters or fewer`;
-  if (f.place && !/^[\p{L}\p{M}][\p{L}\p{M}\d .,'’()/-]*$/u.test(s))
+  if (f.place && (!/\p{L}/u.test(s) || /[<>{}]/.test(s)))
     return "Enter a city or place name";
   if (f.text && !/\p{L}/u.test(s)) return "Enter a valid answer with letters, not only numbers";
   if (f.number) {

@@ -1,7 +1,7 @@
 // Public career page of one job, reached from its apply link — no HRMS login.
 // Left: the job and the text of the job description document HR uploaded. Right: the application form.
 // Always light: it is a standalone page, independent of the workspace theme.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Briefcase,
@@ -37,7 +37,11 @@ import {
   getPublicJob,
   jobIdOfLink,
 } from "@/features/recruitment/integration/careersIntegration";
-import CareersShell, { BAND_BACKGROUND, CareersBand } from "@/features/recruitment/components/CareersShell";
+import LocationSelect from "@/features/recruitment/components/LocationSelect";
+import CareersShell, {
+  BAND_BACKGROUND,
+  CareersBand,
+} from "@/features/recruitment/components/CareersShell";
 import { careersPagePath } from "@/features/recruitment/data/careers_adapter";
 import { cn } from "@/lib/utils";
 
@@ -96,6 +100,8 @@ function CareersApply({ jobId }) {
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [reference, setReference] = useState(null);
+  // Counts "Clear", so the location dropdowns start again.
+  const [round, setRound] = useState(0);
   // The uploaded job description: { blocks } (its text), { url } (a PDF without text) or { failed }; {} while it loads.
   const [jdView, setJdView] = useState({});
   const fileInput = useRef(null);
@@ -135,6 +141,10 @@ function CareersApply({ jobId }) {
     setForm((p) => ({ ...p, [k]: inputChars(k, v) }));
     clearError(k);
   };
+  const setLocation = useCallback((v) => {
+    setForm((p) => ({ ...p, location: v }));
+    setErrors((p) => ({ ...p, location: undefined }));
+  }, []);
   // A field is checked when the candidate leaves it, so a mistake shows before Submit.
   const check = (k) => {
     if (!job) return;
@@ -156,6 +166,7 @@ function CareersApply({ jobId }) {
     setCv(null);
     setErrors({});
     setSubmitError("");
+    setRound((n) => n + 1);
   };
 
   const heading = job ? job.form.title || `Application for ${job.title}` : "";
@@ -314,28 +325,50 @@ function CareersApply({ jobId }) {
 
                     {fields.length > 0 && (
                       <Group title="Professional details">
-                        {fields.map((f) => (
-                          <TextField
-                            key={f.key}
-                            full={!f.number}
-                            name={f.key}
-                            label={f.label}
-                            help={f.help}
-                            long={f.long}
-                            required={job.form.fields[f.key] === "required"}
-                            error={errors[f.key]}
-                            value={f.money ? groupDigits(form[f.key]) : form[f.key]}
-                            onChange={set}
-                            onBlur={() => check(f.key)}
-                            maxLength={f.maxLength}
-                            {...(f.number
-                              ? {
-                                  inputMode: f.whole ? "numeric" : "decimal",
-                                  maxLength: 15,
-                                }
-                              : {})}
-                          />
-                        ))}
+                        {fields.map((f) =>
+                          f.place ? (
+                            <Field
+                              key={f.key}
+                              full
+                              name={f.key}
+                              label={f.label}
+                              required={job.form.fields[f.key] === "required"}
+                              error={errors[f.key]}
+                            >
+                              <LocationSelect
+                                key={round}
+                                id={`apply-${f.key}`}
+                                value={form[f.key]}
+                                onChange={setLocation}
+                                required={job.form.fields[f.key] === "required"}
+                                invalid={Boolean(errors[f.key])}
+                                className={boxOf(errors[f.key])}
+                                maxLength={f.maxLength}
+                              />
+                            </Field>
+                          ) : (
+                            <TextField
+                              key={f.key}
+                              full={!f.number}
+                              name={f.key}
+                              label={f.label}
+                              help={f.help}
+                              long={f.long}
+                              required={job.form.fields[f.key] === "required"}
+                              error={errors[f.key]}
+                              value={f.money ? groupDigits(form[f.key]) : form[f.key]}
+                              onChange={set}
+                              onBlur={() => check(f.key)}
+                              maxLength={f.maxLength}
+                              {...(f.number
+                                ? {
+                                    inputMode: f.whole ? "numeric" : "decimal",
+                                    maxLength: 15,
+                                  }
+                                : {})}
+                            />
+                          ),
+                        )}
                       </Group>
                     )}
 

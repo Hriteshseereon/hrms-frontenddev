@@ -935,10 +935,12 @@ export async function fetchOnboarding(id) {
         };
       }),
     );
+    // Without the branch list the job post's branch is filled in, and HR can change it.
+    const branches = await jobFormOptionsApi.getBranches().then(branchesOf, () => []);
     return {
       name: offer.candidate_name,
       documents: documents.length,
-      prefill: toOnboardingPrefill(offer, job, documents, await offeredPost(offer)),
+      prefill: toOnboardingPrefill(offer, job, documents, await offeredPost(offer), branches),
     };
   } catch (err) {
     if (!err.isAxiosError && err.message) throw err;
