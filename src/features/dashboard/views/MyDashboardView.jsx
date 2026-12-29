@@ -1243,39 +1243,6 @@ function EmpDashboard() {
         </Panel>
       )}
 
-      <div className={rowGrid}>
-        {/* Home card: photo, greeting, name, designation · department, manager and ID pills; a divider; then today's
-            punch status. Soft shadow and no border in light mode; a border in dark mode, where a shadow does not show. */}
-        <Card
-          className={`dark:border-border rounded-[22px] border-transparent shadow-[0_6px_16px_rgba(15,80,60,0.08)] ${upperRight ? "" : "lg:col-span-2"}`}
-        >
-          <CardContent className="space-y-3.5 p-5">
-            <Link href="/emp/profile" className="group flex items-center gap-3">
-              <span className="border-primary/15 shrink-0 rounded-full border-[3px]">
-                <Avatar className="border-card h-14 w-14 border-2">
-                  {photo && <AvatarImage src={photo} alt={name} />}
-                  <AvatarFallback className="bg-muted text-foreground text-lg font-bold">
-                    {initials(name)}
-                  </AvatarFallback>
-                </Avatar>
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-muted-foreground truncate text-[13px]">{greeting()} 👋</p>
-                <h1 className="truncate text-[21px] leading-tight font-extrabold tracking-tight">
-                  {name}
-                </h1>
-                {subtitle && (
-                  <p className="text-muted-foreground line-clamp-2 text-[13px]">{subtitle}</p>
-                )}
-              </div>
-              <span className="bg-muted text-muted-foreground group-hover:text-foreground grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full transition">
-                <ChevronRight className="h-4 w-4" />
-              </span>
-            </Link>
-            {(managerName || employeeCode) && (
-              <div className="flex flex-wrap gap-2">
-                <InfoPill icon={UserRound} label="Manager" value={managerName} />
-                <InfoPill icon={IdCard} label="Employee ID" value={employeeCode} />
       {(actions.length > 0 || attendanceOn) && (
         <div className={rowGrid}>
           {/* Quick actions: tiles in even rows that fill the card, so it has no blank band when its row grows */}
