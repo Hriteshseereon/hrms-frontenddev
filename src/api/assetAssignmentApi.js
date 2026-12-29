@@ -85,6 +85,32 @@ export const assetRegisterApi = {
   /** A damaged asset is fit to use again. */
   repaired: (id) => axios.post(`${REGISTER}/${encodeURIComponent(id)}/repaired`).then(unwrap),
   remove: (id) => axios.delete(`${REGISTER}/${encodeURIComponent(id)}`),
+  /** { estimated_cost?, cost?, purchase_date?, vendor?, invoice_no? }: only what is sent changes. */
+  update: (id, payload) => axios.patch(`${REGISTER}/${encodeURIComponent(id)}`, payload).then(unwrap),
+  /** Attach bills (PDF / image, 5 MB each, 5 per asset). */
+  uploadBills: (id, files) => {
+    const form = new FormData();
+    files.forEach((file) => form.append("files", file));
+    return axios.post(`${REGISTER}/${encodeURIComponent(id)}/bills`, form).then(unwrap);
+  },
+  removeBill: (id, index) =>
+    axios.delete(`${REGISTER}/${encodeURIComponent(id)}/bills/${index}`).then(unwrap),
+  /** Opens a bill in a new tab (read through the API: the storage address is private). */
+  openBill: async (id, index) => {
+    const tab = window.open("", "_blank"); // opened now, while the click still allows it
+    try {
+      const res = await axios.get(`${REGISTER}/${encodeURIComponent(id)}/bills/${index}`, {
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(res.data);
+      if (tab) tab.location.href = url;
+      else window.open(url, "_blank");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      throw err;
+    }
+  },
 };
 
 export default assetAssignmentApi;

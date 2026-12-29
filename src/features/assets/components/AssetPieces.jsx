@@ -73,6 +73,7 @@ import {
 } from "@/features/assets/data/asset-data";
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
 import { useAssetIdentityCheck } from "@/features/assets/data/useAssetIdentityCheck";
+import { AssetCostFields, billError, blankCost, costPayload } from "@/features/assets/components/AssetCost";
 import { apiErrorMessage } from "@/features/assets/data/assetMasterAdapter";
 import {
   AssignAssetFields,
@@ -147,6 +148,7 @@ export function NewAssetForm({ orgId, existing, onDone }) {
     notes: "",
   });
   const set = (p) => setF((v) => ({ ...v, ...p }));
+  const [costs, setCosts] = useState(blankCost);
   const type = master.find((t) => t.name === f.type);
   // The master types arrive after the form opens: keep the chosen type if it is one of them.
   useEffect(() => {
@@ -197,6 +199,7 @@ export function NewAssetForm({ orgId, existing, onDone }) {
     // f.vendor.trim() &&   (Procurement & warranty is hidden)
     // Number(f.cost) > 0 &&
     (!type?.requiresSerial || f.serial.trim()) &&
+    !billError(costs.bills) &&
     (!assignee.employee || type?.serverId)
   );
 
@@ -206,16 +209,13 @@ export function NewAssetForm({ orgId, existing, onDone }) {
     try {
       const saved = await assetRegisterApi.create({
         asset_type_id: type.serverId,
+        ...costPayload(costs),
         tag: f.tag.trim(),
         name: f.name.trim(),
         category: f.kind,
         serial_number: f.serial.trim() || null,
         model: f.model.trim() || null,
         specifications: f.specifications.trim() || null,
-        purchase_date: f.purchaseDate || null,
-        vendor: f.vendor.trim() || null,
-        invoice_no: f.invoiceNo.trim() || null,
-        cost: Number(f.cost) || 0,
         warranty_till: f.warrantyTill || null,
         condition: f.condition,
         location: f.location || null,
@@ -239,6 +239,14 @@ export function NewAssetForm({ orgId, existing, onDone }) {
           ? `${saved.tag} added · ${saved.assignment.request_no} sent for first approval`
           : `${saved.tag} added to the register`,
       );
+      // The asset is in even if its bill fails: it can be attached from Master Data → Assets.
+      if (costs.bills.length) {
+        try {
+          await assetRegisterApi.uploadBills(saved.id, costs.bills);
+        } catch (e) {
+          toast.error(apiErrorMessage(e, "The asset was added, but its bill was not attached."));
+        }
+      }
       onDone(saved.id);
     } catch (e) {
       toast.error(apiErrorMessage(e, "Could not add the asset."));
@@ -401,6 +409,13 @@ export function NewAssetForm({ orgId, existing, onDone }) {
             />
           </Field>
         </div>
+
+        {/* Cost and bill are optional; bills are kept by the server, so only when signed in. */}
+        {assigning.signedIn && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <AssetCostFields value={costs} onChange={setCosts} />
+          </div>
+        )}
 
         {/* Procurement & warranty: hidden for now. To bring it back, remove this comment, restore the vendor and
             cost checks in `valid`, and renumber the sections. */}
