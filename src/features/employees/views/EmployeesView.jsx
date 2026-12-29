@@ -1978,6 +1978,11 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
   const [hodId, setHodId] = useState(employee?.hod_id ?? restored.hodId ?? "");
   const [shiftId, setShiftId] = useState(employee?.shift_id ?? restored.shiftId ?? "");
 
+  // ...and the branch of the offer, with its company. It opens up only if that branch is no longer listed.
+  const offeredBranch =
+    !isEdit &&
+    Boolean(init.lockedBranch && selectedBranchId) &&
+    (loadingScope || backendBranches.some((b) => b.id === selectedBranchId));
   const companyScope = isSuperAdmin ? selectedCompanyId : sessionCompanyId;
   const {
     departments,
@@ -2887,13 +2892,13 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
           </div>
         )}
         <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col overflow-hidden">
-          <div className="bg-muted/30 overflow-x-auto border-b px-6 pt-4">
+          <div className="bg-muted/30 shrink-0 overflow-x-auto overflow-y-hidden border-b px-6 py-2">
             <TabsList className="inline-flex h-auto w-max flex-nowrap gap-1 bg-transparent p-0">
               {tabs.map((t) => (
                 <TabsTrigger
                   key={t.id}
                   value={t.id}
-                  className="data-[state=active]:border-primary gap-2 rounded-md data-[state=active]:border-b-2 data-[state=active]:bg-white data-[state=active]:shadow-sm"
+                  className="data-[state=active]:border-primary data-[state=active]:bg-primary/15 data-[state=active]:text-primary gap-2 rounded-md border border-transparent py-2 data-[state=active]:shadow-none"
                 >
                   <t.icon className="h-4 w-4" /> {t.label}
                 </TabsTrigger>
@@ -2901,7 +2906,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
             </TabsList>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
             {/* Personal */}
             <TabsContent
               value="personal"
@@ -3591,11 +3596,12 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
               />
 
               {/* Placement scope */}
-              <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 dark:border-emerald-950 dark:bg-emerald-950/20">
+              <div className="space-y-3 border-border bg-muted/30 rounded-xl border p-4">
                 {isSuperAdmin && (
                   <FieldRow>
                     <Field label="Company Placement">
                       <Select
+                        disabled={offeredBranch}
                         value={placementMode}
                         onValueChange={(val) => {
                           setPlacementMode(val);
@@ -3618,6 +3624,7 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                     {placementMode === "company" && (
                       <Field label="Company" required>
                         <Select
+                          disabled={offeredBranch}
                           value={selectedCompanyId}
                           onValueChange={(val) => {
                             setSelectedCompanyId(val);
@@ -3644,9 +3651,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
 
                 {isSuperAdmin && placementMode === "company" && (
                   <FieldRow>
-                    <Field label="Branch (Optional)">
+                    <Field label={offeredBranch ? "Branch (As offered)" : "Branch (Optional)"}>
                       <Select
-                        disabled={!selectedCompanyId || backendBranches.length === 0}
+                        disabled={offeredBranch || !selectedCompanyId || backendBranches.length === 0}
                         value={selectedBranchId || "none"}
                         onValueChange={(val) => setSelectedBranchId(val === "none" ? "" : val)}
                       >
@@ -3684,8 +3691,9 @@ function AddEmployeeDialog({ onClose, onCreated, employee, prefill, onStartOver 
                       />
                     </Field>
 
-                    <Field label="Branch (Optional)">
+                    <Field label={offeredBranch ? "Branch (As offered)" : "Branch (Optional)"}>
                       <Select
+                        disabled={offeredBranch}
                         value={selectedBranchId || "none"}
                         onValueChange={(val) => setSelectedBranchId(val === "none" ? "" : val)}
                       >
