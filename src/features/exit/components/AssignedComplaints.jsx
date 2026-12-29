@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { GrievanceDetail, GrievanceTable } from "@/features/exit/components/GrievancePieces";
 import { grievanceApi, getErrorMessage } from "@/api/grievanceApi";
 
@@ -39,13 +39,13 @@ export function AssignedComplaints() {
   return (
     <>
       <GrievanceTable rows={rows} onOpen={setOpenId} />
-      <Sheet open={!!item} onOpenChange={(o) => !o && setOpenId(null)}>
-        <SheetContent side="right" className="w-full overflow-y-auto p-6 sm:max-w-2xl">
+      <Dialog open={!!item} onOpenChange={(o) => !o && setOpenId(null)}>
+        <DialogContent aria-describedby={undefined} className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl">
           {item && (
             <>
-              <SheetHeader className="border-border border-b pb-3">
-                <SheetTitle className="text-lg font-bold">{item.subject}</SheetTitle>
-              </SheetHeader>
+              <DialogHeader className="border-border border-b pb-3">
+                <DialogTitle className="text-lg font-bold">{item.subject}</DialogTitle>
+              </DialogHeader>
               <div className="pt-4">
                 <GrievanceDetail
                   key={item.id}
@@ -59,8 +59,8 @@ export function AssignedComplaints() {
               </div>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

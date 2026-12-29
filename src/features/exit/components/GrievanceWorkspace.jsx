@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   Dialog,
   DialogContent,
@@ -389,14 +388,14 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
         </CardContent>
       </Card>}
 
-      {/* 7. Grievance Detail Sheet */}
-      <Sheet open={!!openItem} onOpenChange={(o) => !o && setOpenId(null)}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl p-6">
+      {/* 7. Grievance Detail Modal */}
+      <Dialog open={!!openItem} onOpenChange={(o) => !o && setOpenId(null)}>
+        <DialogContent aria-describedby={undefined} className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl">
           {openItem && (
             <>
-              <SheetHeader className="border-b border-border pb-3">
-                <SheetTitle className="text-lg font-bold">{openItem.subject}</SheetTitle>
-              </SheetHeader>
+              <DialogHeader className="border-b border-border pb-3">
+                <DialogTitle className="text-lg font-bold">{openItem.subject}</DialogTitle>
+              </DialogHeader>
               <div className="pt-4">
                 <GrievanceDetail
                   key={openItem.id}
@@ -412,8 +411,8 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
               </div>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {/* 8. Log On Behalf Dialog */}
       <Dialog open={raise} onOpenChange={setRaise}>

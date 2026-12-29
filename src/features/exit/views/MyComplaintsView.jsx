@@ -44,7 +44,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { captureFiles } from "@/lib/attachments";
 import { useSearch } from "@/lib/navigation";
@@ -562,7 +561,7 @@ export default function MyComplaintsView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Category */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Category *</Label>
+                <Label className="text-xs font-semibold">Category <span className="text-destructive">*</span></Label>
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
@@ -579,7 +578,7 @@ export default function MyComplaintsView() {
 
               {/* Severity */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Severity *</Label>
+                <Label className="text-xs font-semibold">Severity <span className="text-destructive">*</span></Label>
                 <Select value={severity} onValueChange={setSeverity}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
@@ -625,7 +624,7 @@ export default function MyComplaintsView() {
 
             {/* Subject */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Subject *</Label>
+              <Label className="text-xs font-semibold">Subject <span className="text-destructive">*</span></Label>
               <Input
                 value={subject}
                 maxLength={150}
@@ -638,7 +637,7 @@ export default function MyComplaintsView() {
 
             {/* Description */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Detailed Description *</Label>
+              <Label className="text-xs font-semibold">Detailed Description <span className="text-destructive">*</span></Label>
               <Textarea
                 rows={4}
                 value={description}
@@ -716,12 +715,12 @@ export default function MyComplaintsView() {
         </DialogContent>
       </Dialog>
 
-      {/* 5. Detail Sheet (Drawer) */}
-      <Sheet open={!!selectedId} onOpenChange={(o) => !o && setSelectedId(null)}>
-        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-6 space-y-6">
+      {/* 5. Detail Modal */}
+      <Dialog open={!!selectedId} onOpenChange={(o) => !o && setSelectedId(null)}>
+        <DialogContent aria-describedby={undefined} className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl space-y-6">
           {detailData && (
             <>
-              <SheetHeader className="space-y-2 border-b border-border pb-4">
+              <DialogHeader className="space-y-2 border-b border-border pb-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold text-muted-foreground">
                     {detailData.code || detailData.id}
@@ -740,16 +739,16 @@ export default function MyComplaintsView() {
                     )}
                   </div>
                 </div>
-                <SheetTitle className="text-xl font-bold leading-tight">
+                <DialogTitle className="text-xl font-bold leading-tight">
                   {detailData.subject}
-                </SheetTitle>
+                </DialogTitle>
                 <div className="text-xs text-muted-foreground">
                   Raised on {detailData.raisedOn || detailData.raised_on} · Handled by{" "}
                   <b className="text-foreground">
                     {live && !detailData.assignedToId ? "Company admin" : detailData.owner}
                   </b>
                 </div>
-              </SheetHeader>
+              </DialogHeader>
 
               {/* SLA Deadline Tracker */}
               <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-muted/40 border border-border text-xs">
@@ -1011,8 +1010,8 @@ export default function MyComplaintsView() {
               )}
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {/* 6. Accept & Close CSAT Dialog */}
       <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
@@ -1092,7 +1091,7 @@ export default function MyComplaintsView() {
 
           <div className="space-y-3 py-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">What is still not resolved? *</Label>
+              <Label className="text-xs">What is still not resolved? <span className="text-destructive">*</span></Label>
               <Textarea
                 rows={4}
                 value={appealReason}

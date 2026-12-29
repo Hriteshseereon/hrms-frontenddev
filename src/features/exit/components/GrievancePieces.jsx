@@ -66,13 +66,13 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
     <div className="space-y-3">
       {onBehalf && (
         <div className="space-y-1">
-          <Label className="text-xs">Complainant *</Label>
+          <Label className="text-xs">Complainant <span className="text-destructive">*</span></Label>
           <Picker value={complainantId} onChange={(id) => setComplainantId(id)} />
         </div>
       )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="space-y-1">
-          <Label className="text-xs">Category</Label>
+          <Label className="text-xs">Category <span className="text-destructive">*</span></Label>
           <Select value={category} onValueChange={(v) => setCategory(v)}>
             <SelectTrigger>
               <SelectValue />
@@ -87,7 +87,7 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
           </Select>
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Severity</Label>
+          <Label className="text-xs">Severity <span className="text-destructive">*</span></Label>
           <Select value={severity} onValueChange={(v) => setSeverity(v)}>
             <SelectTrigger>
               <SelectValue />
@@ -117,11 +117,11 @@ export function RaiseGrievanceForm({ onDone, onBehalf }) {
           "POSH cases are seen only by the person handling them and the company admin, never by the reporting manager."}
       </div>
       <div className="space-y-1">
-        <Label className="text-xs">Subject</Label>
+        <Label className="text-xs">Subject <span className="text-destructive">*</span></Label>
         <Input value={subject} maxLength={150} onChange={(e) => setSubject(e.target.value)} />
       </div>
       <div className="space-y-1">
-        <Label className="text-xs">Description</Label>
+        <Label className="text-xs">Description <span className="text-destructive">*</span></Label>
         <Textarea
           rows={4}
           value={description}
@@ -583,7 +583,7 @@ export function GrievanceDetail({ g: row, mode, onRefresh: onChanged, canEdit = 
                 <div className="font-semibold text-xs text-foreground">Record Final Resolution</div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
-                    <Label className="text-xs">Resolution Findings *</Label>
+                    <Label className="text-xs">Resolution Findings <span className="text-destructive">*</span></Label>
                     <Textarea
                       rows={2}
                       value={resolution}
