@@ -267,7 +267,7 @@ export function TourMoneyDialog({ row, action, onClose, onDone }) {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {["Bank transfer", "Cash", "Petty cash"].map((m) => (
+                      {["Bank transfer", "Cash"].map((m) => (
                         <SelectItem key={m} value={m}>
                           {m}
                         </SelectItem>

@@ -53,6 +53,8 @@ import {
   costPayload,
   hasCost,
   money,
+  costOf,
+  useSavedBills,
 } from "@/features/assets/components/AssetCost";
 
 const blank = () => ({
@@ -79,6 +81,11 @@ export function AssetMasterTab({ screen } = {}) {
   const [kinds, setKinds] = useState(ASSET_KINDS);
   const assets = useAssets();
   const [edit, setEdit] = useState(null);
+  const [editedAsset, setEditedAsset] = useState(null); // set when the edit was opened from an asset's row
+  const closeEdit = () => {
+    setEdit(null);
+    setEditedAsset(null);
+  };
   const [view, setView] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [viewAsset, setViewAsset] = useState(null);
@@ -121,8 +128,9 @@ export function AssetMasterTab({ screen } = {}) {
     };
   }, [orgId]);
 
-  // Saves the type (when new or changed; `existing` is the one it updates) and/or one asset of it.
-  const handleSave = async ({ existing, typePayload, asset, bills }) => {
+  // Saves the type (when new or changed; `existing` is the one it updates) and/or one asset of it: a new one
+  // (`asset`), or the cost of one already there (`edited`).
+  const handleSave = async ({ existing, typePayload, asset, edited, bills }) => {
     let created = false;
     try {
       let id = existing?.id;
@@ -134,13 +142,16 @@ export function AssetMasterTab({ screen } = {}) {
         }
       }
       const saved = asset && (await assetRegisterApi.create({ ...asset, asset_type_id: id }));
-      toast.success(asset ? `${asset.tag} added` : existing ? "Asset type updated" : "Asset type added");
+      if (edited?.cost) await assetRegisterApi.update(edited.id, edited.cost);
+      const done = edited ? `${edited.tag} updated` : existing ? "Asset type updated" : "Asset type added";
+      toast.success(asset ? `${asset.tag} added` : done);
       // The asset is in even if its bill fails: it can be attached again from "Cost & bill".
-      if (saved && bills?.length) {
+      const billsOf = saved?.id ?? edited?.id;
+      if (billsOf && bills?.length) {
         try {
-          await assetRegisterApi.uploadBills(saved.id, bills);
+          await assetRegisterApi.uploadBills(billsOf, bills);
         } catch (error) {
-          toast.error(apiErrorMessage(error, "The asset was added, but its bill was not attached."));
+          toast.error(apiErrorMessage(error, "The asset was saved, but its bill was not attached."));
         }
       }
       await reload();
@@ -309,8 +320,7 @@ export function AssetMasterTab({ screen } = {}) {
                   "Checklist",
                   "Accessories",
                   "Notes",
-                  "Estimated cost",
-                  "Actual cost",
+                  "Cost",
                   "Bill",
                   "Holder",
                   "Status",
@@ -333,7 +343,14 @@ export function AssetMasterTab({ screen } = {}) {
                       type={r}
                       onView={setViewAsset}
                       onRepaired={gate.can("Edit") ? markRepaired : undefined}
-                      onEdit={gate.can("Edit") ? () => setEdit(r) : undefined}
+                      onEdit={
+                        gate.can("Edit")
+                          ? (a) => {
+                              setEditedAsset(a);
+                              setEdit(r);
+                            }
+                          : undefined
+                      }
                       onDelete={gate.can("Delete") ? setAssetToDelete : undefined}
                       onCost={gate.can("Edit") ? setCostAsset : undefined}
                     />
@@ -363,8 +380,7 @@ export function AssetMasterTab({ screen } = {}) {
                   <td className="py-2.5 pr-3 text-xs">{r.defaultReturnDays ? `${r.defaultReturnDays} days` : "Until separation"}</td>
                   <td className="py-2.5 pr-3 text-xs">{r.checklist.length} items</td>
                   <td className="py-2.5 pr-3 text-xs">{r.accessories.join(", ") || "—"}</td>
-                  {/* estimated cost, actual cost, bill, holder */}
-                  <Text />
+                  {/* cost, bill, holder */}
                   <Text />
                   <Text />
                   <Text />
@@ -422,7 +438,7 @@ export function AssetMasterTab({ screen } = {}) {
         {register.error && <p className="text-destructive mt-2 text-xs">{register.error}</p>}
       </CardContent>
 
-      <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
+      <Dialog open={!!edit} onOpenChange={(o) => !o && closeEdit()}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
           {edit && (
             <TypeForm
@@ -430,8 +446,10 @@ export function AssetMasterTab({ screen } = {}) {
               all={rows}
               kinds={kinds}
               canAddAsset={signedIn}
+              asset={editedAsset}
+              onBillsChanged={register.reload}
               onSave={handleSave}
-              onDone={() => setEdit(null)}
+              onDone={closeEdit}
             />
           )}
         </DialogContent>
@@ -460,8 +478,7 @@ export function AssetMasterTab({ screen } = {}) {
                   ["Custodian department", viewAsset.custodianDept ?? "—"],
                   ["Accessories", viewAsset.accessories.join(", ") || "—"],
                   ["Notes", viewAsset.notes ?? "—"],
-                  ["Estimated cost", money(viewAsset.estimatedCost)],
-                  ["Actual cost", money(viewAsset.cost)],
+                  ["Cost", money(viewAsset.cost || viewAsset.estimatedCost)],
                   ["Purchase date", viewAsset.purchaseDate ?? "—"],
                   ["Vendor", viewAsset.vendor],
                   ["Invoice number", viewAsset.invoiceNo ?? "—"],
@@ -576,7 +593,7 @@ function Text({ value }) {
   );
 }
 
-/** One row per asset. `onEdit` edits the settings of its type. */
+/** One row per asset. `onEdit` edits the asset's cost and bills, with the settings of its type. */
 function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired, onCost }) {
   return assets.map((a) => (
     <tr
@@ -606,8 +623,7 @@ function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired, onCost 
       <Text value={type && `${type.checklist.length} items`} />
       <Text value={a.accessories.join(", ")} />
       <Text value={a.notes} />
-      <Text value={a.estimatedCost ? money(a.estimatedCost) : ""} />
-      <Text value={a.cost ? money(a.cost) : ""} />
+      <Text value={a.cost || a.estimatedCost ? money(a.cost || a.estimatedCost) : ""} />
       <td className="py-2.5 pr-4" onClick={(e) => e.stopPropagation()}>
         <AssetBills asset={a} compact />
       </td>
@@ -643,8 +659,8 @@ function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired, onCost 
               size="icon"
               variant="ghost"
               className="h-8 w-8"
-              title="Edit type settings"
-              onClick={onEdit}
+              title="Edit asset"
+              onClick={() => onEdit(a)}
             >
               <Pencil className="h-4 w-4" />
             </Button>
@@ -675,8 +691,11 @@ const typeFields = (r) =>
   ]);
 const blankAsset = () => ({ tag: "", name: "", model: "", serial: "", specifications: "", notes: "" });
 
-/** Edits a type; or, adding, takes the type and one asset of it in the same form. */
-function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
+/**
+ * Edits a type (with `asset`, also that asset's cost and bills); or, adding, takes the type and one asset of it in
+ * the same form.
+ */
+function TypeForm({ existing, all, kinds, canAddAsset, asset, onBillsChanged, onSave, onDone }) {
   const assets = useAssets();
   const [f, setF] = useState(existing ? { ...existing } : blank());
   const [checklist, setChecklist] = useState(f.checklist.join("\n"));
@@ -685,7 +704,8 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
   const set = (p) => setF((v) => ({ ...v, ...p }));
   const [item, setItem] = useState(blankAsset);
   const setAsset = (p) => setItem((v) => ({ ...v, ...p }));
-  const [cost, setCost] = useState(blankCost);
+  const [cost, setCost] = useState(() => (asset ? costOf(asset) : blankCost()));
+  const [savedBills, removeBill] = useSavedBills(asset, onBillsChanged);
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   // Adding, with the code and name of a type that is already there: the asset goes under that type.
   const match = existing ? undefined : all.find((r) => same(r.code, f.code) && same(r.name, f.name));
@@ -732,7 +752,8 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
     f.usefulLifeYears >= 1 &&
     f.depreciationPct >= 0 &&
     f.depreciationPct <= 100;
-  const valid = typeValid && assetValid && (!match || hasAsset || !showAsset);
+  const valid =
+    typeValid && assetValid && (!match || hasAsset || !showAsset) && !(asset && billError(cost.bills, savedBills.length));
 
   const submit = async () => {
     setSaving(true);
@@ -749,9 +770,14 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
         .map((s) => s.trim())
         .filter(Boolean),
     };
+    const current = existing ?? match;
+    // against what is stored, so that saving turns an older estimate-only cost into the cost
+    const stored = asset && { ...costPayload(costOf(asset)), cost: asset.cost || 0, estimated_cost: asset.estimatedCost || 0 };
+    const costChanged = asset && JSON.stringify(costPayload(cost)) !== JSON.stringify(stored);
     const ok = await onSave({
-      existing: existing ?? match,
-      typePayload: match && typeFields(match) === typeFields(payload) ? null : payload,
+      existing: current,
+      typePayload: current && typeFields(current) === typeFields(payload) ? null : payload,
+      edited: asset ? { id: asset.id, tag: asset.tag, cost: costChanged ? costPayload(cost) : null } : null,
       asset: hasAsset
         ? {
             tag: item.tag.trim(),
@@ -767,7 +793,7 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
             ...costPayload(cost),
           }
         : null,
-      bills: hasAsset ? cost.bills : [],
+      bills: hasAsset || asset ? cost.bills : [],
     });
     setSaving(false);
     if (ok) return onDone();
@@ -776,9 +802,13 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{existing ? `Edit ${existing.name}` : "Add asset"}</DialogTitle>
+        <DialogTitle>
+          {asset ? `Edit ${asset.tag} · ${asset.name}` : existing ? `Edit ${existing.name}` : "Add asset"}
+        </DialogTitle>
         <DialogDescription>
-          {existing
+          {asset
+            ? `The type settings apply to every ${existing.name}; Cost & bill, at the bottom, is for ${asset.tag} only.`
+            : existing
             ? "Rules here drive the Asset Lifecycle screens — the register, issue form and return check."
             : "The asset type and the details of the asset, in one form."}
         </DialogDescription>
@@ -924,6 +954,16 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
             <Textarea rows={2} value={item.notes} onChange={(e) => setAsset({ notes: e.target.value })} />
           </Field>
           <AssetCostFields value={cost} onChange={setCost} />
+        </div>
+      )}
+      {asset && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <AssetCostFields value={cost} onChange={setCost} already={savedBills.length} />
+          {savedBills.length > 0 && (
+            <div className="sm:col-span-2">
+              <AssetBills asset={{ ...asset, bills: savedBills }} onRemove={removeBill} />
+            </div>
+          )}
         </div>
       )}
       {(clash || renameBlocked) && (
