@@ -14,6 +14,8 @@ import {
 } from "@/features/attendance/components/AttendanceReportApiTabs";
 import { AttendanceSheetUploadTab } from "@/features/attendance/components/AttendanceSheetUploadTab";
 import { EmployeeAttendanceTab } from "@/features/attendance/components/EmployeeAttendanceTab";
+import { RegularisationApprovals } from "@/features/attendance/components/RegularisationPieces";
+import { useSearchParams } from "@/lib/router";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { useScreenAccess, useVisibleTabs } from "@/features/auth/data/module-access";
 
@@ -26,6 +28,9 @@ const ATTENDANCE_TABS = [
   // { value: "hours", label: "Work Hours & Overtime", screen: "attendance.daily.work-hours-overtime" },
   // { value: "wages", label: "Daily Wages", screen: "attendance.daily.daily-wages" },
   { value: "payroll-lock", label: " Attendance Lock", screen: "attendance.daily.attendance-payroll-lock" },
+  // employees' regularisation requests in the admin's scope: admins approve here (a flow step with no role, a
+  // manager who is away); the alerts bell opens it with ?tab=regularisation
+  { value: "regularisation", label: "Regularisation", screen: "attendance.daily.attendance-regularisation" },
   // { value: "workorders", label: "Work Orders", screen: "attendance.daily.attendance-work-orders" },
 ];
 
@@ -36,8 +41,12 @@ function AttendancePage() {
   const tabs = useVisibleTabs(ATTENDANCE_TABS);
   // Punch corrections on the register are an Edit grant on the Attendance screen.
   const canCorrectPunches = useScreenAccess("attendance.daily.attendance-log").can("Edit");
-  const [selectedTab, setActiveTab] = useState(tabs.first ?? "log");
+  const wantedTab = useSearchParams().get("tab");
+  const [selectedTab, setActiveTab] = useState(wantedTab ?? tabs.first ?? "log");
   const activeTab = tabs.pick(selectedTab) ?? "log";
+  useEffect(() => {
+    if (wantedTab) setActiveTab(wantedTab);
+  }, [wantedTab]);
   useEffect(() => {
     if (tabs.first && selectedTab !== activeTab) setActiveTab(activeTab);
   }, [selectedTab, activeTab, tabs.first]);
@@ -49,6 +58,7 @@ function AttendancePage() {
     hours: apiSession ? <WorkHoursApiTab /> : <WorkHoursTab />,
     wages: <DailyWagesTab />,
     "payroll-lock": <AttendancePayrollLockTab />,
+    regularisation: <RegularisationApprovals isHr />,
     workorders: <WorkOrdersTab />,
   };
 

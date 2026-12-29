@@ -30,6 +30,10 @@ const NOTIFICATIONS_KEY = ["my-notifications"];
 function alertHref(refType, orgPortal, isEmployee) {
   if (refType === "attendance_regularisation" || refType === "attendance_record")
     return orgPortal ? "/org/attendance" : "/emp/attendance";
+function alertHref(refType, orgPortal) {
+  if (refType === "attendance_regularisation")
+    return orgPortal ? "/org/attendance?tab=regularisation" : "/emp/attendance";
+  if (refType === "attendance_record") return orgPortal ? "/org/attendance" : "/emp/attendance";
   if (refType === "promotion" && !orgPortal) return "/emp/movements";
   if (refType === "grievance_assigned")
     // An HR Manager is an EMPLOYEE login who also opens /org pages: their complaints are always in My Space, while

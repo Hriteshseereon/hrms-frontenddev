@@ -102,8 +102,10 @@ import {
 } from "@/features/payroll/components/PolicyTabs";
 import { PayrollFlowTab } from "@/features/payroll/components/PayrollFlowTab";
 import { LeaveFlowTab } from "@/features/leave/components/LeaveFlowTab";
+import { RegularisationFlowTab } from "@/features/attendance/components/RegularisationFlowTab";
 import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
 import { CareerExitFlowTab } from "@/features/exit/components/CareerExitFlowTab";
+import { ReimbursementFlowTab } from "@/features/finance/components/ReimbursementFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1867,6 +1869,11 @@ const GROUPS = [
         label: "Holiday calendars (3 types)",
         icon: CalendarDays,
       },
+      {
+        key: "regflow",
+        label: "Regularisation approval flow — steps by role",
+        icon: GitBranch,
+      },
     ],
   },
   {
@@ -1923,6 +1930,11 @@ const GROUPS = [
         label: "Payroll flow — steps by role",
         icon: GitBranch,
         perm: "payroll.manage",
+      },
+      {
+        key: "reimbursementflow",
+        label: "Reimbursement approval flow — 2 steps",
+        icon: GitBranch,
       },
       // HIDDEN (go-live): Insurance & benefit plans
       // { key: "insurance", label: "Insurance & benefit plans", icon: ShieldPlus },
@@ -2176,7 +2188,7 @@ function Masters() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[290px_1fr]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[250px_1fr]">
         <Card className="shadow-card lg:sticky lg:top-4">
           <CardContent className="scroll-blend [--scroll-surface:var(--card)] max-h-[calc(100vh-8rem)] space-y-4 overflow-y-auto p-3">
             {visible.map((g) => (
@@ -2442,6 +2454,8 @@ function Masters() {
 
           {tab === "timesheet" && <TimesheetFormatsTab />}
 
+          {tab === "regflow" && <RegularisationFlowTab />}
+
           {tab === "holidays" && <LeaveMasterTab section="holidays" />}
           {tab === "leavemaster" && <LeaveMasterTab section="leave" />}
           {tab === "leaveflow" && <LeaveFlowTab />}
@@ -2503,6 +2517,7 @@ function Masters() {
           {tab === "assetmaster" && <AssetMasterTab />}
 
           {tab === "assetflow" && <AssetAssignFlowTab />}
+          {tab === "reimbursementflow" && <ReimbursementFlowTab />}
 
           {tab === "careerexitflow" && <CareerExitFlowTab />}
 
