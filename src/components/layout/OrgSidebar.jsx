@@ -200,6 +200,7 @@ export const ORG_NAV_GROUPS = [
         ],
       },
       { to: "/org/claims", label: "Claims & Insurance", icon: ReceiptText },
+      { to: "/org/expenses", label: "Expenses", icon: IndianRupee },
       // { to: "/org/expenditure", label: "Expenditure Booking", icon: IndianRupee },
       // { to: "/org/tax", label: "Proof of Investment", icon: FileBadge },
       // { to: "/org/compliance", label: "Statutory Compliance", icon: ShieldCheck },

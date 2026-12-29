@@ -675,6 +675,7 @@ const FINANCE = [
   "/org/tax",
   "/org/claims",
   "/org/claims/requests",
+  "/org/expenses",
   "/org/expenditure",
   "/org/reports",
   "/org/compliance",

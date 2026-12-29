@@ -4,7 +4,7 @@
 // both; an asset whose type code and name already exist goes under that type. The table has one row per asset (a type
 // without any asset gets its own row).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Boxes, Plus, Pencil, Trash2, Download, Eye } from "lucide-react";
+import { Boxes, Plus, Pencil, Trash2, Download, Eye, IndianRupee } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,16 @@ import { useAssetIdentityCheck } from "@/features/assets/data/useAssetIdentityCh
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
 import { useAssetRegister } from "@/features/assets/data/useAssetRegister";
 import { useSessionStore } from "@/features/auth/data/session-store";
+import {
+  AssetBills,
+  AssetCostDialog,
+  AssetCostFields,
+  billError,
+  blankCost,
+  costPayload,
+  hasCost,
+  money,
+} from "@/features/assets/components/AssetCost";
 
 const blank = () => ({
   code: "",
@@ -73,6 +83,7 @@ export function AssetMasterTab({ screen } = {}) {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [viewAsset, setViewAsset] = useState(null);
   const [assetToDelete, setAssetToDelete] = useState(null);
+  const [costAsset, setCostAsset] = useState(null);
   const signedIn = useSessionStore((s) => s.isAuthenticated);
   const register = useAssetRegister(signedIn, "");
   // The assets listed under the type, or the server's count (it also sees other branches) when that is higher.
@@ -111,7 +122,7 @@ export function AssetMasterTab({ screen } = {}) {
   }, [orgId]);
 
   // Saves the type (when new or changed; `existing` is the one it updates) and/or one asset of it.
-  const handleSave = async ({ existing, typePayload, asset }) => {
+  const handleSave = async ({ existing, typePayload, asset, bills }) => {
     let created = false;
     try {
       let id = existing?.id;
@@ -122,8 +133,16 @@ export function AssetMasterTab({ screen } = {}) {
           created = true;
         }
       }
-      if (asset) await assetRegisterApi.create({ ...asset, asset_type_id: id });
+      const saved = asset && (await assetRegisterApi.create({ ...asset, asset_type_id: id }));
       toast.success(asset ? `${asset.tag} added` : existing ? "Asset type updated" : "Asset type added");
+      // The asset is in even if its bill fails: it can be attached again from "Cost & bill".
+      if (saved && bills?.length) {
+        try {
+          await assetRegisterApi.uploadBills(saved.id, bills);
+        } catch (error) {
+          toast.error(apiErrorMessage(error, "The asset was added, but its bill was not attached."));
+        }
+      }
       await reload();
       register.reload();
       return true;
@@ -290,6 +309,9 @@ export function AssetMasterTab({ screen } = {}) {
                   "Checklist",
                   "Accessories",
                   "Notes",
+                  "Estimated cost",
+                  "Actual cost",
+                  "Bill",
                   "Holder",
                   "Status",
                   "",
@@ -313,6 +335,7 @@ export function AssetMasterTab({ screen } = {}) {
                       onRepaired={gate.can("Edit") ? markRepaired : undefined}
                       onEdit={gate.can("Edit") ? () => setEdit(r) : undefined}
                       onDelete={gate.can("Delete") ? setAssetToDelete : undefined}
+                      onCost={gate.can("Edit") ? setCostAsset : undefined}
                     />
                   );
                 return (
@@ -340,6 +363,9 @@ export function AssetMasterTab({ screen } = {}) {
                   <td className="py-2.5 pr-3 text-xs">{r.defaultReturnDays ? `${r.defaultReturnDays} days` : "Until separation"}</td>
                   <td className="py-2.5 pr-3 text-xs">{r.checklist.length} items</td>
                   <td className="py-2.5 pr-3 text-xs">{r.accessories.join(", ") || "—"}</td>
+                  {/* estimated cost, actual cost, bill, holder */}
+                  <Text />
+                  <Text />
                   <Text />
                   <Text />
                   <td className="py-2.5 pr-3" onClick={(e) => e.stopPropagation()}>
@@ -388,6 +414,7 @@ export function AssetMasterTab({ screen } = {}) {
                 onView={setViewAsset}
                 onRepaired={gate.can("Edit") ? markRepaired : undefined}
                 onDelete={gate.can("Delete") ? setAssetToDelete : undefined}
+                onCost={gate.can("Edit") ? setCostAsset : undefined}
               />
             </tbody>
           </table>
@@ -429,17 +456,40 @@ export function AssetMasterTab({ screen } = {}) {
                   ["Model / variant", viewAsset.model ?? "—"],
                   ["Status", statusOf(viewAsset)],
                   ["Holder", viewAsset.holderId ?? "—"],
-                  ["Added on", viewAsset.purchaseDate ?? "—"],
                   ["Condition", viewAsset.condition],
                   ["Custodian department", viewAsset.custodianDept ?? "—"],
                   ["Accessories", viewAsset.accessories.join(", ") || "—"],
                   ["Notes", viewAsset.notes ?? "—"],
+                  ["Estimated cost", money(viewAsset.estimatedCost)],
+                  ["Actual cost", money(viewAsset.cost)],
+                  ["Purchase date", viewAsset.purchaseDate ?? "—"],
+                  ["Vendor", viewAsset.vendor],
+                  ["Invoice number", viewAsset.invoiceNo ?? "—"],
                 ]}
               />
+              <AssetBills asset={viewAsset} />
+              {gate.can("Edit") && (
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setCostAsset(viewAsset);
+                      setViewAsset(null);
+                    }}
+                  >
+                    <IndianRupee className="h-4 w-4" /> Cost & bill
+                  </Button>
+                </DialogFooter>
+              )}
             </>
           )}
         </DialogContent>
       </Dialog>
+      <AssetCostDialog
+        asset={costAsset}
+        onClose={() => setCostAsset(null)}
+        onSaved={register.reload}
+      />
       <Dialog open={!!view} onOpenChange={(o) => !o && setView(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           {view && (
@@ -527,7 +577,7 @@ function Text({ value }) {
 }
 
 /** One row per asset. `onEdit` edits the settings of its type. */
-function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired }) {
+function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired, onCost }) {
   return assets.map((a) => (
     <tr
       key={a.id}
@@ -556,6 +606,11 @@ function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired }) {
       <Text value={type && `${type.checklist.length} items`} />
       <Text value={a.accessories.join(", ")} />
       <Text value={a.notes} />
+      <Text value={a.estimatedCost ? money(a.estimatedCost) : ""} />
+      <Text value={a.cost ? money(a.cost) : ""} />
+      <td className="py-2.5 pr-4" onClick={(e) => e.stopPropagation()}>
+        <AssetBills asset={a} compact />
+      </td>
       <Text value={a.holderId} />
       <td className="py-2.5 pr-3">
         <Badge
@@ -578,6 +633,11 @@ function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired }) {
           <Button size="icon" variant="ghost" className="h-8 w-8" title="View" onClick={() => onView(a)}>
             <Eye className="h-4 w-4" />
           </Button>
+          {onCost && (
+            <Button size="icon" variant="ghost" className="h-8 w-8" title="Cost & bill" onClick={() => onCost(a)}>
+              <IndianRupee className="h-4 w-4" />
+            </Button>
+          )}
           {onEdit && (
             <Button
               size="icon"
@@ -625,6 +685,7 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
   const set = (p) => setF((v) => ({ ...v, ...p }));
   const [item, setItem] = useState(blankAsset);
   const setAsset = (p) => setItem((v) => ({ ...v, ...p }));
+  const [cost, setCost] = useState(blankCost);
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
   // Adding, with the code and name of a type that is already there: the asset goes under that type.
   const match = existing ? undefined : all.find((r) => same(r.code, f.code) && same(r.name, f.name));
@@ -640,13 +701,14 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
   const showAsset = !existing && canAddAsset;
   const serialRequired = f.requiresSerial;
   // Left empty, only the type is added.
-  const hasAsset = showAsset && Object.values(item).some((v) => v.trim());
+  const hasAsset = showAsset && (Object.values(item).some((v) => v.trim()) || hasCost(cost));
   const taken = useAssetIdentityCheck(showAsset, item.tag, item.serial);
   const assetValid =
     !hasAsset ||
     (item.tag.trim() &&
       item.name.trim() &&
       (!serialRequired || item.serial.trim()) &&
+      !billError(cost.bills) &&
       !taken.tag &&
       !taken.serial);
   // Keep the current category selectable even if it is not in the dropdown list.
@@ -702,8 +764,10 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
             custodian_department: payload.custodianDept || null,
             condition: "Excellent",
             accessories: payload.accessories,
+            ...costPayload(cost),
           }
         : null,
+      bills: hasAsset ? cost.bills : [],
     });
     setSaving(false);
     if (ok) return onDone();
@@ -859,6 +923,7 @@ function TypeForm({ existing, all, kinds, canAddAsset, onSave, onDone }) {
           <Field label="Notes" className="sm:col-span-2">
             <Textarea rows={2} value={item.notes} onChange={(e) => setAsset({ notes: e.target.value })} />
           </Field>
+          <AssetCostFields value={cost} onChange={setCost} />
         </div>
       )}
       {(clash || renameBlocked) && (

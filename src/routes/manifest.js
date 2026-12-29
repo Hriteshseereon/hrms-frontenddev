@@ -442,6 +442,12 @@ export const PAGES = [
     load: () => import("@/features/finance/views/ExpenditureView"),
   },
   {
+    path: "/org/expenses",
+    shell: "org",
+    title: "Expenses",
+    load: () => import("@/features/finance/views/ExpensesView"),
+  },
+  {
     path: "/org/finance",
     shell: "org",
     title: "Finance & Accounts",

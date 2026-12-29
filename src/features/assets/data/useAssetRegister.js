@@ -19,6 +19,8 @@ const toAsset = (a) => ({
   vendor: a.vendor || "—",
   invoiceNo: a.invoice_no ?? undefined,
   cost: Number(a.cost ?? 0),
+  estimatedCost: Number(a.estimated_cost ?? 0),
+  bills: a.bills ?? [],
   warrantyTill: a.warranty_till ?? undefined,
   condition: a.condition ?? "—",
   location: a.location ?? undefined,
