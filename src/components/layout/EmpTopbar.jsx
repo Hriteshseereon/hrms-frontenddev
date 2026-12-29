@@ -27,7 +27,9 @@ import { attendanceApi } from "@/api/attendanceApi";
 const NOTIFICATIONS_KEY = ["my-notifications"];
 
 /** Where a server notification leads, by what it is about (employee portal / admin portal). */
-function alertHref(refType, orgPortal, isEmployee) {
+function alertHref(refType, orgPortal, isEmployee, kind) {
+  // a request to decide: HR and managers are EMPLOYEE logins, and always have the requests in My Space
+  if (kind === "REGULARISATION_REQUESTED" && isEmployee) return "/emp/attendance?view=requests";
   if (refType === "attendance_regularisation")
     return orgPortal ? "/org/attendance?tab=regularisation" : "/emp/attendance";
   if (refType === "attendance_record") return orgPortal ? "/org/attendance" : "/emp/attendance";
@@ -75,7 +77,7 @@ function ServerAlertsBell() {
     body: n.message,
     at: n.created_at,
     read: n.read,
-    href: alertHref(n.ref_type, orgPortal, isEmployee),
+    href: alertHref(n.ref_type, orgPortal, isEmployee, n.kind),
   }));
   return (
     <AlertsMenu
