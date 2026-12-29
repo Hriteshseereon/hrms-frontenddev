@@ -198,7 +198,8 @@ export function EmpSidebar({ collapsed: collapsedPref, onToggle, mobileOpen = fa
           const screens = assignedScreens
             .filter((sc) => `${sc.module}::${sc.moduleLabel ?? ""}` === group)
             .map((sc) => ({ ...sc, to: sc.to ?? sc.alt }))
-            .filter((sc) => sc.to);
+            // a flow role keeps its grant when the company switches Assets off: its approval page is closed then
+            .filter((sc) => sc.to && (sc.module !== "assets" || permittedModules.includes("assets")));
           if (!screens.length) return [];
           const icon = ASSIGNED_ICONS[moduleKey] ?? Building2;
           const moduleLabel = screens[0].moduleLabel ?? screens[0].label;
