@@ -320,8 +320,7 @@ export function AssetMasterTab({ screen } = {}) {
                   "Checklist",
                   "Accessories",
                   "Notes",
-                  "Estimated cost",
-                  "Actual cost",
+                  "Cost",
                   "Bill",
                   "Holder",
                   "Status",
@@ -381,8 +380,7 @@ export function AssetMasterTab({ screen } = {}) {
                   <td className="py-2.5 pr-3 text-xs">{r.defaultReturnDays ? `${r.defaultReturnDays} days` : "Until separation"}</td>
                   <td className="py-2.5 pr-3 text-xs">{r.checklist.length} items</td>
                   <td className="py-2.5 pr-3 text-xs">{r.accessories.join(", ") || "—"}</td>
-                  {/* estimated cost, actual cost, bill, holder */}
-                  <Text />
+                  {/* cost, bill, holder */}
                   <Text />
                   <Text />
                   <Text />
@@ -480,8 +478,7 @@ export function AssetMasterTab({ screen } = {}) {
                   ["Custodian department", viewAsset.custodianDept ?? "—"],
                   ["Accessories", viewAsset.accessories.join(", ") || "—"],
                   ["Notes", viewAsset.notes ?? "—"],
-                  ["Estimated cost", money(viewAsset.estimatedCost)],
-                  ["Actual cost", money(viewAsset.cost)],
+                  ["Cost", money(viewAsset.cost || viewAsset.estimatedCost)],
                   ["Purchase date", viewAsset.purchaseDate ?? "—"],
                   ["Vendor", viewAsset.vendor],
                   ["Invoice number", viewAsset.invoiceNo ?? "—"],
@@ -626,8 +623,7 @@ function AssetRows({ assets, type, onView, onEdit, onDelete, onRepaired, onCost 
       <Text value={type && `${type.checklist.length} items`} />
       <Text value={a.accessories.join(", ")} />
       <Text value={a.notes} />
-      <Text value={a.estimatedCost ? money(a.estimatedCost) : ""} />
-      <Text value={a.cost ? money(a.cost) : ""} />
+      <Text value={a.cost || a.estimatedCost ? money(a.cost || a.estimatedCost) : ""} />
       <td className="py-2.5 pr-4" onClick={(e) => e.stopPropagation()}>
         <AssetBills asset={a} compact />
       </td>
@@ -775,7 +771,9 @@ function TypeForm({ existing, all, kinds, canAddAsset, asset, onBillsChanged, on
         .filter(Boolean),
     };
     const current = existing ?? match;
-    const costChanged = asset && JSON.stringify(costPayload(cost)) !== JSON.stringify(costPayload(costOf(asset)));
+    // against what is stored, so that saving turns an older estimate-only cost into the cost
+    const stored = asset && { ...costPayload(costOf(asset)), cost: asset.cost || 0, estimated_cost: asset.estimatedCost || 0 };
+    const costChanged = asset && JSON.stringify(costPayload(cost)) !== JSON.stringify(stored);
     const ok = await onSave({
       existing: current,
       typePayload: current && typeFields(current) === typeFields(payload) ? null : payload,
@@ -961,9 +959,11 @@ function TypeForm({ existing, all, kinds, canAddAsset, asset, onBillsChanged, on
       {asset && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <AssetCostFields value={cost} onChange={setCost} already={savedBills.length} />
-          <div className="sm:col-span-2">
-            <AssetBills asset={{ ...asset, bills: savedBills }} onRemove={removeBill} />
-          </div>
+          {savedBills.length > 0 && (
+            <div className="sm:col-span-2">
+              <AssetBills asset={{ ...asset, bills: savedBills }} onRemove={removeBill} />
+            </div>
+          )}
         </div>
       )}
       {(clash || renameBlocked) && (
