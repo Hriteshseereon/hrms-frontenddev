@@ -22,6 +22,8 @@ import {
   toHHMM,
   workedMinutes,
 } from "@/features/attendance/data/regularisation";
+import { isAdminRole } from "@/features/auth/data/module-access";
+import { useDisplayRole, useSessionStore } from "@/features/auth/data/session-store";
 import { cn } from "@/lib/utils";
 
 /** `{detail:[{loc,msg}]}` → `{ fields: {name: msg}, general }`. */
@@ -394,6 +396,10 @@ export function MyRegularisationRequests({ refreshKey, onChanged, onNew }) {
  * regularisation approval flow (Master Data); anyone else gets nothing. `can_decide` says which rows are theirs now.
  */
 export function RegularisationApprovals({ isHr = false, onChanged }) {
+  // HR sees only the request itself: no assigned HR and no approval steps (employees, managers and admins do)
+  const role = useSessionStore((s) => s.role);
+  const displayRole = useDisplayRole();
+  const hideSteps = !isAdminRole(role) && (isHr || /\bhr\b|human resource/i.test(String(displayRole ?? "")));
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
   const [visible, setVisible] = useState(isHr);
@@ -508,8 +514,17 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
             </div>
             <RequestTimes r={r} />
             <p className="text-sm break-words">{r.reason}</p>
-            <AssignedHr r={r} />
-            <ApprovalTimeline r={r} />
+            {!hideSteps && (
+              <>
+                <AssignedHr r={r} />
+                <ApprovalTimeline r={r} />
+              </>
+            )}
+            {hideSteps && r.status === "REJECTED" && (r.hr_decision ?? r.manager_decision)?.reason && (
+              <p className="text-muted-foreground text-xs break-words">
+                Rejected: {(r.hr_decision ?? r.manager_decision).reason}
+              </p>
+            )}
             {r.can_decide &&
               (rejecting === r.id ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -538,6 +553,12 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
                   {/* HR (or the flow's final approval) may change the times of that date */}
                   {r.can_change_times && (
                     <HrTimes r={r} edited={edits[r.id]} onEdit={(patch) => edit(r.id, patch)} />
+                  )}
+                  {r.approval_only && (
+                    <p className="text-muted-foreground text-xs">
+                      Recorded now: {clockLabel(r.recorded_in_time)} → {clockLabel(r.recorded_out_time)}. Approving does
+                      not change the time. After approving, HR changes it in Attendance → Updated data → Edit.
+                    </p>
                   )}
                   <span className="flex justify-end gap-2">
                     <Button

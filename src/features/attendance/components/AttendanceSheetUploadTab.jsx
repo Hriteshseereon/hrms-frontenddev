@@ -236,15 +236,18 @@ export function AttendanceSheetUploadTab() {
         if (!alive) return;
         const fixes = {};
         const ids = {};
+        const approved = {}; // row key -> the approved correction request HR still has to enter
         listIn(updated, "items").forEach((u) => {
           const key = u.key ?? `${u.emp_code}|${String(u.date).slice(0, 10)}`;
           ids[key] = u.id;
+          if (u.approved_request) approved[key] = u.approved_request;
           fixes[key] = (u.history ?? []).map(fromServerRevision);
         });
         setServerDay({
           rows: listIn(original, "items").map(fromServerRow),
           corrections: fixes,
           ids,
+          approved,
           locked: Boolean(updated?.locked), // the month is locked for payroll: no more corrections
         });
       })
@@ -438,6 +441,7 @@ export function AttendanceSheetUploadTab() {
         const history = (saved?.history ?? []).map(fromServerRevision);
         setServerDay((prev) => ({
           ...prev,
+          approved: { ...prev.approved, [key]: null }, // entered now
           corrections: { ...prev.corrections, [key]: history.length ? history : [...(prev.corrections[key] ?? []), revision] },
         }));
       } catch (err) {
@@ -922,6 +926,13 @@ export function AttendanceSheetUploadTab() {
                           <Badge variant="outline" className="ml-1.5">
                             Edited
                           </Badge>
+                        )}
+                        {updatedView && server && serverDay.approved?.[r.key] && (
+                          <div className="text-gold mt-1 text-xs" title={serverDay.approved[r.key].reason}>
+                            Approved request: {formatAmPm(serverDay.approved[r.key].in_time) || "same punch in"} →{" "}
+                            {formatAmPm(serverDay.approved[r.key].out_time)}
+                            {serverDay.approved[r.key].next_day && " next day"}
+                          </div>
                         )}
                       </td>
                       {showAction && (
