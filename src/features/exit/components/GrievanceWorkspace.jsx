@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   Dialog,
   DialogContent,
@@ -14,6 +13,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
+import { useSessionStore } from "@/features/auth/data/session-store";
 import { useScreenAccess } from "@/features/auth/data/module-access";
 import { useDirectory } from "@/features/employees/data/employee-directory";
 import { ROUTING, useGrievances, isOverdue } from "@/features/exit/data/grievance-data";
@@ -24,8 +24,9 @@ import {
   RaiseGrievanceForm,
 } from "@/features/exit/components/GrievancePieces";
 import { useScopeMatch } from "@/features/organization/data/tenancy";
-import { grievanceApi } from "@/api/grievanceApi";
+import { grievanceApi, getErrorMessage } from "@/api/grievanceApi";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 /**
  * Grievance Redressal workspace. `embedded` hides the page heading (used by People → Complaints).
@@ -34,6 +35,7 @@ import { cn } from "@/lib/utils";
  */
 export function GrievanceWorkspace({ embedded = false, screen }) {
   const me = useCurrentUser();
+  const live = useSessionStore((s) => s.isAuthenticated); // else the demo login, on the local store
   const mockAll = useGrievances();
   // Role decides which grievances are visible (data scope), not which buttons show.
   const isHr = ["HR", "CHRO", "Admin", "SuperAdmin", "CEO"].includes(me.role);
@@ -69,7 +71,10 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
       ]);
 
       if (grievancesRes.status === "fulfilled" && grievancesRes.value) {
-        setApiRows(grievancesRes.value.items || grievancesRes.value);
+        setApiRows(grievancesRes.value);
+      } else if (live) {
+        setApiRows([]);
+        toast.error(getErrorMessage(grievancesRes.reason, "The complaints could not be loaded."));
       }
       if (statsRes.status === "fulfilled" && statsRes.value) {
         setApiStats(statsRes.value);
@@ -82,7 +87,7 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
     } finally {
       setLoading(false);
     }
-  }, [embedded]);
+  }, [embedded, live]);
 
   useEffect(() => {
     loadAdminData();
@@ -90,8 +95,8 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
 
   // Combined Rows
   const allRows = useMemo(() => {
-    return apiRows !== null ? apiRows : mockAll;
-  }, [apiRows, mockAll]);
+    return apiRows !== null ? apiRows : live ? [] : mockAll;
+  }, [apiRows, mockAll, live]);
 
   const scoped = useMemo(() => {
     return allRows.filter(
@@ -103,6 +108,7 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
 
   // Scoped Visibility
   const visible = useMemo(() => {
+    if (live) return allRows; // the server already limits the list to what this user may handle
     return isHr
       ? scoped.filter((g) => !g.against?.toLowerCase().includes(me.name.toLowerCase()))
       : scoped.filter(
@@ -116,7 +122,7 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
                 (me.role !== "HOD" || g.dept === me.dept) &&
                 !g.against?.toLowerCase().includes(me.name.toLowerCase()))),
         );
-  }, [isHr, scoped, me, isUnitHead]);
+  }, [live, allRows, isHr, scoped, me, isUnitHead]);
 
   // Filtered Rows
   const rows = useMemo(() => {
@@ -190,8 +196,8 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
       <div className="flex flex-wrap items-end justify-between gap-4">
         {embedded ? (
           <p className="text-muted-foreground text-sm">
-            Complaints are handled by the Grievance Redressal system: submitted → acknowledged (SLA)
-            → committee investigation → resolution → employee confirmation or appeal → closed.
+            Raised by the employee → assigned to their HR Manager → accepted → investigated or forwarded →
+            resolved → confirmed by the employee → closed.
           </p>
         ) : (
           <div>
@@ -199,8 +205,8 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
               <Scale className="text-primary h-6 w-6" /> Grievance Redressal
             </h1>
             <p className="text-muted-foreground text-sm">
-              Submitted → acknowledged (SLA) → committee investigation → resolution → employee
-              confirmation or appeal → closed.
+              Raised by the employee → assigned to their HR Manager → accepted → investigated or
+              forwarded → resolved → confirmed by the employee → closed.
             </p>
           </div>
         )}
@@ -256,7 +262,7 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
             bg: "bg-purple-500/10",
           },
           {
-            label: "Appeals (CHRO)",
+            label: "Not Resolved (Appeals)",
             value: stats.appealsCount,
             filter: "appealed",
             tone: stats.appealsCount > 0 ? "text-destructive" : "text-muted-foreground",
@@ -354,13 +360,19 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
       <GrievanceTable rows={rows} onOpen={setOpenId} />
 
       {/* 6. Routing & SLA Matrix (Master Data) */}
-      <Card className="shadow-card">
+      {(!live || routingData?.length > 0) && <Card className="shadow-card">
         <CardContent className="p-4">
           <div className="mb-2 text-sm font-semibold flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-primary" /> Routing &amp; SLA Matrix (Master Data)
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            {Object.entries(ROUTING).map(([c, r]) => (
+            {(live
+              ? routingData.map((r) => [
+                  r.category,
+                  { committee: r.committee, owner: r.owner_name, ackDays: r.ack_days, resolveDays: r.resolve_days },
+                ])
+              : Object.entries(ROUTING)
+            ).map(([c, r]) => (
               <div key={c} className="border-border rounded-lg border p-2.5 text-xs bg-muted/10 space-y-1">
                 <div className="font-semibold text-foreground">{c}</div>
                 <div className="text-muted-foreground text-[11px]">
@@ -374,29 +386,33 @@ export function GrievanceWorkspace({ embedded = false, screen }) {
             ))}
           </div>
         </CardContent>
-      </Card>
+      </Card>}
 
-      {/* 7. Grievance Detail Sheet */}
-      <Sheet open={!!openItem} onOpenChange={(o) => !o && setOpenId(null)}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl p-6">
+      {/* 7. Grievance Detail Modal */}
+      <Dialog open={!!openItem} onOpenChange={(o) => !o && setOpenId(null)}>
+        <DialogContent aria-describedby={undefined} className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl">
           {openItem && (
             <>
-              <SheetHeader className="border-b border-border pb-3">
-                <SheetTitle className="text-lg font-bold">{openItem.subject}</SheetTitle>
-              </SheetHeader>
+              <DialogHeader className="border-b border-border pb-3">
+                <DialogTitle className="text-lg font-bold">{openItem.subject}</DialogTitle>
+              </DialogHeader>
               <div className="pt-4">
                 <GrievanceDetail
+                  key={openItem.id}
                   g={openItem}
                   mode="hr"
                   canEdit={canEdit}
                   canApprove={canApprove}
-                  onRefresh={loadAdminData}
+                  onRefresh={(change) => {
+                    if (change?.forwarded) setOpenId(null);
+                    loadAdminData();
+                  }}
                 />
               </div>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {/* 8. Log On Behalf Dialog */}
       <Dialog open={raise} onOpenChange={setRaise}>

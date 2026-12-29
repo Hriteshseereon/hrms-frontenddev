@@ -24,6 +24,7 @@ import {
   Target,
   GraduationCap,
   LifeBuoy,
+  Headset,
   Flag,
   FileBadge,
   DoorOpen,
@@ -111,8 +112,14 @@ export const EMP_NAV_ITEMS = [
     children: [
       { to: "/emp/notices", label: "Notices & Circulars", icon: Megaphone },
       { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
-      { to: "/emp/complaints", label: "Raise a Grievance", icon: MessageSquareWarning },
       { to: "/emp/referrals", label: "Refer a Candidate", icon: UserPlus },
+    ],
+  },
+  {
+    label: "Support",
+    icon: Headset,
+    children: [
+      { to: "/emp/complaints", label: "Complaint Management", icon: MessageSquareWarning },
     ],
   },
   {

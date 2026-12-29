@@ -167,7 +167,7 @@ import {
 } from "@/features/employees/data/onboardingInputRules";
 
 function Employees() {
-  const { id: presetId, onboard } = useSearch(validateSearch);
+  const { id: presetId, onboard, tab: presetTab } = useSearch(validateSearch);
   const router = useRouter();
   const [openAdd, setOpenAdd] = useState(false);
   const [openBulk, setOpenBulk] = useState(false);
@@ -482,7 +482,10 @@ function Employees() {
         </div>
       </div>
 
-      <Tabs defaultValue={visibleEmployeeTabs[0]?.value ?? "all"}>
+      <Tabs
+        key={presetTab ?? "default"}
+        defaultValue={(visibleEmployeeTabs.find((t) => t.value === presetTab) ?? visibleEmployeeTabs[0])?.value ?? "all"}
+      >
         <ScrollTabsList>
           {canViewEmployeeScreen("all-employees") && <TabsTrigger value="all">All</TabsTrigger>}
           {canViewEmployeeScreen("employee-promotions") && <TabsTrigger value="promotions">Promotions</TabsTrigger>}
@@ -4171,6 +4174,7 @@ function validateSearch(s) {
   return {
     ...(typeof s.id === "string" ? { id: s.id } : {}),
     ...(typeof s.onboard === "string" ? { onboard: s.onboard } : {}),
+    ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
   };
 }
 
