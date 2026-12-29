@@ -104,6 +104,7 @@ export const SCREEN_ROUTES = {
   "work-hours-overtime": "/org/attendance",
   "daily-wages": "/org/attendance",
   "attendance-payroll-lock": "/org/attendance",
+  "attendance-regularisation": "/org/attendance",
   "attendance-work-orders": "/org/attendance",
   regularization: "/org/attendance",
   "work-hours": "/org/attendance",
