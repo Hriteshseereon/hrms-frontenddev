@@ -188,7 +188,7 @@ function Modal({ title, onClose, children, footer }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="my-auto w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+        className="my-auto flex max-h-[calc(100vh-2rem)] w-full flex-col max-w-xl overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-5">
           <h2 className="text-lg font-semibold">{title}</h2>
@@ -203,7 +203,7 @@ function Modal({ title, onClose, children, footer }) {
           </button>
         </div>
 
-        <div className="p-6">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
 
         {footer && (
           <div className="flex justify-end gap-3 border-t border-border px-6 py-4">
@@ -828,16 +828,16 @@ export default function Designation() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] text-left text-sm">
+          <table className="w-full min-w-[640px] text-left text-sm">
             <thead className="bg-muted text-xs uppercase tracking-wider text-muted-foreground">
               <tr>
-                <th className="w-24 px-5 py-4">SL No.</th>
-                <th className="px-5 py-4">Designation Name</th>
-                <th className="px-5 py-4">Code</th>
-                <th className="px-5 py-4">Year</th>
-                <th className="px-5 py-4">Department</th>
-                <th className="px-5 py-4">Type</th>
-                <th className="w-44 px-5 py-4">Actions</th>
+                <th className="w-24 px-3 py-4">SL No.</th>
+                <th className="px-3 py-4">Designation Name</th>
+                <th className="px-3 py-4">Code</th>
+                <th className="px-3 py-4">Year</th>
+                <th className="px-3 py-4">Department</th>
+                <th className="px-3 py-4">Type</th>
+                <th className="sticky right-0 w-28 bg-muted px-3 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.4)]">Actions</th>
               </tr>
             </thead>
 
@@ -861,31 +861,31 @@ export default function Designation() {
                     key={designation.id}
                     className="transition-colors hover:bg-primary/5"
                   >
-                    <td className={`px-5 py-4 ${mutedClass}`}>
+                    <td className={`px-3 py-4 ${mutedClass}`}>
                       {(page - 1) * pageSize + index + 1}
                     </td>
 
-                    <td className="px-5 py-4 font-medium">
+                    <td className="px-3 py-4 font-medium">
                       {designation.name}
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="px-3 py-4">
                       {designation.designation_code || "—"}
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="px-3 py-4">
                       {designation.designation_year !== "" ? designation.designation_year : "—"}
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="px-3 py-4">
                       {getDepartmentName(designation)}
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="px-3 py-4">
                       {typeLabel(designation.designation_type)}
                     </td>
 
-                    <td className="px-5 py-4">
+                    <td className="sticky right-0 bg-card px-3 py-4 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.4)]">
                       <div className="flex items-center gap-2">
                         {screenAccess.can("View") && <button
                           type="button"

@@ -1,30 +1,23 @@
-// Missed punch-out regularisation: the employee's request dialog + list, and the approver queue (manager / HR).
+// Regularisation (a missed punch-out, the open punch behind the office geofence, or a day with no punch): the
+// employee's request list and the approver queue (manager / HR). The request form is RegularisationDialog.
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, ClipboardCheck, Send } from "lucide-react";
+import { ArrowRight, ClipboardCheck, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { attendanceApi } from "@/api/attendanceApi";
+import { StepDot, STEP_STATE } from "@/components/common/ApprovalSteps";
+import { ClockTimePicker } from "@/components/common/ClockTimePicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  approvalSteps,
+  clockLabel,
+  dayLabel,
+  durationLabel,
+  workedMinutes,
+} from "@/features/attendance/data/regularisation";
+import { cn } from "@/lib/utils";
 
 /** `{detail:[{loc,msg}]}` → `{ fields: {name: msg}, general }`. */
 export function apiError(err, fallback = "Something went wrong") {
@@ -51,106 +44,89 @@ const STATUS_TONE = {
   CLOSED: "border-border bg-muted text-muted-foreground",
 };
 
-export function RequestStatus({ r }) {
+const STATUS_TEXT = {
+  PENDING: "Pending",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  WITHDRAWN: "Withdrawn",
+  CLOSED: "Closed",
+};
+
+function StatusBadge({ status }) {
   return (
-    <Badge variant="outline" className={STATUS_TONE[r.status] ?? ""}>
-      {r.status === "PENDING" && r.stage ? `Pending · ${r.stage === "HR" ? "HR" : "Manager"}` : r.status}
+    <Badge variant="outline" className={STATUS_TONE[status] ?? ""}>
+      {STATUS_TEXT[status] ?? status}
     </Badge>
   );
 }
 
-const hhmm = (t) => (t ? String(t).slice(0, 5) : "—");
-
-/** Employee request: actual out time (+ next day for night shifts) and a reason. Server validates the rules. */
-export function RegularisationDialog({ target, onClose, onDone }) {
-  const [outTime, setOutTime] = useState("");
-  const [nextDay, setNextDay] = useState(false);
-  const [reason, setReason] = useState("");
-  const [errors, setErrors] = useState({});
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setOutTime("");
-    setNextDay(false);
-    setReason("");
-    setErrors({});
-  }, [target]);
-
-  const submit = async () => {
-    setSaving(true);
-    setErrors({});
-    try {
-      await attendanceApi.createRegularisation({
-        ...(target.punch_id ? { punch_id: target.punch_id } : { date: target.date }),
-        requested_out_time: outTime,
-        next_day: nextDay,
-        reason: reason.trim(),
-      });
-      toast.success("Regularisation request sent");
-      onDone?.();
-      onClose();
-    } catch (err) {
-      const { fields, general } = apiError(err);
-      if (Object.keys(fields).length) setErrors(fields);
-      toast.error(general);
-    } finally {
-      setSaving(false);
-    }
-  };
-
+/** "9:30 AM → 6:00 PM · 8h 30m". No in time: the request keeps the time the employee punched in at. */
+function RequestTimes({ r }) {
+  const out = r.approved_out_time || r.requested_out_time;
+  const total = durationLabel(workedMinutes(r.requested_in_time, out, r.next_day));
+  const time = (label, value, note) => (
+    <div>
+      <div className="text-muted-foreground text-[11px]">{label}</div>
+      <div className="text-sm font-semibold tabular-nums">
+        {value}
+        {note && <span className="text-muted-foreground ml-1 text-xs font-normal">{note}</span>}
+      </div>
+    </div>
+  );
   return (
-    <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Request regularisation</DialogTitle>
-          <DialogDescription>
-            {target ? `${target.date}${target.in_time ? ` · punched in ${hhmm(target.in_time)}` : ""}` : ""} —
-            tell us when you actually finished. Your manager / HR will approve it.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-3">
-          <div className="space-y-1">
-            <Label className="text-xs">Actual out time</Label>
-            <Input
-              type="time"
-              value={outTime}
-              onChange={(e) => setOutTime(e.target.value)}
-              className={errors.requested_out_time ? "border-destructive" : ""}
+    <div className="bg-muted/50 flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-2">
+      {time("Punch in", clockLabel(r.requested_in_time) || "Not changed")}
+      <ArrowRight className="text-muted-foreground h-3.5 w-3.5" />
+      {time(
+        r.approved_out_time && r.approved_out_time !== r.requested_out_time ? "Punch out (approved)" : "Punch out",
+        clockLabel(out),
+        r.next_day && "next day",
+      )}
+      {total && time("Total", total)}
+    </div>
+  );
+}
+
+const when = (at) =>
+  new Date(at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+/** Sent → each approval: who decided it and when, or who it waits for. */
+function ApprovalTimeline({ r }) {
+  const steps = [
+    { key: "SENT", label: "Request sent", state: "approved", by: null, at: r.created_at },
+    ...approvalSteps(r),
+  ];
+  return (
+    <ol className="grid gap-3 sm:auto-cols-fr sm:grid-flow-col sm:gap-0">
+      {steps.map((s, i) => (
+        <li key={s.key} className="relative flex gap-2.5 sm:flex-col sm:gap-1.5 sm:pr-3">
+          {i < steps.length - 1 && (
+            <span
+              className={cn(
+                "absolute top-6 left-3 h-[calc(100%-0.75rem)] w-px sm:top-3 sm:left-6 sm:h-px sm:w-[calc(100%-1.5rem)]",
+                s.state === "approved" ? "bg-primary" : "bg-border",
+              )}
             />
-            {errors.requested_out_time && (
-              <p className="text-destructive text-[11px]">{errors.requested_out_time}</p>
-            )}
+          )}
+          <span className="bg-card relative h-6 w-6 shrink-0 rounded-full">
+            <StepDot step={s} />
+          </span>
+          <div className="min-w-0 text-xs">
+            <div className="font-medium">{s.label}</div>
+            <div className="text-muted-foreground break-words">
+              {s.key === "SENT"
+                ? s.at && when(s.at)
+                : s.state === "current"
+                  ? `Waiting${s.by ? ` for ${s.by}` : ""}`
+                  : s.at
+                    ? `${STEP_STATE[s.state].text}${s.by ? ` by ${s.by}` : ""} · ${when(s.at)}`
+                    : STEP_STATE[s.state].text}
+            </div>
+            {s.remarks && <div className="mt-0.5 break-words">“{s.remarks}”</div>}
           </div>
-          <label className="flex items-center gap-2 text-xs">
-            <Checkbox checked={nextDay} onCheckedChange={(v) => setNextDay(!!v)} />
-            Out time is on the next day (night shift)
-          </label>
-          <div className="space-y-1">
-            <Label className="text-xs">Reason (required)</Label>
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Forgot to punch out, client site, power cut…"
-              className={errors.reason ? "border-destructive" : ""}
-            />
-            {errors.reason && <p className="text-destructive text-[11px]">{errors.reason}</p>}
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            className="bg-gradient-emerald text-white"
-            disabled={saving || !outTime || !reason.trim()}
-            onClick={submit}
-          >
-            {saving ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
-            Send request
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -180,7 +156,7 @@ export function MissedPunchBanner({ missed, locked, onRequest, onChanged }) {
         return (
           <div key={m.punch_id} className="flex flex-wrap items-center gap-2">
             <span className="whitespace-nowrap">
-              {m.date} · in {hhmm(m.in_time)}
+              {dayLabel(m.date)} · in {clockLabel(m.in_time)}
             </span>
             {reg?.status === "PENDING" && (
               <>
@@ -221,8 +197,11 @@ export function MissedPunchBanner({ missed, locked, onRequest, onChanged }) {
   );
 }
 
-/** The employee's own requests with status and withdraw. */
-export function MyRegularisationRequests({ refreshKey, onChanged }) {
+/**
+ * The employee's own requests with status and withdraw. `onNew` adds "New request" (a day with no punch, or any
+ * punch by its date); with it the card shows even before the first request.
+ */
+export function MyRegularisationRequests({ refreshKey, onChanged, onNew }) {
   const [items, setItems] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
@@ -251,61 +230,59 @@ export function MyRegularisationRequests({ refreshKey, onChanged }) {
     }
   };
 
-  if (!items?.length) return null;
+  if (!items?.length && !onNew) return null;
   return (
     <Card className="shadow-card overflow-hidden">
-      <div className="border-border border-b p-4 text-sm font-semibold">My regularisation requests</div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/40 text-muted-foreground text-xs tracking-wider uppercase">
-            <tr>
-              <th className="p-3 text-left">Date</th>
-              <th className="p-3 text-left">Out time</th>
-              <th className="p-3 text-left">Reason</th>
-              <th className="p-3 text-left">Status</th>
-              <th className="p-3 text-left">Decision</th>
-              <th className="p-3 text-right" />
-            </tr>
-          </thead>
-          <tbody className="divide-border divide-y">
-            {items.map((r) => {
-              const d = r.hr_decision ?? r.manager_decision;
-              return (
-                <tr key={r.id}>
-                  <td className="p-3 whitespace-nowrap">{r.date}</td>
-                  <td className="p-3 whitespace-nowrap">
-                    {hhmm(r.approved_out_time || r.requested_out_time)}
-                    {r.next_day ? " (+1 day)" : ""}
-                  </td>
-                  <td className="p-3">{r.reason}</td>
-                  <td className="p-3">
-                    <RequestStatus r={r} />
-                  </td>
-                  <td className="text-muted-foreground p-3 text-xs">{d?.reason || (d ? d.status : "—")}</td>
-                  <td className="p-3 text-right">
-                    {r.can_withdraw && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 px-2 text-xs"
-                        disabled={busyId === r.id}
-                        onClick={() => withdraw(r.id)}
-                      >
-                        Withdraw
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="border-border flex flex-wrap items-center gap-3 border-b p-4">
+        <div className="text-sm font-semibold">My regularisation requests</div>
+        {onNew && (
+          <Button size="sm" variant="outline" className="ml-auto h-8" onClick={onNew}>
+            <Plus className="mr-1.5 h-3.5 w-3.5" /> New request
+          </Button>
+        )}
+      </div>
+      {items && !items.length && (
+        <div className="text-muted-foreground p-6 text-center text-sm">
+          No requests yet. Missed a punch, or worked away from the office? Send a request.
+        </div>
+      )}
+      <div className="divide-border divide-y">
+        {items?.map((r) => (
+          <div key={r.id} className="space-y-3 p-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">{dayLabel(r.date)}</span>
+              <span className="text-muted-foreground text-xs">
+                {r.kind === "ADD_DAY" ? "Attendance to add" : "Punch correction"}
+              </span>
+              <span className="ml-auto flex items-center gap-2">
+                <StatusBadge status={r.status} />
+                {r.can_withdraw && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2 text-xs"
+                    disabled={busyId === r.id}
+                    onClick={() => withdraw(r.id)}
+                  >
+                    Withdraw
+                  </Button>
+                )}
+              </span>
+            </div>
+            <RequestTimes r={r} />
+            <p className="text-sm break-words">{r.reason}</p>
+            <ApprovalTimeline r={r} />
+          </div>
+        ))}
       </div>
     </Card>
   );
 }
 
-/** Approver queue. Shown to reporting managers (their line) and HR / admin; anyone else gets nothing. */
+/**
+ * Approver queue. Shown to reporting managers (their line), HR / admin, and the roles given a step of the company's
+ * regularisation approval flow (Master Data); anyone else gets nothing. `can_decide` says which rows are theirs now.
+ */
 export function RegularisationApprovals({ isHr = false, onChanged }) {
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
@@ -313,6 +290,8 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [edits, setEdits] = useState({});
+  const [rejecting, setRejecting] = useState(null);
+  const edit = (id, patch) => setEdits((m) => ({ ...m, [id]: { ...m[id], ...patch } }));
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -346,10 +325,11 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
     try {
       const res = await attendanceApi.decideRegularisation(r.id, {
         action,
-        ...(e.reason?.trim() ? { reason: e.reason.trim() } : {}),
-        ...(action === "approve" && isHr && r.stage === "HR" && e.outTime ? { approved_out_time: e.outTime } : {}),
+        ...(action === "reject" ? { reason: e.reason.trim() } : {}),
+        ...(action === "approve" && r.stage === "HR" && e.outTime ? { approved_out_time: e.outTime } : {}),
       });
       toast.success(res?.message || (action === "approve" ? "Approved" : "Rejected"));
+      setRejecting(null);
       await load();
       onChanged?.();
     } catch (err) {
@@ -365,82 +345,111 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
     <Card className="shadow-card overflow-hidden">
       <div className="border-border flex flex-wrap items-center gap-3 border-b p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
-          <ClipboardCheck className="text-primary h-4 w-4" /> Punch regularisation approvals
-          {loading && <Loader2 className="text-primary h-3.5 w-3.5 animate-spin" />}
+          <ClipboardCheck className="text-muted-foreground h-4 w-4" /> Punch regularisation approvals
+          {loading && <Loader2 className="text-muted-foreground h-3.5 w-3.5 animate-spin" />}
         </div>
-        <div className="ml-auto w-[150px]">
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger className="h-8">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {["pending", "approved", "rejected", "withdrawn", "all"].map((s) => (
-                <SelectItem key={s} value={s} className="capitalize">
-                  {s}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="bg-muted ml-auto flex max-w-full gap-0.5 overflow-x-auto rounded-lg p-0.5">
+          {["pending", "approved", "rejected", "withdrawn", "closed", "all"].map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={status === s}
+              onClick={() => setStatus(s)}
+              className={cn(
+                "rounded-md px-2.5 py-1 text-xs font-medium capitalize",
+                status === s ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {s}
+            </button>
+          ))}
         </div>
       </div>
       <div className="divide-border divide-y">
         {items.map((r) => (
-          <div key={r.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
-            <div className="min-w-[180px]">
-              <div className="font-medium">
-                {r.employee_name} <span className="text-muted-foreground text-xs">{r.employee_code}</span>
+          <div key={r.id} className="space-y-3 p-4">
+            <div className="flex items-start gap-3">
+              <span className="bg-muted grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-semibold">
+                {String(r.employee_name ?? "?")
+                  .split(" ")
+                  .slice(0, 2)
+                  .map((w) => w[0])
+                  .join("")
+                  .toUpperCase()}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold">
+                  {r.employee_name}{" "}
+                  <span className="text-muted-foreground text-xs font-normal">{r.employee_code}</span>
+                </div>
+                <div className="text-muted-foreground text-xs">
+                  {dayLabel(r.date)} ·{" "}
+                  {r.kind === "ADD_DAY" ? "No punch for these hours; approving adds them" : "Punch correction"}
+                </div>
               </div>
-              <div className="text-muted-foreground text-xs">
-                {r.date} · in {hhmm(r.requested_in_time)} · out {hhmm(r.requested_out_time)}
-                {r.next_day ? " (+1 day)" : ""}
-              </div>
+              <StatusBadge status={r.status} />
             </div>
-            <div className="min-w-[160px] flex-1 text-xs">{r.reason}</div>
-            <RequestStatus r={r} />
-            {r.can_decide && (
-              <div className="flex flex-wrap items-center gap-2">
-                {isHr && r.stage === "HR" && (
+            <RequestTimes r={r} />
+            <p className="text-sm break-words">{r.reason}</p>
+            <ApprovalTimeline r={r} />
+            {r.can_decide &&
+              (rejecting === r.id ? (
+                <div className="flex flex-wrap items-center gap-2">
                   <Input
-                    type="time"
-                    className="h-8 w-28"
-                    aria-label="Approved out time"
-                    value={edits[r.id]?.outTime ?? ""}
-                    onChange={(e) =>
-                      setEdits((m) => ({ ...m, [r.id]: { ...m[r.id], outTime: e.target.value } }))
-                    }
+                    autoFocus
+                    className="h-8 min-w-[200px] flex-1"
+                    placeholder="Why is it rejected? The employee sees this."
+                    value={edits[r.id]?.reason ?? ""}
+                    onChange={(e) => edit(r.id, { reason: e.target.value })}
                   />
-                )}
-                <Input
-                  className="h-8 w-40"
-                  placeholder="Reason (needed to reject)"
-                  value={edits[r.id]?.reason ?? ""}
-                  onChange={(e) =>
-                    setEdits((m) => ({ ...m, [r.id]: { ...m[r.id], reason: e.target.value } }))
-                  }
-                />
-                <Button
-                  size="sm"
-                  className="bg-gradient-emerald h-8 text-white"
-                  disabled={busyId === r.id}
-                  onClick={() => decide(r, "approve")}
-                >
-                  Approve
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8"
-                  disabled={busyId === r.id}
-                  onClick={() => decide(r, "reject")}
-                >
-                  Reject
-                </Button>
-              </div>
-            )}
+                  <Button size="sm" variant="ghost" className="h-8" onClick={() => setRejecting(null)}>
+                    Back
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    className="h-8"
+                    disabled={busyId === r.id || !edits[r.id]?.reason?.trim()}
+                    onClick={() => decide(r, "reject")}
+                  >
+                    Reject request
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* the last step (HR, or the flow's final approval) may set the out time */}
+                  {r.stage === "HR" && (
+                    <ClockTimePicker
+                      size="sm"
+                      label="Approved out time"
+                      placeholder="Change out time"
+                      value={edits[r.id]?.outTime ?? ""}
+                      start={r.requested_out_time}
+                      onChange={(outTime) => edit(r.id, { outTime })}
+                    />
+                  )}
+                  <span className="ml-auto flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8"
+                      disabled={busyId === r.id}
+                      onClick={() => setRejecting(r.id)}
+                    >
+                      Reject
+                    </Button>
+                    <Button size="sm" className="h-8" disabled={busyId === r.id} onClick={() => decide(r, "approve")}>
+                      Approve
+                    </Button>
+                  </span>
+                </div>
+              ))}
           </div>
         ))}
         {!loading && items.length === 0 && (
-          <div className="text-muted-foreground p-6 text-center text-sm">No {status} requests.</div>
+          <div className="text-muted-foreground p-6 text-center text-sm">
+            No {status === "all" ? "" : `${status} `}requests.
+          </div>
         )}
       </div>
     </Card>

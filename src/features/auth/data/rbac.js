@@ -53,6 +53,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "penalty-overtime-rules": "rules",
   "timesheet-formats": "timesheet",
   "holiday-calendars": "holidays",
+  "regularisation-flow": "regflow",
   "leave-master-policy": "leavemaster",
   "leave-flow": "leaveflow",
   "pay-grades-bands": "paygrade",
@@ -60,6 +61,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "statutory-configuration": "statutory",
   "state-policies": "states",
   "payroll-flow": "payrollflow",
+  "reimbursement-flow": "reimbursementflow",
   "asset-master": "assetmaster",
   "asset-flow": "assetflow",
   "career-exit-flow": "careerexitflow",
@@ -84,6 +86,18 @@ const sidebarScreen = (moduleKey, moduleName, screenKey, screenName, section, su
     },
   ],
 });
+
+/**
+ * Screen codes of the Recruitment page's tabs. They are the codes the backend seeds (rbac/seed_data.py), so the
+ * grants the built-in Recruiter / HR Manager roles already hold apply to these tabs.
+ */
+export const RECRUITMENT_SCREENS = {
+  pipeline: "recruitment.pipeline.recruitment-pipeline",
+  postings: "recruitment.pipeline.job-postings",
+  candidates: "recruitment.candidates.candidate-list",
+  interviews: "recruitment.candidates.interviews",
+  offers: "recruitment.candidates.offers",
+};
 
 /*
  * RBAC_MODULES is the single catalog behind the role permission screen. Grants for the signed-in user come from the
@@ -139,6 +153,7 @@ export const RBAC_MODULES = [
         { key: "penalty-overtime-rules", name: "Penalty & Overtime Rules", actions: ["Create", "View", "Edit", "Delete"] },
         { key: "timesheet-formats", name: "Timesheet Formats", actions: ["Create", "View", "Edit", "Delete"] },
         { key: "holiday-calendars", name: "Holiday Calendars", actions: ["Create", "View", "Edit", "Delete", "Export", "Bulk Upload"] },
+        { key: "regularisation-flow", name: "Regularisation Approval Flow — Steps by Role", actions: ["View", "Edit"] },
       ] },
       { key: "leave", name: "Leave", screens: [
         { key: "leave-master-policy", name: "Leave Master & Leave Policy", actions: ["Create", "View", "Edit", "Delete", "Bulk Upload"] },
@@ -150,6 +165,7 @@ export const RBAC_MODULES = [
         { key: "statutory-configuration", name: "Statutory Configuration — PF, ESI", actions: ["Create", "View", "Edit"] },
         { key: "state-policies", name: "State Policies — PT, LWF, Minimum Wages", actions: ["View", "Edit"] },
         { key: "payroll-flow", name: "Payroll Flow — Steps by Role", actions: ["View", "Edit"] },
+        { key: "reimbursement-flow", name: "Reimbursement Approval Flow — 2 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
@@ -186,7 +202,35 @@ export const RBAC_MODULES = [
       ],
     },
   ],
-}, 
+},
+  // One screen per tab of the Recruitment page (RecruitmentLayout.jsx); Interviews are run from the Candidates tab.
+  // Only View / Edit / Delete: the server allows any recruitment change to a role holding Edit.
+  {
+    key: "recruitment",
+    route: "/org/recruitment",
+    name: "Recruitment",
+    sidebarLabel: "Recruitment",
+    section: "People",
+    submodules: [
+      {
+        key: "pipeline",
+        name: "Hiring Pipeline",
+        screens: [
+          { key: "recruitment-pipeline", name: "Pipeline board", actions: ["View", "Edit"] },
+          { key: "job-postings", name: "Job posts", actions: ["View", "Edit", "Delete"] },
+        ],
+      },
+      {
+        key: "candidates",
+        name: "Candidates",
+        screens: [
+          { key: "candidate-list", name: "Candidates applied", actions: ["View", "Edit"] },
+          { key: "interviews", name: "Interviews & Assessment", actions: ["View", "Edit"] },
+          { key: "offers", name: "Offers & Onboarding", actions: ["View", "Edit"] },
+        ],
+      },
+    ],
+  },
  {
     key: "attendance",
     route: "/org/attendance",
@@ -204,6 +248,7 @@ export const RBAC_MODULES = [
           { key: "work-hours-overtime", name: "Work Hours & Overtime", actions: ["View", "Edit", "Approve", "Export"] },
           { key: "daily-wages", name: "Daily Wages", actions: ["View", "Create", "Edit", "Approve", "Export"] },
           { key: "attendance-payroll-lock", name: "Payroll Attendance Lock", actions: ["View", "Lock"] },
+          { key: "attendance-regularisation", name: "Regularisation Requests", actions: ["View", "Approve"] },
           { key: "attendance-work-orders", name: "Work Orders", actions: ["Create", "View", "Edit", "Delete", "Export"] },
         ],
       },
@@ -248,7 +293,24 @@ export const RBAC_MODULES = [
     },
   ],
 },
-  sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
+  sidebarScreen("payroll", "Reimbursement Requests", "reimbursements", "Reimbursement Requests", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims/requests"),
+  // Reimbursement module: one screen per tab of the Reimbursement page, so roles can grant each tab separately.
+  {
+    key: "reimbursement",
+    route: "/org/claims",
+    name: "Reimbursement",
+    submodules: [
+      {
+        key: "reimbursement",
+        name: "Reimbursement",
+        screens: [
+          { key: "reimbursement-claims", name: "Reimbursement Claims", route: "/org/claims/requests", actions: ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"] },
+          { key: "reimbursement-employee-insurance", name: "Employee Insurance", actions: ["Create", "View", "Edit", "Approve", "Export"] },
+          { key: "reimbursement-expenditure", name: "Expenditure", actions: ["Create", "View", "Edit", "Delete", "Export"] },
+        ],
+      },
+    ],
+  },
   // Sidebar "Reports" page: Payment Report tab = the month's salary register (server: payroll.reports.payment-report.view)
   // Form XIII tab = each employee's Form XIII PDF (server: payroll.reports.form-xiii.view)
   {

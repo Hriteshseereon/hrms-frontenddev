@@ -349,7 +349,7 @@ function EntityDashboard() {
         ? "Includes claims above ₹25,000"
         : "Within approval limits",
       tone: pendingClaims.some((c) => c.amount > 25000) ? "danger" : "emerald",
-      to: "/org/claims",
+      to: "/org/claims/requests",
     },
     {
       t: `${payrollAwaiting} payroll run${payrollAwaiting === 1 ? "" : "s"}`,
