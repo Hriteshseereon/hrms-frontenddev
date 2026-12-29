@@ -1951,16 +1951,6 @@ const GROUPS = [
     ],
   },
   {
-    group: "Tours & Travel",
-    items: [
-      {
-        key: "tourflow",
-        label: "Tour approval flow — 2 steps",
-        icon: GitBranch,
-      },
-    ],
-  },
-  {
     group: "Exit, cases & grievance",
     items: [
       // { key: "fnf", label: "Exit, gratuity & F&F configuration", icon: UserX },
@@ -2012,6 +2002,11 @@ const GROUPS = [
       {
         key: "careerexitflow",
         label: "Career & Exit approval flow — 3 steps",
+        icon: GitBranch,
+      },
+      {
+        key: "tourflow",
+        label: "Tour approval flow — 2 steps",
         icon: GitBranch,
       },
     ],
