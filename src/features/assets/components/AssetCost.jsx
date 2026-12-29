@@ -163,6 +163,31 @@ export function AssetBills({ asset, compact, onRemove }) {
   );
 }
 
+/** The saved cost of an asset, as the values of <AssetCostFields>. */
+export const costOf = (asset) => ({
+  estimatedCost: asset.estimatedCost || "",
+  cost: asset.cost || "",
+  purchaseDate: asset.purchaseDate ?? "",
+  vendor: asset.vendor === "—" ? "" : asset.vendor,
+  invoiceNo: asset.invoiceNo ?? "",
+  bills: [],
+});
+
+/** The bills already on an asset, and taking one off (saved at once). */
+export function useSavedBills(asset, onChanged) {
+  const [bills, setBills] = useState(asset?.bills ?? []);
+  const remove = async (index) => {
+    if (!window.confirm(`Remove "${bills[index].name}" from ${asset.tag}?`)) return;
+    try {
+      setBills((await assetRegisterApi.removeBill(asset.id, index)).bills);
+      onChanged?.();
+    } catch (error) {
+      toast.error(apiErrorMessage(error, "Unable to remove the bill."));
+    }
+  };
+  return [bills, remove];
+}
+
 /** Changes the cost and bills of an asset that is already in the register. */
 export function AssetCostDialog({ asset, onClose, onSaved }) {
   return (
@@ -175,26 +200,9 @@ export function AssetCostDialog({ asset, onClose, onSaved }) {
 }
 
 function CostForm({ asset, onClose, onSaved }) {
-  const [value, setValue] = useState(() => ({
-    estimatedCost: asset.estimatedCost || "",
-    cost: asset.cost || "",
-    purchaseDate: asset.purchaseDate ?? "",
-    vendor: asset.vendor === "—" ? "" : asset.vendor,
-    invoiceNo: asset.invoiceNo ?? "",
-    bills: [],
-  }));
-  const [bills, setBills] = useState(asset.bills);
+  const [value, setValue] = useState(() => costOf(asset));
+  const [bills, remove] = useSavedBills(asset, onSaved);
   const [saving, setSaving] = useState(false);
-
-  const remove = async (index) => {
-    if (!window.confirm(`Remove "${bills[index].name}" from ${asset.tag}?`)) return;
-    try {
-      setBills((await assetRegisterApi.removeBill(asset.id, index)).bills);
-      onSaved();
-    } catch (error) {
-      toast.error(apiErrorMessage(error, "Unable to remove the bill."));
-    }
-  };
 
   const save = async () => {
     setSaving(true);
