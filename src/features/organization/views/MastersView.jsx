@@ -1869,11 +1869,6 @@ const GROUPS = [
         label: "Holiday calendars (3 types)",
         icon: CalendarDays,
       },
-      {
-        key: "regflow",
-        label: "Regularisation approval flow — steps by role",
-        icon: GitBranch,
-      },
     ],
   },
   {
@@ -1883,11 +1878,6 @@ const GROUPS = [
         key: "leavemaster",
         label: "Leave master & leave policy",
         icon: CalendarDays,
-      },
-      {
-        key: "leaveflow",
-        label: "Leave approval flow — steps by role",
-        icon: GitBranch,
       },
     ],
   },
@@ -1925,17 +1915,6 @@ const GROUPS = [
       //   icon: MapPinned,
       //   perm: "statutory.configure",
       // },
-      {
-        key: "payrollflow",
-        label: "Payroll flow — steps by role",
-        icon: GitBranch,
-        perm: "payroll.manage",
-      },
-      {
-        key: "reimbursementflow",
-        label: "Reimbursement approval flow — 2 steps",
-        icon: GitBranch,
-      },
       // HIDDEN (go-live): Insurance & benefit plans
       // { key: "insurance", label: "Insurance & benefit plans", icon: ShieldPlus },
       // HIDDEN (go-live): Loan & advance policy
@@ -1968,11 +1947,6 @@ const GROUPS = [
         label: "Asset master — types, checklists, accessories",
         icon: Boxes,
       },
-      {
-        key: "assetflow",
-        label: "Asset assign approval flow — 3 steps",
-        icon: GitBranch,
-      },
     ],
   },
   {
@@ -1986,17 +1960,49 @@ const GROUPS = [
       // },
       { key: "termination", label: "Termination types", icon: UserX },
       { key: "warning", label: "Warning types", icon: AlertTriangle },
-      {
-        key: "careerexitflow",
-        label: "Career & Exit approval flow — 3 steps",
-        icon: GitBranch,
-      },
       // HIDDEN (go-live): Complaint types
       // {
       //   key: "complaint",
       //   label: "Complaint types",
       //   icon: MessageSquareWarning,
       // },
+    ],
+  },
+  // Every approval / role-step flow lives here, whichever module it belongs to.
+  {
+    group: "All Workflows",
+    items: [
+      {
+        key: "regflow",
+        label: "Regularisation approval flow — steps by role",
+        icon: GitBranch,
+      },
+      {
+        key: "leaveflow",
+        label: "Leave approval flow — steps by role",
+        icon: GitBranch,
+      },
+      {
+        key: "payrollflow",
+        label: "Payroll flow — steps by role",
+        icon: GitBranch,
+        perm: "payroll.manage",
+      },
+      {
+        key: "reimbursementflow",
+        label: "Reimbursement approval flow — 2 steps",
+        icon: GitBranch,
+      },
+      {
+        key: "assetflow",
+        label: "Asset assign approval flow — 3 steps",
+        icon: GitBranch,
+      },
+      {
+        key: "careerexitflow",
+        label: "Career & Exit approval flow — 3 steps",
+        icon: GitBranch,
+      },
     ],
   },
   // {

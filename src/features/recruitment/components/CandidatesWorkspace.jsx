@@ -70,6 +70,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { SOURCE_MASTER_SEED } from "@/features/recruitment/data/recruitment-data";
 import { useMasterNames } from "@/components/common/CrudSection";
@@ -108,6 +110,9 @@ const days = (n) => `${n} days`;
 export function CandidatesWorkspace({ lockedJobId } = {}) {
   const { loading, error } = useJobPostings();
   const candidates = useLoadCandidates();
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.candidates, "Edit");
+  const canInterview = canOn(RECRUITMENT_SCREENS.interviews, "Edit");
   // Scoped to the entity in view (applicants of every entity were listed and could be shortlisted by any entity).
   const jobs = useScopedJobPosts();
   const all = useScopedApplicants();
@@ -187,7 +192,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
         <JobHeader
           job={job}
           total={all.filter((a) => a.jobId === jobId).length}
-          onAdd={() => setAddOpen(true)}
+          onAdd={canEdit ? () => setAddOpen(true) : undefined}
         />
       ) : (
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -199,9 +204,11 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               interviews and record the results here.
             </p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
-            <Plus className="h-4 w-4" /> Add applicant
-          </Button>
+          {canEdit && (
+            <Button size="sm" variant="outline" onClick={() => setAddOpen(true)}>
+              <Plus className="h-4 w-4" /> Add applicant
+            </Button>
+          )}
         </div>
       )}
       <Card className="shadow-card">
@@ -233,7 +240,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
               className="h-7 border-0 bg-transparent p-0 shadow-none focus-visible:ring-0"
             />
           </div>
-          {SHOW_ATS && (
+          {SHOW_ATS && canEdit && (
             <>
               <div className="space-y-1">
                 <Label className="text-xs">ATS cut-off</Label>
@@ -473,7 +480,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                         <EvaluationsButton applicant={a} className="h-7 text-xs" />
                         <OfferButton applicant={a} className="h-7 text-xs" />
                         {/* What a candidate submitted through the apply link is theirs; HR edits only its own entries. */}
-                        {!selfApplied(a) && (
+                        {canEdit && !selfApplied(a) && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -484,7 +491,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                         )}
-                        {a.stage === "Applied" && (
+                        {canEdit && a.stage === "Applied" && (
                           <Button
                             size="sm"
                             className="bg-gradient-emerald h-7 text-xs text-white"
@@ -493,7 +500,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                             <UserCheck className="h-3.5 w-3.5" /> CV screening
                           </Button>
                         )}
-                        {a.api && a.stage === "Interviewing" && openInterview(a) && (
+                        {canInterview && a.api && a.stage === "Interviewing" && openInterview(a) && (
                           <Button
                             size="sm"
                             className="bg-gradient-emerald h-7 text-xs text-white"
@@ -502,7 +509,7 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                             <ClipboardCheck className="h-3.5 w-3.5" /> Evaluate
                           </Button>
                         )}
-                        {(a.stage === "Shortlisted" || a.stage === "Interviewing") && (
+                        {canInterview && (a.stage === "Shortlisted" || a.stage === "Interviewing") && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -518,9 +525,10 @@ export function CandidatesWorkspace({ lockedJobId } = {}) {
                           </Button>
                         )}
                         {/* While an interview is open, Evaluate decides it (with its own Reject). */}
-                        {(a.stage === "Applied" ||
-                          a.stage === "Shortlisted" ||
-                          (a.api && a.stage === "Interviewing" && !openInterview(a))) && (
+                        {canEdit &&
+                          (a.stage === "Applied" ||
+                            a.stage === "Shortlisted" ||
+                            (a.api && a.stage === "Interviewing" && !openInterview(a))) && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -637,15 +645,17 @@ function JobHeader({ job, total, onAdd }) {
           >
             <Link2 className="h-4 w-4" /> Copy apply link
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={onAdd}
-            disabled={st !== "Open"}
-            title={st !== "Open" ? "Only open job posts accept new applicants" : ""}
-          >
-            <Plus className="h-4 w-4" /> Add applicant
-          </Button>
+          {onAdd && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onAdd}
+              disabled={st !== "Open"}
+              title={st !== "Open" ? "Only open job posts accept new applicants" : ""}
+            >
+              <Plus className="h-4 w-4" /> Add applicant
+            </Button>
+          )}
         </CardContent>
       </Card>
     </div>

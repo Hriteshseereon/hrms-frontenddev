@@ -87,6 +87,18 @@ const sidebarScreen = (moduleKey, moduleName, screenKey, screenName, section, su
   ],
 });
 
+/**
+ * Screen codes of the Recruitment page's tabs. They are the codes the backend seeds (rbac/seed_data.py), so the
+ * grants the built-in Recruiter / HR Manager roles already hold apply to these tabs.
+ */
+export const RECRUITMENT_SCREENS = {
+  pipeline: "recruitment.pipeline.recruitment-pipeline",
+  postings: "recruitment.pipeline.job-postings",
+  candidates: "recruitment.candidates.candidate-list",
+  interviews: "recruitment.candidates.interviews",
+  offers: "recruitment.candidates.offers",
+};
+
 /*
  * RBAC_MODULES is the single catalog behind the role permission screen. Grants for the signed-in user come from the
  * login / GET /me payload (assigned_modules + permissions); pages never hard-code roles for these actions.
@@ -190,7 +202,35 @@ export const RBAC_MODULES = [
       ],
     },
   ],
-}, 
+},
+  // One screen per tab of the Recruitment page (RecruitmentLayout.jsx); Interviews are run from the Candidates tab.
+  // Only View / Edit / Delete: the server allows any recruitment change to a role holding Edit.
+  {
+    key: "recruitment",
+    route: "/org/recruitment",
+    name: "Recruitment",
+    sidebarLabel: "Recruitment",
+    section: "People",
+    submodules: [
+      {
+        key: "pipeline",
+        name: "Hiring Pipeline",
+        screens: [
+          { key: "recruitment-pipeline", name: "Pipeline board", actions: ["View", "Edit"] },
+          { key: "job-postings", name: "Job posts", actions: ["View", "Edit", "Delete"] },
+        ],
+      },
+      {
+        key: "candidates",
+        name: "Candidates",
+        screens: [
+          { key: "candidate-list", name: "Candidates applied", actions: ["View", "Edit"] },
+          { key: "interviews", name: "Interviews & Assessment", actions: ["View", "Edit"] },
+          { key: "offers", name: "Offers & Onboarding", actions: ["View", "Edit"] },
+        ],
+      },
+    ],
+  },
  {
     key: "attendance",
     route: "/org/attendance",
@@ -253,7 +293,7 @@ export const RBAC_MODULES = [
     },
   ],
 },
-  sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
+  sidebarScreen("payroll", "Reimbursement Requests", "reimbursements", "Reimbursement Requests", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims/requests"),
   // Reimbursement module: one screen per tab of the Reimbursement page, so roles can grant each tab separately.
   {
     key: "reimbursement",
@@ -264,7 +304,7 @@ export const RBAC_MODULES = [
         key: "reimbursement",
         name: "Reimbursement",
         screens: [
-          { key: "reimbursement-claims", name: "Reimbursement Claims", actions: ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"] },
+          { key: "reimbursement-claims", name: "Reimbursement Claims", route: "/org/claims/requests", actions: ["Create", "View", "Edit", "Delete", "Approve", "Reject", "Export"] },
           { key: "reimbursement-employee-insurance", name: "Employee Insurance", actions: ["Create", "View", "Edit", "Approve", "Export"] },
           { key: "reimbursement-expenditure", name: "Expenditure", actions: ["Create", "View", "Edit", "Delete", "Export"] },
         ],

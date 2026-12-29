@@ -20,6 +20,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { inr } from "@/lib/store";
 import { useCurrentUser } from "@/features/auth/data/auth-session";
 import { useActiveOrgId, useOrgs } from "@/features/organization/data/group-data";
@@ -52,8 +54,12 @@ import {
 /** The button of an online candidate who can be offered, or already has an offer. */
 export function OfferButton({ applicant, className }) {
   const [open, setOpen] = useState(false);
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.offers, "Edit");
+  if (!canOn(RECRUITMENT_SCREENS.offers, "View")) return null;
   if (!applicant.api || !(applicant.stage === "Finalised" || hasOffer(applicant))) return null;
   const create = applicant.stage === "Finalised";
+  if (create && !canEdit) return null;
   return (
     <>
       <Button
@@ -65,7 +71,7 @@ export function OfferButton({ applicant, className }) {
         <FileSignature className="h-4 w-4" /> {create ? "Create offer letter" : "Offer & details"}
       </Button>
       {/* Mounted again after the dialog closes, so a check made there shows at once. */}
-      {applicant.stage === "Onboarding" && !open && (
+      {canEdit && applicant.stage === "Onboarding" && !open && (
         <OnboardWhenVerified applicant={applicant} className={className} />
       )}
       {open && <OfferDialog applicant={applicant} onClose={() => setOpen(false)} />}
@@ -436,6 +442,8 @@ function Rows({ rows }) {
 function OfferSummary({ a, offer: o, onChange, onRevise }) {
   const me = useCurrentUser();
   const [busy, run] = useAction();
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.offers, "Edit");
   const open = (key, name) => run(() => openOfferFile(a.id, key, name));
   const waiting = o.status === "sent";
   const revisable = waiting || o.status === "declined";
@@ -483,12 +491,12 @@ function OfferSummary({ a, offer: o, onChange, onRevise }) {
         >
           <Download className="h-4 w-4" /> Offer letter
         </Button>
-        {linkUseful && (
+        {canEdit && linkUseful && (
           <Button size="sm" variant="outline" disabled={busy} onClick={resend}>
             <RefreshCw className="h-4 w-4" /> Resend link
           </Button>
         )}
-        {revisable && (
+        {canEdit && revisable && (
           <Button size="sm" variant="outline" onClick={onRevise}>
             <FileSignature className="h-4 w-4" />{" "}
             {waiting ? "Change the offer" : "Make a new offer"}
@@ -497,7 +505,7 @@ function OfferSummary({ a, offer: o, onChange, onRevise }) {
       </div>
 
       {!revisable && <Details a={a} offer={o} open={open} busy={busy} onChange={onChange} />}
-      {o.status === "verified" && (
+      {canEdit && o.status === "verified" && (
         <DialogFooter>
           <OnboardButton applicant={a} />
         </DialogFooter>
@@ -522,7 +530,8 @@ function Details({ a, offer: o, open, busy, onChange }) {
   const [note, setNote] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [saving, run] = useAction();
-  const checking = o.status === "submitted";
+  const canOn = useCanScreen();
+  const checking = o.status === "submitted" && canOn(RECRUITMENT_SCREENS.offers, "Edit");
   const review = async (action, done) => {
     const saved = await run(
       () => reviewOfferDetails(a.id, { action, note, rejected, sendEmail }, me.name),

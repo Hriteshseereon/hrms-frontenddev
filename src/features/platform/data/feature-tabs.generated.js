@@ -255,16 +255,6 @@ export const SCREEN_TABS = {
       "label": "Month"
     }
   ],
-  "/org/claims": [
-    {
-      "value": "claims",
-      "label": "Reimbursement Claims"
-    },
-    {
-      "value": "insurance",
-      "label": "Employee Insurance"
-    }
-  ],
   "/org/compliance": [
     {
       "value": "overview",

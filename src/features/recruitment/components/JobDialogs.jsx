@@ -424,9 +424,11 @@ export function ViewJobDialog({ job, onClose, onEdit }) {
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button className="bg-gradient-emerald text-white" onClick={onEdit}>
-            <Pencil className="h-4 w-4" /> Edit
-          </Button>
+          {onEdit && (
+            <Button className="bg-gradient-emerald text-white" onClick={onEdit}>
+              <Pencil className="h-4 w-4" /> Edit
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

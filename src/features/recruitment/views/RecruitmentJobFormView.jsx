@@ -15,6 +15,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import Link, { useParams } from "@/lib/router";
+import { Navigate } from "react-router-dom";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { careerLink } from "@/features/recruitment/data/careers_adapter";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -52,6 +55,9 @@ export default function RecruitmentJobFormView() {
   const { jobId } = useParams();
   const { loading, error } = useJobPostings();
   const job = useScopedJobPosts().find((j) => j.id === jobId);
+  const canOn = useCanScreen();
+  if (!canOn(RECRUITMENT_SCREENS.postings, "Edit"))
+    return <Navigate to="/org/recruitment/postings" replace />;
   if (!job)
     return (
       <Card className="shadow-card">

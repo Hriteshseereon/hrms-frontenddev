@@ -5,6 +5,8 @@ import { ArrowRight, ArrowLeft, UserCheck } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { PIPELINE_STAGES } from "@/features/recruitment/data/recruitment-data";
 import {
   moveCandidate,
@@ -28,6 +30,8 @@ const NEXT_ACTION = {
 export function PipelineWorkspace() {
   const candidates = useCandidates();
   const hires = useHires();
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.pipeline, "Edit");
   const [detail, setDetail] = useState(null);
   const applicants = useScopedApplicants();
   const [shortlisting, setShortlisting] = useState(null); // candidate id
@@ -133,7 +137,7 @@ export function PipelineWorkspace() {
                             <Button
                               size="sm"
                               className="bg-gradient-emerald h-7 flex-1 px-2 text-white"
-                              disabled={!NEXT_ACTION[c.stage]}
+                              disabled={!canEdit || !NEXT_ACTION[c.stage]}
                               onClick={() => move(c.id, 1)}
                             >
                               {NEXT_ACTION[c.stage]?.label ?? "Onboarding"}{" "}

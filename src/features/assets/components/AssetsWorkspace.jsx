@@ -73,8 +73,6 @@ import {
   issueStatusTone,
   severityTone,
 } from "@/features/assets/components/AssetPieces";
-import { AssetAssignmentRequests } from "@/features/assets/components/AssetAssignmentRequests";
-import { useAssignmentState } from "@/features/assets/data/useAssignmentState";
 import { useAssetRegister } from "@/features/assets/data/useAssetRegister";
 import { AssignExistingAssetForm } from "@/features/assets/components/AssignAssetFields";
 import { assetRegisterApi } from "@/api/assetAssignmentApi";
@@ -149,8 +147,7 @@ export function AssetsWorkspace() {
   const [returnFor, setReturnFor] = useState(null);
   const [transferFor, setTransferFor] = useState(null);
   const [issueFilter, setIssueFilter] = useState("open");
-  // Server side: the register everyone in the company shares, and who may see the approvals tab (the flow's roles).
-  const assignments = useAssignmentState(apiSession, `${tab}:${newOpen}`);
+  // Server side: the register everyone in the company shares.
   const register = useAssetRegister(apiSession, `${tab}:${newOpen}`);
   const serverAction = async (call, done) => {
     try {
@@ -163,10 +160,7 @@ export function AssetsWorkspace() {
       return false;
     }
   };
-  const activeTab =
-    assignments.canView && tab === "approvals"
-      ? "approvals"
-      : (tabs.pick(tab) ?? (assignments.canView ? "approvals" : ""));
+  const activeTab = tabs.pick(tab) ?? "";
 
   // Assets are organisation-scoped — only show this org's own records.
   const inScope = useScopeMatch();
@@ -256,23 +250,8 @@ export function AssetsWorkspace() {
           )}
           {tabs.has("transfers") && <TabsTrigger value="transfers">Transfers</TabsTrigger>}
           {tabs.has("licenses") && <TabsTrigger value="licenses">Licenses</TabsTrigger>}
-          {assignments.canView && (
-            <TabsTrigger value="approvals">
-              Asset Approvals
-              {assignments.toApprove > 0 && (
-                <Badge variant="outline" className="border-gold/60 text-gold ml-1">
-                  {assignments.toApprove}
-                </Badge>
-              )}
-            </TabsTrigger>
-          )}
         </ScrollTabsList>
 
-        {assignments.canView && (
-          <TabsContent value="approvals" className="pt-4">
-            <AssetAssignmentRequests />
-          </TabsContent>
-        )}
 
         {/* ---------------- Register ---------------- */}
         <TabsContent value="register" className="pt-4">

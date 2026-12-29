@@ -61,6 +61,8 @@ export const CATALOG_MODULES = [
     name: "Employee Management",
     description: "Employee directory, records, movements, people cases and team view.",
     screens: [
+      { route: "/org/employees/resignations", name: "Resignation Requests" },
+      { route: "/org/employees/full-and-final", name: "Full & Final Settlements" },
       { route: "/org/employees", name: "Employees" },
       { route: "/org/team", name: "My Team" },
       { route: "/emp/movements", name: "My movements" },
@@ -157,6 +159,7 @@ export const CATALOG_MODULES = [
     description: "Claims, insurance and expenditure booking.",
     screens: [
       { route: "/org/claims", name: "Claims & Insurance" },
+      { route: "/org/claims/requests", name: "Reimbursement Requests" },
       { route: "/org/expenditure", name: "Expenditure Booking" },
       { route: "/emp/reimbursements", name: "My claims" },
     ],
@@ -204,6 +207,7 @@ export const CATALOG_MODULES = [
     description: "Asset register, issuance, requests, transfers and group rollup.",
     screens: [
       { route: "/org/assets", name: "Asset Lifecycle" },
+      { route: "/org/assets/assignments", name: "Assignment Requests" },
       { route: "/org/asset-rollup", name: "Group Asset Rollup" },
       { route: "/emp/assets", name: "My assets" },
     ],

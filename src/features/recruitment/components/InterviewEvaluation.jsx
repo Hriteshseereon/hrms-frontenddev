@@ -1,6 +1,8 @@
 // Step 3 · Evaluating an interview of a candidate who applied online: scores per assessment parameter of the round,
 // feedback, and Pass (optionally scheduling the next round) / Hold / Reject. Also the date, place and interviewer fields
 // shared with the schedule dialog.
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { useEffect, useState } from "react";
 import { BarChart3, ChevronDown, ChevronRight, ClipboardCheck, MapPin, Video } from "lucide-react";
 import { toast } from "sonner";
@@ -590,6 +592,8 @@ function EvaluationsDialog({ applicant, onClose }) {
 /** "Evaluations" button of a candidate who has had interviews, with the window it opens. */
 export function EvaluationsButton({ applicant, className }) {
   const [open, setOpen] = useState(false);
+  const canOn = useCanScreen();
+  if (!canOn(RECRUITMENT_SCREENS.interviews, "View")) return null;
   if (!applicant.api || !applicant.interviews.length) return null;
   return (
     // The window's clicks must not reach a clickable table row behind it.
