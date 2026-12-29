@@ -64,6 +64,7 @@ export const MASTER_DATA_TAB_BY_SCREEN = {
   "reimbursement-flow": "reimbursementflow",
   "asset-master": "assetmaster",
   "asset-flow": "assetflow",
+  "tour-flow": "tourflow",
   "career-exit-flow": "careerexitflow",
   "termination-types": "termination",
   "warning-types": "warning",
@@ -158,6 +159,9 @@ export const RBAC_MODULES = [
       { key: "assets", name: "Assets", screens: [
         { key: "asset-master", name: "Asset Master", actions: ["Create", "View", "Edit", "Delete","Print"] },
         { key: "asset-flow", name: "Asset Assign Approval Flow — 3 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
+      ] },
+      { key: "tours", name: "Tours & Travel", screens: [
+        { key: "tour-flow", name: "Tour Approval Flow — 2 Steps", actions: ["View", "Create", "Edit", "Approve", "Reject"] },
       ] },
       { key: "exit-cases-grievance", name: "Exit, Cases & Grievance", screens: [
         { key: "termination-types", name: "Termination Types", actions: ["Create", "View", "Edit", "Delete","Export","Print"] },
@@ -254,6 +258,7 @@ export const RBAC_MODULES = [
   ],
 },
   sidebarScreen("payroll", "Claims & Insurance", "reimbursements", "Claims & Insurance", "Payroll & Finance", "claims", ["Create", "View", "Edit", "Approve", "Reject", "Export"], "/org/claims"),
+  sidebarScreen("expense", "Expenses", "expense-register", "Expenses", "Payroll & Finance", "expenses", ["View", "Export"], "/org/expenses"),
   // Reimbursement module: one screen per tab of the Reimbursement page, so roles can grant each tab separately.
   {
     key: "reimbursement",

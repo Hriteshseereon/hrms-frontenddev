@@ -15,7 +15,7 @@
     "/emp/tax",
     "/emp/loans"
   ],
-  "expense": ["/org/claims", "/org/expenditure", "/emp/reimbursements"],
+  "expense": ["/org/expenses", "/org/claims", "/org/expenditure", "/emp/reimbursements"],
   "performance": ["/org/performance", "/org/goals", "/emp/goals", "/emp/appraisals", "/emp/reviews", "/emp/growth-reimbursements"],
   "recruitment": ["/org/recruitment", "/emp/referrals"],
   "learning": ["/org/training", "/emp/training"],

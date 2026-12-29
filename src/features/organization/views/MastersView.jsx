@@ -106,6 +106,7 @@ import { RegularisationFlowTab } from "@/features/attendance/components/Regulari
 import { AssetAssignFlowTab } from "@/features/assets/components/AssetAssignFlowTab";
 import { CareerExitFlowTab } from "@/features/exit/components/CareerExitFlowTab";
 import { ReimbursementFlowTab } from "@/features/finance/components/ReimbursementFlowTab";
+import { TourFlowTab } from "@/features/travel/components/TourFlowTab";
 // import { Infrastructure } from "@/features/organization/components/InfrastructureWorkspace";
 
 import { GroupsWorkspace } from "@/features/organization/components/GroupsWorkspace";
@@ -1976,6 +1977,16 @@ const GROUPS = [
     ],
   },
   {
+    group: "Tours & Travel",
+    items: [
+      {
+        key: "tourflow",
+        label: "Tour approval flow — 2 steps",
+        icon: GitBranch,
+      },
+    ],
+  },
+  {
     group: "Exit, cases & grievance",
     items: [
       // { key: "fnf", label: "Exit, gratuity & F&F configuration", icon: UserX },
@@ -2518,6 +2529,7 @@ function Masters() {
 
           {tab === "assetflow" && <AssetAssignFlowTab />}
           {tab === "reimbursementflow" && <ReimbursementFlowTab />}
+          {tab === "tourflow" && <TourFlowTab />}
 
           {tab === "careerexitflow" && <CareerExitFlowTab />}
 
