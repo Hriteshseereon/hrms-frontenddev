@@ -2,7 +2,9 @@
 // employee's request list and the approver queue (manager / HR). The request form is RegularisationDialog.
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, ClipboardCheck, Loader2, Plus } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useSearchParams } from "@/lib/router";
 import { attendanceApi } from "@/api/attendanceApi";
 import { StepDot, STEP_STATE } from "@/components/common/ApprovalSteps";
 import { ClockTimePicker } from "@/components/common/ClockTimePicker";
@@ -10,13 +12,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   approvalSteps,
   clockLabel,
   dayLabel,
   durationLabel,
+  endsNextDay,
+  toHHMM,
   workedMinutes,
 } from "@/features/attendance/data/regularisation";
+import { isAdminRole } from "@/features/auth/data/module-access";
+import { useDisplayRole, useSessionStore } from "@/features/auth/data/session-store";
 import { cn } from "@/lib/utils";
 
 /** `{detail:[{loc,msg}]}` → `{ fields: {name: msg}, general }`. */
@@ -60,10 +67,89 @@ function StatusBadge({ status }) {
   );
 }
 
+/** The times HR approves a request with: what HR entered so far, else what the employee asked for. */
+function finalTimes(r, edited = {}) {
+  const recordedIn = toHHMM(r.recorded_in_time);
+  const inTime = edited.inTime ?? (toHHMM(r.requested_in_time) || recordedIn);
+  const outTime = edited.outTime ?? toHHMM(r.requested_out_time);
+  const nextDay = edited.nextDay ?? r.next_day;
+  // no in time asked for: the punch keeps the exact time it was made at, unless HR changes it
+  const ownIn = !r.requested_in_time && inTime === recordedIn;
+  const changes = {
+    ...(inTime !== (toHHMM(r.requested_in_time) || recordedIn) ? { approved_in_time: inTime } : {}),
+    ...(outTime !== toHHMM(r.requested_out_time) ? { approved_out_time: outTime } : {}),
+    ...(nextDay !== r.next_day ? { approved_next_day: nextDay } : {}),
+  };
+  return {
+    inTime,
+    outTime,
+    nextDay,
+    changes,
+    changed: Object.keys(changes).length > 0,
+    worked: workedMinutes(inTime, outTime, nextDay, ownIn),
+  };
+}
+
+/** HR sets the punch in / punch out of the requested date before approving. */
+function HrTimes({ r, edited, onEdit }) {
+  const { inTime, outTime, nextDay, worked } = finalTimes(r, edited);
+  const setTimes = (nextIn, nextOut) =>
+    onEdit({ inTime: nextIn, outTime: nextOut, nextDay: endsNextDay(nextIn, nextOut) });
+  return (
+    <div className="border-border space-y-2 rounded-lg border p-3">
+      <div className="text-xs font-medium">Attendance to save for {dayLabel(r.date)}</div>
+      {r.recorded_in_time && (
+        <div className="text-muted-foreground text-xs">
+          Recorded now: {clockLabel(r.recorded_in_time)} → {clockLabel(r.recorded_out_time) || "no punch out"}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <ClockTimePicker
+          size="sm"
+          label="Punch in"
+          placeholder="Punch in"
+          value={inTime}
+          start="09:00"
+          onChange={(v) => setTimes(v, outTime)}
+        />
+        <ArrowRight className="text-muted-foreground h-3.5 w-3.5" />
+        <ClockTimePicker
+          size="sm"
+          label="Punch out"
+          placeholder="Punch out"
+          value={outTime}
+          start="18:00"
+          invalid={worked == null}
+          onChange={(v) => setTimes(inTime, v)}
+        />
+        <label className="text-muted-foreground flex cursor-pointer items-center gap-2 text-xs">
+          <Switch checked={nextDay} onCheckedChange={(v) => onEdit({ nextDay: v })} /> Next day
+        </label>
+        <span className="text-xs font-semibold tabular-nums">{durationLabel(worked)}</span>
+      </div>
+      {worked == null && (
+        <p className="text-destructive text-xs">
+          {nextDay
+            ? "That is more than 24 hours. Check the times, or turn off next day."
+            : "Punch out must be after punch in. Turn on next day for a night shift."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** "9:30 AM → 6:00 PM · 8h 30m". No in time: the request keeps the time the employee punched in at. */
 function RequestTimes({ r }) {
-  const out = r.approved_out_time || r.requested_out_time;
-  const total = durationLabel(workedMinutes(r.requested_in_time, out, r.next_day));
+  const approved = r.status === "APPROVED";
+  const inTime = (approved && r.approved_in_time) || r.requested_in_time;
+  const out = (approved && r.approved_out_time) || r.requested_out_time;
+  const nextDay = approved ? (r.approved_next_day ?? r.next_day) : r.next_day;
+  const total = durationLabel(workedMinutes(inTime, out, nextDay));
+  const changed =
+    approved &&
+    (toHHMM(inTime) !== toHHMM(r.requested_in_time) ||
+      toHHMM(out) !== toHHMM(r.requested_out_time) ||
+      nextDay !== r.next_day);
   const time = (label, value, note) => (
     <div>
       <div className="text-muted-foreground text-[11px]">{label}</div>
@@ -74,17 +160,42 @@ function RequestTimes({ r }) {
     </div>
   );
   return (
-    <div className="bg-muted/50 flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-2">
-      {time("Punch in", clockLabel(r.requested_in_time) || "Not changed")}
-      <ArrowRight className="text-muted-foreground h-3.5 w-3.5" />
-      {time(
-        r.approved_out_time && r.approved_out_time !== r.requested_out_time ? "Punch out (approved)" : "Punch out",
-        clockLabel(out),
-        r.next_day && "next day",
+    <div className="space-y-1">
+      <div className="bg-muted/50 flex w-fit max-w-full flex-wrap items-center gap-x-4 gap-y-1 rounded-lg px-3 py-2">
+        {time(changed ? "Punch in (approved)" : "Punch in", clockLabel(inTime) || "Not changed")}
+        <ArrowRight className="text-muted-foreground h-3.5 w-3.5" />
+        {time(changed ? "Punch out (approved)" : "Punch out", clockLabel(out), nextDay && "next day")}
+        {total && time("Total", total)}
+      </div>
+      {changed && (
+        <p className="text-muted-foreground text-xs">
+          Times changed on approval. Requested: {clockLabel(r.requested_in_time) || "punch in not changed"} →{" "}
+          {clockLabel(r.requested_out_time)}
+          {r.next_day && " next day"}
+        </p>
       )}
-      {total && time("Total", total)}
     </div>
   );
+}
+
+/** The HR the request was given to: the employee's HR partner, else the HR Manager of their branch. */
+const AssignedHr = ({ r }) =>
+  r.assigned_hr ? (
+    <p className="text-muted-foreground text-xs">
+      Assigned HR: <span className="text-foreground font-medium">{r.assigned_hr}</span>
+    </p>
+  ) : null;
+
+/** The pending requests the signed-in user can decide now (the employee's HR, or their manager). */
+export function useRequestsToDecide(enabled = true) {
+  const { data } = useQuery({
+    queryKey: ["attendance-requests", "to-decide"],
+    queryFn: () => attendanceApi.getRegularisationQueue({ status: "pending", page: 1, limit: 50 }),
+    enabled,
+    staleTime: 0,
+    retry: false,
+  });
+  return itemsOf(data).filter((r) => r.can_decide);
 }
 
 const when = (at) =>
@@ -271,6 +382,7 @@ export function MyRegularisationRequests({ refreshKey, onChanged, onNew }) {
             </div>
             <RequestTimes r={r} />
             <p className="text-sm break-words">{r.reason}</p>
+            <AssignedHr r={r} />
             <ApprovalTimeline r={r} />
           </div>
         ))}
@@ -284,6 +396,10 @@ export function MyRegularisationRequests({ refreshKey, onChanged, onNew }) {
  * regularisation approval flow (Master Data); anyone else gets nothing. `can_decide` says which rows are theirs now.
  */
 export function RegularisationApprovals({ isHr = false, onChanged }) {
+  // HR sees only the request itself: no assigned HR and no approval steps (employees, managers and admins do)
+  const role = useSessionStore((s) => s.role);
+  const displayRole = useDisplayRole();
+  const hideSteps = !isAdminRole(role) && (isHr || /\bhr\b|human resource/i.test(String(displayRole ?? "")));
   const [status, setStatus] = useState("pending");
   const [items, setItems] = useState([]);
   const [visible, setVisible] = useState(isHr);
@@ -315,6 +431,13 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
     load();
   }, [load]);
 
+  // the alerts bell and the dashboard open the page at the requests (?view=requests)
+  const wanted = useSearchParams().get("view") === "requests";
+  const shown = visible && !loading;
+  useEffect(() => {
+    if (wanted && shown) document.getElementById("attendance-requests")?.scrollIntoView({ block: "start" });
+  }, [wanted, shown]);
+
   const decide = async (r, action) => {
     const e = edits[r.id] ?? {};
     if (action === "reject" && !e.reason?.trim()) {
@@ -326,7 +449,7 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
       const res = await attendanceApi.decideRegularisation(r.id, {
         action,
         ...(action === "reject" ? { reason: e.reason.trim() } : {}),
-        ...(action === "approve" && r.stage === "HR" && e.outTime ? { approved_out_time: e.outTime } : {}),
+        ...(action === "approve" && r.can_change_times ? finalTimes(r, e).changes : {}),
       });
       toast.success(res?.message || (action === "approve" ? "Approved" : "Rejected"));
       setRejecting(null);
@@ -342,7 +465,7 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
 
   if (!visible) return null;
   return (
-    <Card className="shadow-card overflow-hidden">
+    <Card id="attendance-requests" className="shadow-card scroll-mt-20 overflow-hidden">
       <div className="border-border flex flex-wrap items-center gap-3 border-b p-4">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <ClipboardCheck className="text-muted-foreground h-4 w-4" /> Punch regularisation approvals
@@ -391,7 +514,17 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
             </div>
             <RequestTimes r={r} />
             <p className="text-sm break-words">{r.reason}</p>
-            <ApprovalTimeline r={r} />
+            {!hideSteps && (
+              <>
+                <AssignedHr r={r} />
+                <ApprovalTimeline r={r} />
+              </>
+            )}
+            {hideSteps && r.status === "REJECTED" && (r.hr_decision ?? r.manager_decision)?.reason && (
+              <p className="text-muted-foreground text-xs break-words">
+                Rejected: {(r.hr_decision ?? r.manager_decision).reason}
+              </p>
+            )}
             {r.can_decide &&
               (rejecting === r.id ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -416,19 +549,18 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
                   </Button>
                 </div>
               ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* the last step (HR, or the flow's final approval) may set the out time */}
-                  {r.stage === "HR" && (
-                    <ClockTimePicker
-                      size="sm"
-                      label="Approved out time"
-                      placeholder="Change out time"
-                      value={edits[r.id]?.outTime ?? ""}
-                      start={r.requested_out_time}
-                      onChange={(outTime) => edit(r.id, { outTime })}
-                    />
+                <div className="space-y-3">
+                  {/* HR (or the flow's final approval) may change the times of that date */}
+                  {r.can_change_times && (
+                    <HrTimes r={r} edited={edits[r.id]} onEdit={(patch) => edit(r.id, patch)} />
                   )}
-                  <span className="ml-auto flex gap-2">
+                  {r.approval_only && (
+                    <p className="text-muted-foreground text-xs">
+                      Recorded now: {clockLabel(r.recorded_in_time)} → {clockLabel(r.recorded_out_time)}. Approving does
+                      not change the time. After approving, HR changes it in Attendance → Updated data → Edit.
+                    </p>
+                  )}
+                  <span className="flex justify-end gap-2">
                     <Button
                       size="sm"
                       variant="outline"
@@ -438,8 +570,17 @@ export function RegularisationApprovals({ isHr = false, onChanged }) {
                     >
                       Reject
                     </Button>
-                    <Button size="sm" className="h-8" disabled={busyId === r.id} onClick={() => decide(r, "approve")}>
-                      Approve
+                    <Button
+                      size="sm"
+                      className="h-8"
+                      disabled={
+                        busyId === r.id || (r.can_change_times && finalTimes(r, edits[r.id]).worked == null)
+                      }
+                      onClick={() => decide(r, "approve")}
+                    >
+                      {r.can_change_times && finalTimes(r, edits[r.id]).changed
+                        ? "Approve with changed times"
+                        : "Approve"}
                     </Button>
                   </span>
                 </div>

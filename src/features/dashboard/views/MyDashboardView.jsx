@@ -69,6 +69,8 @@ import {
   FRESH_HOLIDAYS,
   loadEmployeeHolidays,
 } from "@/features/organization/data/employeeHolidayAdapter";
+import { useRequestsToDecide } from "@/features/attendance/components/RegularisationPieces";
+import { dayLabel } from "@/features/attendance/data/regularisation";
 import { useAssignedComplaints } from "@/features/exit/components/AssignedComplaints";
 
 const num = (v) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -1062,6 +1064,7 @@ function EmpDashboard() {
   const holidaysOn = can("/emp/holidays");
   const noticesOn = can("/emp/notices");
   const complaints = useAssignedComplaints(ready && can("/emp/complaints"));
+  const attendanceRequests = useRequestsToDecide(ready && can("/emp/attendance"));
 
   // staleTime 0: a punch made on My Attendance shows as soon as the employee comes back here.
   const today = useQuery({
@@ -1218,6 +1221,27 @@ function EmpDashboard() {
             Your employee profile is not linked yet — ask HR.
           </CardContent>
         </Card>
+      )}
+
+      {attendanceRequests.length > 0 && (
+        <Panel
+          title="Attendance requests for you"
+          subtitle={`${attendanceRequests.length} pending`}
+          to="/emp/attendance?view=requests"
+          action="Review"
+        >
+          <ul className="divide-border -my-2 divide-y">
+            {attendanceRequests.slice(0, 3).map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span className="min-w-0 truncate">
+                  <span className="font-medium">{r.employee_name}</span>
+                  <span className="text-muted-foreground"> · {r.reason}</span>
+                </span>
+                <span className="text-muted-foreground shrink-0 text-xs">{dayLabel(r.date)}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
 
       {complaints.open.length > 0 && (
