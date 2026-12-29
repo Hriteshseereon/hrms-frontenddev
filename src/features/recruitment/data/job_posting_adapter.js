@@ -167,7 +167,12 @@ export function toOptions(value, companyId) {
     locations: (value.locations ?? []).filter(isActive).filter(ofCompany).map(toLocationOption),
   };
 }
-export const branchesOf = (res) => listOf(res, ["items", "results", "branches", "data"]);
+// The API calls a branch's name `name`; `branch_name` is what the recruitment screens read.
+export const branchesOf = (res) =>
+  listOf(res, ["items", "results", "branches", "data"]).map((b) => ({
+    ...b,
+    branch_name: b.name ?? b.branch_name ?? "",
+  }));
 
 /* ------------------------------------ Location ------------------------------------ */
 /** Job Location master row -> option: "Name · City", the city left out when the name already has it. */
@@ -947,7 +952,7 @@ const CAPITAL_FIRST = [
 ];
 const capitalFirst = (v) => v.replace(/^\p{L}/u, (letter) => letter.toUpperCase());
 
-export function toOnboardingPrefill(offer, job, documents, post) {
+export function toOnboardingPrefill(offer, job, documents, post, branches = []) {
   const sent = offer.fields ?? {};
   const previous = offer.previous_employments ?? [];
   const position = new Map(previous.map((p, i) => [`prev${p.index}`, `prev${i + 1}`]));
@@ -990,5 +995,12 @@ export function toOnboardingPrefill(offer, job, documents, post) {
       return [position.has(block) ? `${position.get(block)}_${rest.join("_")}` : key, file];
     }),
   );
-  return { init, files, companyId: job?.company_id ?? "", branchId: job?.branch_id ?? "" };
+  const companyId = job?.company_id ?? "";
+  // The offer may be for another branch than the job post's: its work location is then that branch's name.
+  const offered = branches.find(
+    (b) => b.branch_name === offer.work_location && (!b.company_id || b.company_id === companyId),
+  );
+  // The offered branch: the form shows it and does not let it be changed.
+  init.lockedBranch = Boolean(offered);
+  return { init, files, companyId, branchId: offered?.id ?? job?.branch_id ?? "" };
 }

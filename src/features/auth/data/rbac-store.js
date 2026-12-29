@@ -98,7 +98,7 @@ export const SCREEN_ROUTES = {
   "recruitment-config": "/org/masters",
   insurance: "/org/claims",
   "insurance-claims": "/org/claims",
-  reimbursements: "/org/claims",
+  reimbursements: "/org/claims/requests",
   "attendance-log": "/org/attendance",
   "attendance-report": "/org/attendance",
   "work-hours-overtime": "/org/attendance",

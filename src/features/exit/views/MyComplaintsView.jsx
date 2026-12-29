@@ -16,7 +16,6 @@ import {
   Calendar,
   X,
   History as HistoryIcon,
-  ShieldCheck,
   Building2,
   User,
   Gavel,
@@ -45,10 +44,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { captureFiles } from "@/lib/attachments";
+import { useSearch } from "@/lib/navigation";
 import { useCurrentEmployee } from "@/features/auth/data/emp-session";
+import { useSessionStore } from "@/features/auth/data/session-store";
+import { AssignedComplaints, useAssignedComplaints } from "@/features/exit/components/AssignedComplaints";
 import {
   GRIEVANCE_CATEGORIES,
   ROUTING,
@@ -65,6 +66,18 @@ import { grievanceApi, getErrorMessage } from "@/api/grievanceApi";
 
 export default function MyComplaintsView() {
   const me = useCurrentEmployee();
+  const live = useSessionStore((s) => s.isAuthenticated); // else the demo login, on the local store
+  // HR Managers (and anyone a complaint was forwarded to) also work the complaints given to them here.
+  const { view: wantedView } = useSearch();
+  const [picked, setView] = useState(wantedView === "assigned" ? "assigned" : null);
+  useEffect(() => {
+    if (wantedView === "assigned") setView("assigned");
+  }, [wantedView]);
+  const assigned = useAssignedComplaints(live);
+  const hasAssigned = live && assigned.rows.length > 0;
+  // Until the user picks a list, someone with open complaints to handle starts on those.
+  const view = picked ?? (assigned.open.length > 0 ? "assigned" : "mine");
+  const showAssigned = live && view === "assigned";
   const allGrievances = useGrievances();
   const mockRows = useMemo(() => {
     return (allGrievances || []).filter((g) => g.empId === me?.id);
@@ -114,12 +127,15 @@ export default function MyComplaintsView() {
           setApiRows(res.data);
         }
       }
-    } catch {
-      // Fallback silently to mock store if backend is offline
+    } catch (err) {
+      if (live) {
+        setApiRows([]);
+        toast.error(getErrorMessage(err, "Your complaints could not be loaded."));
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [live]);
 
   useEffect(() => {
     loadMyGrievances();
@@ -127,9 +143,9 @@ export default function MyComplaintsView() {
 
   // Combined rows (prefer live API data, fallback to mock store)
   const rows = useMemo(() => {
-    const list = apiRows !== null ? apiRows : mockRows;
+    const list = apiRows !== null ? apiRows : live ? [] : mockRows;
     return Array.isArray(list) ? list : [];
-  }, [apiRows, mockRows]);
+  }, [apiRows, mockRows, live]);
 
   // Filtered list
   const filteredRows = useMemo(() => {
@@ -201,12 +217,15 @@ export default function MyComplaintsView() {
 
     try {
       await grievanceApi.submitGrievance(payload);
-      toast.success("Grievance submitted successfully. SLA routing assigned.");
+      toast.success("Complaint submitted. Your HR Manager has been notified.");
       setIsRaiseOpen(false);
       resetRaiseForm();
       loadMyGrievances();
     } catch (err) {
-      // Fallback to mock store
+      if (useSessionStore.getState().isAuthenticated) {
+        toast.error(getErrorMessage(err));
+        return;
+      }
       const mockRes = mockRaiseGrievance({
         empId: me?.id || "EMP-001",
         employee: me?.name || "Employee",
@@ -255,6 +274,10 @@ export default function MyComplaintsView() {
       setSelectedId(null);
       loadMyGrievances();
     } catch (err) {
+      if (useSessionStore.getState().isAuthenticated) {
+        toast.error(getErrorMessage(err));
+        return;
+      }
       const mockRes = mockWithdrawGrievance(id, me);
       if (mockRes.ok) {
         toast.success(mockRes.message);
@@ -277,6 +300,10 @@ export default function MyComplaintsView() {
       setSelectedId(null);
       loadMyGrievances();
     } catch (err) {
+      if (useSessionStore.getState().isAuthenticated) {
+        toast.error(getErrorMessage(err));
+        return;
+      }
       const mockRes = mockCloseGrievance(selectedId, me, rating, feedback);
       if (mockRes.ok) {
         toast.success(mockRes.message);
@@ -301,11 +328,15 @@ export default function MyComplaintsView() {
     setSubmittingAction(true);
     try {
       await grievanceApi.appealGrievance(selectedId, { reason: appealReason.trim() });
-      toast.success("Appeal lodged. Case escalated to CHRO with a 15-day resolution SLA.");
+      toast.success("Sent back. The complaint is open again.");
       setShowAppealDialog(false);
       setSelectedId(null);
       loadMyGrievances();
     } catch (err) {
+      if (useSessionStore.getState().isAuthenticated) {
+        toast.error(getErrorMessage(err));
+        return;
+      }
       const mockRes = mockAppealGrievance(selectedId, me, appealReason.trim());
       if (mockRes.ok) {
         toast.success(mockRes.message);
@@ -336,32 +367,37 @@ export default function MyComplaintsView() {
 
   return (
     <div className="space-y-6">
-      {/* 1. Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 p-6 md:p-8 text-white shadow-xl border border-emerald-800/30">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="max-w-2xl space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300 border border-emerald-500/30">
-              <ShieldCheck className="h-3.5 w-3.5" /> Confidential & Time-Bound Redressal
-            </div>
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-              Need Help or Have a Workplace Concern?
-            </h1>
-            <p className="text-slate-300 text-sm leading-relaxed">
-              Every employee has the right to a safe, respectful, and transparent workplace.
-              Submit concerns regarding harassment, salary, manager conduct, or facilities with
-              guaranteed acknowledgment SLAs and confidential committee handling.
-            </p>
-          </div>
-          <Button
-            size="lg"
-            className="bg-gradient-emerald shadow-premium hover:opacity-95 text-white font-semibold shrink-0 gap-2 px-6 h-12"
-            onClick={() => setIsRaiseOpen(true)}
-          >
-            <Plus className="h-5 w-5" /> Raise a Grievance
-          </Button>
-        </div>
+      {/* 1. Raise Complaint */}
+      <div className="flex justify-end">
+        <Button
+          className="bg-gradient-emerald shadow-premium text-white font-semibold gap-2"
+          onClick={() => setIsRaiseOpen(true)}
+        >
+          <Plus className="h-4 w-4" /> Raise Complaint
+        </Button>
       </div>
 
+      {(hasAssigned || showAssigned) && (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Which complaints">
+          {[
+            ["mine", "My complaints"],
+            ["assigned", `Assigned to me (${assigned.open.length} open)`],
+          ].map(([id, label]) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={view === id ? "default" : "outline"}
+              aria-pressed={view === id}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {showAssigned && <AssignedComplaints />}
+
+      {!showAssigned && <>
       {/* 2. Filter & Tab Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Status Tabs */}
@@ -467,7 +503,9 @@ export default function MyComplaintsView() {
                       </td>
                       <td className="p-3.5 text-xs">
                         <div className="font-medium">{r.committee}</div>
-                        <div className="text-muted-foreground text-[11px]">{r.owner || r.owner_name}</div>
+                        <div className="text-muted-foreground text-[11px]">
+                          {live && !r.assignedToId ? "Company admin" : r.owner || r.owner_name}
+                        </div>
                       </td>
                       <td className="p-3.5 text-xs whitespace-nowrap">
                         <div className={cn("font-medium", isBreached && "text-destructive font-semibold flex items-center gap-1")}>
@@ -505,15 +543,17 @@ export default function MyComplaintsView() {
         </div>
       </Card>
 
+      </>}
+
       {/* 4. Raise Grievance Modal */}
       <Dialog open={isRaiseOpen} onOpenChange={setIsRaiseOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg font-bold">
-              <MessageSquareWarning className="h-5 w-5 text-primary" /> Raise a Workplace Grievance
+              <MessageSquareWarning className="h-5 w-5 text-primary" /> Raise a Complaint
             </DialogTitle>
             <DialogDescription>
-              Submit your concern confidentially. It will be routed according to company policy with an acknowledgment SLA.
+              Submit your concern confidentially. It goes to your HR Manager, who is notified.
             </DialogDescription>
           </DialogHeader>
 
@@ -521,7 +561,7 @@ export default function MyComplaintsView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Category */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Category *</Label>
+                <Label className="text-xs font-semibold">Category <span className="text-destructive">*</span></Label>
                 <Select value={category} onValueChange={setCategory}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
@@ -538,7 +578,7 @@ export default function MyComplaintsView() {
 
               {/* Severity */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold">Severity *</Label>
+                <Label className="text-xs font-semibold">Severity <span className="text-destructive">*</span></Label>
                 <Select value={severity} onValueChange={setSeverity}>
                   <SelectTrigger className="h-9 text-xs">
                     <SelectValue />
@@ -569,23 +609,22 @@ export default function MyComplaintsView() {
             {/* SLA Routing Advisory */}
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs space-y-1">
               <div className="font-semibold text-foreground flex items-center gap-1.5">
-                <Info className="h-4 w-4 text-primary" /> Routing & SLA Matrix
+                <Info className="h-4 w-4 text-primary" /> Who handles it
               </div>
               <p className="text-muted-foreground">
-                Assigned to <b className="text-foreground">{selectedRouting.committee}</b> · Acknowledgment within{" "}
-                <b className="text-foreground">{selectedRouting.ackDays} working day(s)</b> · Resolution within{" "}
-                <b className="text-foreground">{selectedRouting.resolveDays} days</b>.
+                Your HR Manager, under <b className="text-foreground">{selectedRouting.committee}</b>. You are notified
+                when it is accepted, forwarded or resolved.
               </p>
               {category === "Harassment (POSH)" && (
                 <p className="text-amber-500 font-medium pt-1">
-                  🛡️ POSH cases strictly route to the Internal Committee (POSH) and are never disclosed to your reporting manager or department head.
+                  POSH cases are seen only by the person handling them and the company admin, never by your reporting manager.
                 </p>
               )}
             </div>
 
             {/* Subject */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Subject *</Label>
+              <Label className="text-xs font-semibold">Subject <span className="text-destructive">*</span></Label>
               <Input
                 value={subject}
                 maxLength={150}
@@ -598,7 +637,7 @@ export default function MyComplaintsView() {
 
             {/* Description */}
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">Detailed Description *</Label>
+              <Label className="text-xs font-semibold">Detailed Description <span className="text-destructive">*</span></Label>
               <Textarea
                 rows={4}
                 value={description}
@@ -669,19 +708,19 @@ export default function MyComplaintsView() {
                 className="bg-gradient-emerald shadow-premium text-white font-medium"
                 disabled={submittingRaise}
               >
-                {submittingRaise ? "Submitting…" : <><Send className="h-4 w-4 mr-1.5" /> Submit Grievance</>}
+                {submittingRaise ? "Submitting…" : <><Send className="h-4 w-4 mr-1.5" /> Submit Complaint</>}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* 5. Detail Sheet (Drawer) */}
-      <Sheet open={!!selectedId} onOpenChange={(o) => !o && setSelectedId(null)}>
-        <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-6 space-y-6">
+      {/* 5. Detail Modal */}
+      <Dialog open={!!selectedId} onOpenChange={(o) => !o && setSelectedId(null)}>
+        <DialogContent aria-describedby={undefined} className="max-h-[92vh] overflow-y-auto p-6 sm:max-w-3xl space-y-6">
           {detailData && (
             <>
-              <SheetHeader className="space-y-2 border-b border-border pb-4">
+              <DialogHeader className="space-y-2 border-b border-border pb-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs font-semibold text-muted-foreground">
                     {detailData.code || detailData.id}
@@ -700,14 +739,16 @@ export default function MyComplaintsView() {
                     )}
                   </div>
                 </div>
-                <SheetTitle className="text-xl font-bold leading-tight">
+                <DialogTitle className="text-xl font-bold leading-tight">
                   {detailData.subject}
-                </SheetTitle>
+                </DialogTitle>
                 <div className="text-xs text-muted-foreground">
                   Raised on {detailData.raisedOn || detailData.raised_on} · Handled by{" "}
-                  <b className="text-foreground">{detailData.committee}</b>
+                  <b className="text-foreground">
+                    {live && !detailData.assignedToId ? "Company admin" : detailData.owner}
+                  </b>
                 </div>
-              </SheetHeader>
+              </DialogHeader>
 
               {/* SLA Deadline Tracker */}
               <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-muted/40 border border-border text-xs">
@@ -742,7 +783,7 @@ export default function MyComplaintsView() {
                     <Gavel className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       <div className="font-semibold text-emerald-950 dark:text-emerald-300">
-                        Resolution Provided by Committee
+                        Resolution: is the issue resolved?
                       </div>
                       <p className="text-xs text-foreground leading-relaxed">
                         {detailData.resolution}
@@ -766,7 +807,7 @@ export default function MyComplaintsView() {
                         className="bg-gradient-emerald text-white text-xs h-8"
                         onClick={() => setShowCloseDialog(true)}
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Accept &amp; Close Case
+                        <CheckCircle2 className="h-3.5 w-3.5 mr-1" /> Yes, resolved
                       </Button>
                       <Button
                         size="sm"
@@ -774,7 +815,7 @@ export default function MyComplaintsView() {
                         className="text-xs h-8 border-destructive/40 text-destructive hover:bg-destructive/10"
                         onClick={() => setShowAppealDialog(true)}
                       >
-                        Appeal to CHRO
+                        No, not resolved
                       </Button>
                     </div>
                   </div>
@@ -811,13 +852,13 @@ export default function MyComplaintsView() {
               {detailData.status === "Appealed" && (
                 <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3.5 text-xs space-y-1">
                   <div className="font-semibold text-destructive flex items-center gap-1.5">
-                    <AlertTriangle className="h-4 w-4 text-destructive" /> Under CHRO Appeal Review
+                    <AlertTriangle className="h-4 w-4 text-destructive" /> Not resolved: under review again
                   </div>
                   <p className="text-muted-foreground">
-                    <b>Reason for appeal:</b> {detailData.appealReason}
+                    <b>Your reason:</b> {detailData.appealReason}
                   </p>
                   <p className="text-xs text-muted-foreground pt-1">
-                    Escalated to the Chief Human Resources Officer with a 15-day resolution SLA.
+                    Sent back to the person handling it, to be resolved again within 15 days.
                   </p>
                 </div>
               )}
@@ -969,8 +1010,8 @@ export default function MyComplaintsView() {
               )}
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {/* 6. Accept & Close CSAT Dialog */}
       <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
@@ -1041,16 +1082,16 @@ export default function MyComplaintsView() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base text-destructive">
-              <AlertTriangle className="h-5 w-5" /> Appeal to CHRO
+              <AlertTriangle className="h-5 w-5" /> Not resolved
             </DialogTitle>
             <DialogDescription className="text-xs">
-              If the committee resolution was unsatisfactory or unfulfilled, you can appeal directly to the company CHRO with a 15-day resolution SLA.
+              The complaint opens again and goes back to the person handling it. The company admin is told too.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 py-2">
             <div className="space-y-1.5">
-              <Label className="text-xs">Reason for Appeal *</Label>
+              <Label className="text-xs">What is still not resolved? <span className="text-destructive">*</span></Label>
               <Textarea
                 rows={4}
                 value={appealReason}
@@ -1072,7 +1113,7 @@ export default function MyComplaintsView() {
               onClick={handleAppeal}
               disabled={submittingAction || !appealReason.trim()}
             >
-              {submittingAction ? "Submitting Appeal…" : "Lodge Appeal"}
+              {submittingAction ? "Sending…" : "Send back"}
             </Button>
           </DialogFooter>
         </DialogContent>

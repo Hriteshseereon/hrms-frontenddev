@@ -152,6 +152,8 @@ export const ORG_NAV_GROUPS = [
     label: "People",
     items: [
       { to: "/org/employees", label: "Employees", icon: Users },
+      { to: "/org/employees/resignations", label: "Resignation Requests", icon: DoorOpen },
+      { to: "/org/employees/full-and-final", label: "Full & Final Settlements", icon: ReceiptText },
       { to: "/org/recruitment", label: "Recruitment", icon: KanbanSquare },
       // { to: "/org/exits", label: "Exit, Retention & F&F", icon: DoorOpen },
       // { to: "/org/grievances", label: "Grievance Redressal", icon: Scale },
@@ -188,6 +190,15 @@ export const ORG_NAV_GROUPS = [
     label: "Payroll & Finance",
     items: [
       { to: "/org/finance", label: "Payroll, Payslips & Loans", icon: DollarSign },
+      {
+        to: "/org/claims/requests",
+        label: "Reimbursement Requests",
+        icon: IndianRupee,
+        screens: [
+          "payroll.claims.reimbursements",
+          "reimbursement.reimbursement.reimbursement-claims",
+        ],
+      },
       { to: "/org/claims", label: "Claims & Insurance", icon: ReceiptText },
       // { to: "/org/expenditure", label: "Expenditure Booking", icon: IndianRupee },
       // { to: "/org/tax", label: "Proof of Investment", icon: FileBadge },
@@ -214,6 +225,7 @@ export const ORG_NAV_GROUPS = [
     label: "Work & Assets",
     items: [
       { to: "/org/assets", label: "Asset Lifecycle", icon: Boxes },
+      { to: "/org/assets/assignments", label: "Assignment Requests", icon: ClipboardCheck },
       // { to: "/helpdesk", label: "Helpdesk", icon: LifeBuoy },
     ],
   },
@@ -303,8 +315,13 @@ export function OrgSidebar({
 
   const pathname = usePathname();
 
+  const matches = (to) => pathname === to || pathname.startsWith(to + "/");
+  // A page under another menu page (/org/claims/requests) highlights only its own, longer entry.
   const isActive = (to) =>
-    pathname === to || pathname.startsWith(to + "/");
+    matches(to) &&
+    !ORG_NAV_GROUPS.some((g) =>
+      g.items.some((i) => i.to.length > to.length && matches(i.to)),
+    );
 
   const [closed, setClosed] = useState({
     "Work & Assets": true,

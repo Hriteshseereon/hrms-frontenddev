@@ -1,5 +1,9 @@
 import Link from "@/lib/router";
 import { usePathname } from "@/lib/router";
+import { Navigate } from "react-router-dom";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
+import { useSessionStore } from "@/features/auth/data/session-store";
 import { KanbanSquare } from "lucide-react";
 import { Tabs, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollTabsList } from "@/components/common/ScrollTabs";
@@ -22,6 +26,9 @@ import { declinedOffer, hasOffer } from "@/features/recruitment/data/job_posting
 
 function RecruitmentLayout({ children }) {
   const pathname = usePathname();
+  const canOn = useCanScreen();
+  // Grants are unknown until login / GET /me answered: do not move the user away before that.
+  const waiting = useSessionStore((s) => s.isAuthenticated && !s.accessLoaded);
   useJobPostings();
   useLoadCandidates();
   // Counts for the entity in scope (they included every entity's openings, applicants and offers).
@@ -32,12 +39,14 @@ function RecruitmentLayout({ children }) {
   const steps = [
     {
       to: "/org/recruitment/postings",
+      screens: [RECRUITMENT_SCREENS.postings],
       label: "Job posts",
       count: postings.length,
       hint: "open",
     },
     {
       to: "/org/recruitment/candidates",
+      screens: [RECRUITMENT_SCREENS.candidates, RECRUITMENT_SCREENS.interviews],
       label: "Candidates applied",
       count: applicants.filter((c) => c.stage === "Applied").length,
       hint: "awaiting screening",
@@ -45,6 +54,7 @@ function RecruitmentLayout({ children }) {
     // Interviews and assessments are run from the Candidates page (its Screening / Interviewing / Shortlisted filters).
     {
       to: "/org/recruitment/offers",
+      screens: [RECRUITMENT_SCREENS.offers],
       label: "Offer → docs verified → welcome",
       count:
         offers.filter((o) => !["Joined", "Declined", "Expired"].includes(o.status)).length +
@@ -55,6 +65,13 @@ function RecruitmentLayout({ children }) {
   ];
   // The open page decides the highlighted tab; sub-pages keep their parent tab highlighted.
   const activeTab = steps.find((s) => pathname.startsWith(s.to))?.to ?? pathname;
+  // A tab is shown when the role has View on one of its screens.
+  const tabs = [
+    { to: "/org/recruitment", screens: [RECRUITMENT_SCREENS.pipeline] },
+    ...steps,
+  ].filter((tab) => tab.screens.some((screen) => canOn(screen, "View")));
+  const allowed = tabs.some((tab) => tab.to === activeTab);
+  if (!allowed && !waiting && tabs.length) return <Navigate to={tabs[0].to} replace />;
   return (
     <div className="space-y-5">
       <div>
@@ -69,22 +86,23 @@ function RecruitmentLayout({ children }) {
       </div>
       <Tabs value={activeTab}>
         <ScrollTabsList>
-          <TabsTrigger value="/org/recruitment" asChild>
-            <Link href="/org/recruitment">Pipeline board</Link>
-          </TabsTrigger>
-          {steps.map((s) => (
+          {tabs.map((s) => (
             <TabsTrigger value={s.to} key={s.to} asChild>
-              <Link href={s.to} title={`${s.count} ${s.hint}`}>
-                {s.label}
-                <span className="bg-primary/10 text-primary rounded-full px-1.5 text-xs">
-                  {s.count}
-                </span>
-              </Link>
+              {s.label ? (
+                <Link href={s.to} title={`${s.count} ${s.hint}`}>
+                  {s.label}
+                  <span className="bg-primary/10 text-primary rounded-full px-1.5 text-xs">
+                    {s.count}
+                  </span>
+                </Link>
+              ) : (
+                <Link href={s.to}>Pipeline board</Link>
+              )}
             </TabsTrigger>
           ))}
         </ScrollTabsList>
       </Tabs>
-      <>{children}</>
+      {allowed || waiting ? children : null}
     </div>
   );
 }

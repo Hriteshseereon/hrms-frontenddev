@@ -21,6 +21,7 @@
     "test:responsive": "playwright test tests/e2e/responsive.spec.js"
   },
   "dependencies": {
+    "@countrystatecity/countries-browser": "^3.0.2",
     "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource-variable/ibm-plex-sans": "^5.3.0",
     "@fontsource-variable/inter": "^5.2.8",
@@ -62,6 +63,7 @@
     "cmdk": "^1.1.1",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
+    "leaflet": "^1.9.4",
     "lucide-react": "^0.575.0",
     "mammoth": "^1.13.1",
     "pdfjs-dist": "^6.5.438",

@@ -74,9 +74,14 @@ const ORG_SCREENS = [
     keywords: ["tax", "form 16", "form 12", "tds", "compliance"],
   },
   {
+    label: "Reimbursement Requests",
+    to: "/org/claims/requests",
+    keywords: ["claim", "reimbursement", "expense"],
+  },
+  {
     label: "Claims & Insurance",
     to: "/org/claims",
-    keywords: ["claim", "reimbursement", "insurance", "expense"],
+    keywords: ["insurance"],
   },
   { label: "Tasks", to: "/org/tasks", keywords: ["task", "assign", "deadline", "rework"] },
   { label: "Goals", to: "/org/goals", keywords: ["goal", "okr", "milestone", "target"] },

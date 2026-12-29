@@ -80,6 +80,8 @@ import { careersPagePath } from "@/features/recruitment/data/careers_adapter";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import Link, { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 
 const POST_STATUSES = ["Open", "On Hold", "Closed"];
 
@@ -120,6 +122,9 @@ const statusTone = (st) =>
 
 export function PostingsWorkspace() {
   const router = useRouter();
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.postings, "Edit");
+  const canDelete = canOn(RECRUITMENT_SCREENS.postings, "Delete");
   const { loading, error } = useJobPostings();
   const rows = useScopedJobPosts();
   const applicants = useApplicants();
@@ -227,9 +232,11 @@ export function PostingsWorkspace() {
             Create an opening, then open its applicants from the row.
           </p>
         </div>
-        <Button className="bg-gradient-emerald shrink-0 text-white" onClick={() => setOpen(true)}>
-          <Plus className="h-4 w-4" /> Create job
-        </Button>
+        {canEdit && (
+          <Button className="bg-gradient-emerald shrink-0 text-white" onClick={() => setOpen(true)}>
+            <Plus className="h-4 w-4" /> Create job
+          </Button>
+        )}
       </div>
 
       <Card className="shadow-card">
@@ -306,14 +313,16 @@ export function PostingsWorkspace() {
                     ) : rows.length === 0 ? (
                       <div className="space-y-3">
                         <Briefcase className="mx-auto h-8 w-8 opacity-40" />
-                        <div>No job posts yet — create the first opening.</div>
-                        <Button
-                          size="sm"
-                          className="bg-gradient-emerald text-white"
-                          onClick={() => setOpen(true)}
-                        >
-                          <Plus className="h-4 w-4" /> Create job
-                        </Button>
+                        <div>No job posts yet{canEdit && " — create the first opening"}.</div>
+                        {canEdit && (
+                          <Button
+                            size="sm"
+                            className="bg-gradient-emerald text-white"
+                            onClick={() => setOpen(true)}
+                          >
+                            <Plus className="h-4 w-4" /> Create job
+                          </Button>
+                        )}
                       </div>
                     ) : (
                       "No job posts match this filter."
@@ -389,7 +398,7 @@ export function PostingsWorkspace() {
                     <td className="p-3">
                       <Select
                         value={st}
-                        disabled={busyId === p.id}
+                        disabled={!canEdit || busyId === p.id}
                         onValueChange={(v) => setStatusOf(p, v)}
                       >
                         <SelectTrigger className={cn("h-7 w-[100px] text-xs", statusTone(st))}>
@@ -415,15 +424,17 @@ export function PostingsWorkspace() {
                             <Users className="h-3.5 w-3.5" /> View applicants
                           </Link>
                         </Button>
-                        <IconButton
-                          asChild
-                          label={`Application form of ${p.code}`}
-                          title="Application form"
-                        >
-                          <Link href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}>
-                            <ClipboardList className="h-4 w-4" />
-                          </Link>
-                        </IconButton>
+                        {canEdit && (
+                          <IconButton
+                            asChild
+                            label={`Application form of ${p.code}`}
+                            title="Application form"
+                          >
+                            <Link href={`/org/recruitment/postings/${encodeURIComponent(p.id)}/form`}>
+                              <ClipboardList className="h-4 w-4" />
+                            </Link>
+                          </IconButton>
+                        )}
                         <IconButton
                           label={`View ${p.code}`}
                           title="View"
@@ -431,14 +442,17 @@ export function PostingsWorkspace() {
                         >
                           <Eye className="h-4 w-4" />
                         </IconButton>
-                        <IconButton
-                          label={`Edit ${p.code}`}
-                          title="Edit"
-                          onClick={() => openFull(p, setEditing)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </IconButton>
+                        {canEdit && (
+                          <IconButton
+                            label={`Edit ${p.code}`}
+                            title="Edit"
+                            onClick={() => openFull(p, setEditing)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </IconButton>
+                        )}
                         {st === "Closed" && applied ? (
+                          canEdit && (
                           <IconButton
                             label={`Activate ${p.code}`}
                             title="Activate"
@@ -447,7 +461,9 @@ export function PostingsWorkspace() {
                           >
                             <Power className="h-4 w-4" />
                           </IconButton>
+                          )
                         ) : applied ? (
+                          canEdit && (
                           <IconButton
                             label={`Deactivate ${p.code}`}
                             title="Deactivate"
@@ -456,7 +472,9 @@ export function PostingsWorkspace() {
                           >
                             <PowerOff className="h-4 w-4" />
                           </IconButton>
+                          )
                         ) : (
+                          canDelete && (
                           <IconButton
                             label={`Delete ${p.code}`}
                             title="Delete"
@@ -465,6 +483,7 @@ export function PostingsWorkspace() {
                           >
                             <Trash2 className="h-4 w-4" />
                           </IconButton>
+                          )
                         )}
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -493,15 +512,17 @@ export function PostingsWorkspace() {
                               <Download className="h-4 w-4" /> Download application form
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onSelect={() => {
-                                setJdTarget(p);
-                                jdInput.current?.click();
-                              }}
-                            >
-                              <FileUp className="h-4 w-4" />{" "}
-                              {p.jdFile ? `Replace JD (${p.jdFile})` : "Upload JD"}
-                            </DropdownMenuItem>
+                            {canEdit && (
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setJdTarget(p);
+                                  jdInput.current?.click();
+                                }}
+                              >
+                                <FileUp className="h-4 w-4" />{" "}
+                                {p.jdFile ? `Replace JD (${p.jdFile})` : "Upload JD"}
+                              </DropdownMenuItem>
+                            )}
                             {p.jdFile && (
                               <DropdownMenuItem
                                 onSelect={() =>
@@ -574,10 +595,14 @@ export function PostingsWorkspace() {
         <ViewJobDialog
           job={viewing}
           onClose={() => setViewId(null)}
-          onEdit={() => {
-            setEditing(viewing);
-            setViewId(null);
-          }}
+          onEdit={
+            canEdit
+              ? () => {
+                  setEditing(viewing);
+                  setViewId(null);
+                }
+              : undefined
+          }
         />
       )}
       <ConfirmDeleteDialog

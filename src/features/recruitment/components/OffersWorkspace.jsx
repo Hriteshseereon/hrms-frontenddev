@@ -36,6 +36,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useCanScreen } from "@/features/auth/data/module-access";
+import { RECRUITMENT_SCREENS } from "@/features/auth/data/rbac";
 import { inr } from "@/lib/store";
 import { allUsers, useCurrentUser } from "@/features/auth/data/auth-session";
 import { useActiveOrgId } from "@/features/organization/data/group-data";
@@ -71,6 +73,8 @@ import { computeSalaryBreakup, useSalaryStructures } from "@/features/payroll/da
 
 export function OffersWorkspace() {
   const me = useCurrentUser();
+  const canOn = useCanScreen();
+  const canEdit = canOn(RECRUITMENT_SCREENS.offers, "Edit");
   // Offers of the entity in view only (every entity's offers, documents and temporary passwords were visible).
   const inScope = useOrgScopeFilter();
   const offers = useOffers().filter((o) => inScope(o.orgId));
@@ -122,12 +126,14 @@ export function OffersWorkspace() {
             welcome e-mail with credentials → joined.
           </p>
         </div>
-        <Button
-          className="bg-gradient-emerald shadow-premium text-white"
-          onClick={() => setOpen(true)}
-        >
-          <Plus className="h-4 w-4" /> Create Offer
-        </Button>
+        {canEdit && (
+          <Button
+            className="bg-gradient-emerald shadow-premium text-white"
+            onClick={() => setOpen(true)}
+          >
+            <Plus className="h-4 w-4" /> Create Offer
+          </Button>
+        )}
       </div>
 
       <OnlineOffers />
@@ -226,7 +232,7 @@ export function OffersWorkspace() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <LetterButtons o={o} />
-                  {["Draft", "Sent", "Viewed"].includes(o.status) && (
+                  {canEdit && ["Draft", "Sent", "Viewed"].includes(o.status) && (
                     <Button
                       size="sm"
                       className="bg-gradient-emerald text-white"
@@ -236,7 +242,7 @@ export function OffersWorkspace() {
                       {o.status === "Draft" ? "Send offer e-mail" : "Send reminder"}
                     </Button>
                   )}
-                  {o.status === "Docs Submitted" && (
+                  {canEdit && o.status === "Docs Submitted" && (
                     <Button
                       size="sm"
                       className="bg-gradient-emerald text-white"
@@ -245,7 +251,7 @@ export function OffersWorkspace() {
                       <ShieldCheck className="h-4 w-4" /> Mark all verified
                     </Button>
                   )}
-                  {o.status === "Verified" && (
+                  {canEdit && o.status === "Verified" && (
                     <div className="flex flex-wrap items-center gap-2">
                       <Select value={managerId} onValueChange={setManagerId}>
                         <SelectTrigger className="h-9 w-full sm:w-[240px]">
@@ -285,7 +291,7 @@ export function OffersWorkspace() {
                       </Button>
                     </div>
                   )}
-                  {o.status === "Welcome Sent" && (
+                  {canEdit && o.status === "Welcome Sent" && (
                     <Button
                       size="sm"
                       className="bg-gradient-emerald text-white"
@@ -348,7 +354,7 @@ export function OffersWorkspace() {
                               {u.status}
                             </Badge>
                           )}
-                          {u && o.status === "Docs Submitted" && u.status !== "Verified" && (
+                          {canEdit && u && o.status === "Docs Submitted" && u.status !== "Verified" && (
                             <>
                               <Button
                                 size="sm"

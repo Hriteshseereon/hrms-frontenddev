@@ -13,20 +13,59 @@ export const getErrorMessage = (error, defaultMsg = "An unexpected error occurre
   return error.response?.data?.message || error.response?.data?.title || error.message || defaultMsg;
 };
 
+const when = (iso) =>
+  iso
+    ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })
+    : "";
+
+/** An API grievance (snake_case) with the field names the complaint screens read. */
+const toView = (g) =>
+  g && {
+    ...g,
+    employee: g.display_name,
+    empId: g.employee_id,
+    dept: g.department,
+    anonymous: g.is_anonymous,
+    owner: g.owner_name,
+    assignedToId: g.assigned_to_id,
+    raisedOn: g.raised_on,
+    ackDue: g.ack_due,
+    resolveDue: g.resolve_due,
+    acknowledgedOn: g.acknowledged_on,
+    resolvedOn: g.resolved_on,
+    closedOn: g.closed_on,
+    actionTaken: g.action_taken,
+    employeeRating: g.employee_rating,
+    employeeFeedback: g.employee_feedback,
+    appealReason: g.appeal_reason,
+    attachments: (g.attachments ?? []).map((a) => a.file_url?.split("/").pop() || a.file_name),
+    investigation: (g.notes ?? []).map((n) => ({
+      at: when(n.action_at),
+      by: n.action_by,
+      note: n.note,
+      visibleToEmployee: n.visible_to_employee,
+    })),
+    history: (g.history ?? []).map((h) => ({ at: when(h.action_at), by: h.action_by, action: h.action })),
+  };
+
+/** Every page of a grievance list (the screens filter in the browser). */
+async function allPages(url, params, config) {
+  const items = [];
+  for (let page = 1; ; page += 1) {
+    const { data } = await axios.get(url, { ...config, params: { ...params, page, pageSize: 100 } });
+    const body = data.data || data;
+    items.push(...(body.items ?? []));
+    if (!body.items?.length || items.length >= body.total) return items.map(toView);
+  }
+}
+
 export const grievanceApi = {
   // ==========================================
   // EMPLOYEE SELF-SERVICE ENDPOINTS (/me/grievances)
   // ==========================================
 
   // 1. List My Grievances
-  getMyGrievances: async ({ page = 1, pageSize = 10, status, search } = {}) => {
-    const params = { page, pageSize };
-    if (status && status !== "all") params.status = status;
-    if (search) params.search = search;
-    const { data } = await axios.get("/me/grievances", { params });
-    // Returns APIResponse<PaginatedData<GrievanceItem>>
-    return data.data || data;
-  },
+  getMyGrievances: () => allPages("/me/grievances", {}),
 
   // 2. Submit a New Grievance
   submitGrievance: async (payload) => {
@@ -38,7 +77,7 @@ export const grievanceApi = {
   // 3. View Grievance Detail
   getMyGrievanceDetail: async (id) => {
     const { data } = await axios.get(`/me/grievances/${encodeURIComponent(id)}`);
-    return data.data || data;
+    return toView(data.data || data);
   },
 
   // 4. Withdraw Grievance
@@ -69,25 +108,13 @@ export const grievanceApi = {
   // ==========================================
 
   // 1. Filterable Grievance List
-  getAdminGrievances: async ({
-    page = 1,
-    pageSize = 10,
-    status,
-    severity,
-    category,
-    overdue,
-    search,
-    quiet = false,
-  } = {}) => {
-    const params = { page, pageSize };
-    if (status && status !== "all") params.status = status;
-    if (severity && severity !== "all") params.severity = severity;
-    if (category && category !== "all") params.category = category;
-    if (overdue) params.overdue = true;
-    if (search) params.search = search;
-    const { data } = await axios.get("/grievances", { params, ...(quiet ? { suppressAccessError: true } : {}) });
-    return data.data || data;
-  },
+  // What the signed-in user may handle; `assignedToMe`: only the ones given to them.
+  getAdminGrievances: ({ assignedToMe = false, quiet = false } = {}) =>
+    allPages(
+      "/grievances",
+      assignedToMe ? { assignedToMe: true } : {},
+      quiet ? { suppressAccessError: true } : undefined,
+    ),
 
   // 2. Log Grievance on Behalf of Employee
   logOnBehalf: async (payload) => {
@@ -117,7 +144,7 @@ export const grievanceApi = {
   // 6. Admin Detail View
   getAdminGrievanceDetail: async (id) => {
     const { data } = await axios.get(`/grievances/${encodeURIComponent(id)}`);
-    return data.data || data;
+    return toView(data.data || data);
   },
 
   // 7. Acknowledge Grievance
@@ -126,6 +153,16 @@ export const grievanceApi = {
       ownerName: ownerName || undefined,
       committee: committee || undefined,
     });
+    return data.data || data;
+  },
+
+  // Forward to another authorised person
+  getForwardOptions: async (id) => {
+    const { data } = await axios.get(`/grievances/${encodeURIComponent(id)}/forward-options`);
+    return data.data || data;
+  },
+  forwardGrievance: async (id, { assignedTo, remark }) => {
+    const { data } = await axios.post(`/grievances/${encodeURIComponent(id)}/forward`, { assignedTo, remark });
     return data.data || data;
   },
 

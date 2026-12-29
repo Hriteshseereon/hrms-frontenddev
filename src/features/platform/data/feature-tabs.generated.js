@@ -114,6 +114,7 @@ export const SCREEN_TABS = {
       "label": "Commercials"
     }
   ],
+  "/emp/growth-reimbursements": [],
   "/emp/referrals": [],
   "/emp/reimbursements": [],
   "/emp/reports": [],
@@ -252,16 +253,6 @@ export const SCREEN_TABS = {
     {
       "value": "month",
       "label": "Month"
-    }
-  ],
-  "/org/claims": [
-    {
-      "value": "claims",
-      "label": "Reimbursement Claims"
-    },
-    {
-      "value": "insurance",
-      "label": "Employee Insurance"
     }
   ],
   "/org/compliance": [

@@ -48,6 +48,12 @@ export const PAGES = [
     load: () => import("@/features/performance/views/MyAppraisalsView"),
   },
   {
+    path: "/emp/growth-reimbursements",
+    shell: "emp",
+    title: "Reimbursements",
+    load: () => import("@/features/finance/views/MyReimbursementsView"),
+  },
+  {
     path: "/emp/assets",
     shell: "emp",
     title: "My Assets",
@@ -318,6 +324,12 @@ export const PAGES = [
     load: () => import("@/features/assets/views/AssetsView"),
   },
   {
+    path: "/org/assets/assignments",
+    shell: "org",
+    title: "Assignment Requests",
+    load: () => import("@/features/assets/views/AssetAssignmentsView"),
+  },
+  {
     path: "/org/attendance",
     shell: "org",
     title: "Attendance",
@@ -328,6 +340,12 @@ export const PAGES = [
     shell: "org",
     title: "Claims & Reimbursements",
     load: () => import("@/features/finance/views/ClaimsView"),
+  },
+  {
+    path: "/org/claims/requests",
+    shell: "org",
+    title: "Reimbursement Requests",
+    load: () => import("@/features/finance/views/ReimbursementRequestsView"),
   },
   {
     path: "/org/compliance",
@@ -398,6 +416,18 @@ export const PAGES = [
     shell: "org",
     title: "Employees",
     load: () => import("@/features/employees/views/EmployeesView"),
+  },
+  {
+    path: "/org/employees/full-and-final",
+    shell: "org",
+    title: "Full & Final Settlements",
+    load: () => import("@/features/exit/views/FnfSettlementsView"),
+  },
+  {
+    path: "/org/employees/resignations",
+    shell: "org",
+    title: "Resignation Requests",
+    load: () => import("@/features/exit/views/ResignationRequestsView"),
   },
   {
     path: "/org/exits",
