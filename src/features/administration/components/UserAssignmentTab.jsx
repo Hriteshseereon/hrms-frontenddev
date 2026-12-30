@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ConfirmDeleteDialog } from "@/components/ui/confirm-delete-dialog";
 import { initials } from "@/features/employees/data/employee-directory";
 import { useSessionStore } from "@/features/auth/data/session-store";
 import { useBranchScope } from "@/features/auth/data/module-access";
@@ -73,6 +74,7 @@ export function UserAssignmentTab() {
   const [roles, setRoles] = useState([]);
   const [branches, setBranches] = useState([]);
   const [userSearch, setUserSearch] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState(null);
 
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -186,8 +188,10 @@ export function UserAssignmentTab() {
     }
   };
 
-  const handleRevoke = async (a) => {
-    if (!window.confirm(`Revoke "${a.role_name}" from ${a.employee_name}?`)) return;
+  const confirmRevoke = async () => {
+    const a = revokeTarget;
+    if (!a) return;
+    setRevokeTarget(null); // close at once so the request can't be sent twice
     try {
       await rbacApi.revokeAssignment(a.id);
       setAssignments((prev) => prev.filter((x) => x.id !== a.id));
@@ -303,7 +307,7 @@ export function UserAssignmentTab() {
                         variant="ghost"
                         className="text-muted-foreground hover:text-destructive h-7 w-7"
                         title="Revoke role assignment"
-                        onClick={() => handleRevoke(a)}
+                        onClick={() => setRevokeTarget(a)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -441,6 +445,17 @@ export function UserAssignmentTab() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDeleteDialog
+        open={revokeTarget !== null}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setRevokeTarget(null);
+        }}
+        title="Revoke role?"
+        description={`Are you sure you want to revoke "${revokeTarget?.role_name ?? ""}" from ${revokeTarget?.employee_name ?? ""}?`}
+        confirmLabel="Revoke"
+        onConfirm={confirmRevoke}
+      />
     </div>
   );
 }
