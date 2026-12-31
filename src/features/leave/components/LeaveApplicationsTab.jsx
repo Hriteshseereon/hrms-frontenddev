@@ -18,6 +18,8 @@ import {
 import { toast } from "sonner";
 import { listLeaveApprovals, decideLeaveApproval } from "@/features/leave/data/leaveApprovalAdapter";
 import { LEAVE_FLOW_STEP, useLeaveFlow } from "@/features/leave/data/leave-flow";
+import { LeaveMailFields, mailReady } from "@/features/leave/components/LeaveMailFields";
+import { daysText, fmtRange } from "@/features/leave/components/emp-kit";
 import { exportCsv, exportReportPdf } from "@/lib/export-utils";
 import { useScreenActions } from "@/features/auth/data/module-access";
 import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDetail";
@@ -29,12 +31,9 @@ import { RecordDetailDialog, clickableRow } from "@/components/common/RecordDeta
  * A manager's approval passes the request to the HR Manager ("Approved by Manager, Pending at HR Manager");
  * a manager's rejection ends it and HR never sees it. Which buttons show comes from the server
  * (`actions.can_approve` / `can_reject`), so a person only acts on the step that belongs to them.
- * Which role holds each step is set in Master Data → Leave approval flow; once that flow is saved, a step's
- * buttons show only to its roles (before that, the Approve / Reject grants of the role decide, as they always did).
+ * Which role holds each step is set in Master Data → Leave approval flow. A Reporting Manager or HR Manager step
+ * goes only to the employee's own manager / HR partner, any other role to all its holders.
  */
-
-/** The flow step a row is waiting at: rows of the HR list are at the second step, the others at the first. */
-const stepOf = (row) => (row._level === "hr" ? LEAVE_FLOW_STEP.FINAL_APPROVAL : LEAVE_FLOW_STEP.FIRST_APPROVAL);
 
 const leaveStatusTone = (s) =>
   s === "Approved"
@@ -54,18 +53,17 @@ const errorText = (err, fallback) => {
 
 export function LeaveApplicationsTab() {
   const leaveAccess = useScreenActions("leave.leave.leave-requests");
-  const canApproveLeave = leaveAccess.can("Approve");
-  const canRejectLeave = leaveAccess.can("Reject");
   const canExportLeave = leaveAccess.can("Export");
   const canPrintLeave = leaveAccess.can("Print");
   const flow = useLeaveFlow();
-  // The server says whether the request can be decided now; the flow (or, without one, the role grant) says by whom.
-  const mayApprove = (row) => row.canApprove && flow.can(stepOf(row), canApproveLeave);
-  const mayReject = (row) => row.canReject && flow.can(stepOf(row), canRejectLeave);
+  // The server decides who may act on each request (the approval flow and the employee's manager / HR partner).
+  const mayApprove = (row) => row.canApprove;
+  const mayReject = (row) => row.canReject;
   const [rows, setRows] = useState([]);
   const [loadState, setLoadState] = useState("loading"); // loading | ready | failed
   const [decision, setDecision] = useState(null);
   const [reason, setReason] = useState("");
+  const [mail, setMail] = useState(null); // {subject, body}; null on the reason step
   const [q, setQ] = useState("");
   const [detail, setDetail] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,28 +85,48 @@ export function LeaveApplicationsTab() {
     load();
   }, [load]);
 
+  const closeDecision = () => {
+    setDecision(null);
+    setMail(null);
+  };
+
+  // The mail the employee will get, ready to be edited.
+  const writeMail = () => {
+    const { row, action } = decision;
+    const leave = `${row.leaveType} for ${fmtRange(row.from, row.to)} (${daysText(row.days)})`;
+    const parts =
+      action === "Approved"
+        ? [`I have approved your leave request ${row.id} for ${leave}.`]
+        : [`I regret to inform you that your leave request ${row.id} for ${leave} has been rejected.`];
+    if (reason.trim()) parts.push(`${action === "Approved" ? "Remarks" : "Reason"}: ${reason.trim()}`);
+    setMail({
+      subject: `Leave request ${row.id} ${action.toLowerCase()}`,
+      body: parts.join("\n\n"),
+    });
+  };
+
   const commit = async () => {
     if (!decision) return;
     setSubmitting(true);
     try {
-      const saved = await decideLeaveApproval(decision.row, decision.action, reason);
+      const saved = await decideLeaveApproval(decision.row, decision.action, reason, mail);
       setRows((list) => list.map((r) => (r._apiId === saved._apiId ? saved : r)));
       toast.success(
         decision.action === "Approved"
           ? saved.stage === "hr"
             ? flow.configured
               ? `Leave request ${decision.row.id} approved and sent for ${(flow.labelOf(LEAVE_FLOW_STEP.FINAL_APPROVAL) || "final approval").toLowerCase()}`
-              : `Leave request ${decision.row.id} approved and sent to the HR Manager`
+              : `Leave request ${decision.row.id} approved and sent to the HR partner`
             : `Leave request ${decision.row.id} approved`
           : `Leave request ${decision.row.id} rejected`,
       );
-      setDecision(null);
+      closeDecision();
       setReason("");
     } catch (err) {
       toast.error(errorText(err, "Could not save the decision."));
       // 409 / 404: someone else already decided it — show the real state.
       if ([404, 409].includes(err?.response?.status)) {
-        setDecision(null);
+        closeDecision();
         setReason("");
       }
     } finally {
@@ -395,8 +413,8 @@ export function LeaveApplicationsTab() {
         </div>
       </Card>
 
-      <Dialog open={!!decision} onOpenChange={(o) => !o && !submitting && setDecision(null)}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog open={!!decision} onOpenChange={(o) => !o && !submitting && closeDecision()}>
+        <DialogContent className={mail ? "sm:max-w-xl" : "sm:max-w-md"}>
           <DialogHeader>
             <DialogTitle>
               {decision?.action === "Rejected" ? "Reject" : "Approve"} Leave
@@ -404,9 +422,11 @@ export function LeaveApplicationsTab() {
             <DialogDescription>
               {decision?.row.employee} · {decision?.row.leaveType} · {decision?.row.from} →{" "}
               {decision?.row.to}
+              {mail && ". This mail goes to the employee; you can edit it before it is sent."}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5 py-2">
+          {mail && <LeaveMailFields mail={mail} onChange={setMail} />}
+          <div className={mail ? "hidden" : "space-y-1.5 py-2"}>
             <Label className="text-muted-foreground text-xs font-medium">
               Reason{" "}
               {decision?.action === "Rejected" && <span className="text-destructive">*</span>}
@@ -423,21 +443,31 @@ export function LeaveApplicationsTab() {
             />
           </div>
           <DialogFooter>
-            <Button variant="outline" disabled={submitting} onClick={() => setDecision(null)}>
-              Cancel
+            <Button
+              variant="outline"
+              disabled={submitting}
+              onClick={() => (mail ? setMail(null) : closeDecision())}
+            >
+              {mail ? "Back" : "Cancel"}
             </Button>
             <Button
-              disabled={(decision?.action === "Rejected" && !reason.trim()) || submitting}
+              disabled={
+                (decision?.action === "Rejected" && !reason.trim()) ||
+                (mail && !mailReady(mail)) ||
+                submitting
+              }
               className={
                 decision?.action === "Rejected"
                   ? "bg-destructive text-destructive-foreground"
                   : "bg-gradient-emerald shadow-premium text-white"
               }
-              onClick={commit}
+              onClick={mail ? commit : writeMail}
             >
               {submitting
                 ? "Processing..."
-                : `Confirm ${decision?.action === "Rejected" ? "Rejection" : "Approval"}`}
+                : mail
+                  ? `Send & ${decision?.action === "Rejected" ? "reject" : "approve"}`
+                  : "Next: review mail"}
             </Button>
           </DialogFooter>
         </DialogContent>

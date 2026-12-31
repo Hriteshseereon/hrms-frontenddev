@@ -39,6 +39,7 @@ import {
   isoOf,
   daysText,
 } from "@/features/leave/components/emp-kit";
+import { LeaveMailFields, mailReady } from "@/features/leave/components/LeaveMailFields";
 
 const DAY_PARTS = ["Full day", "First half", "Second half"];
 const MAX_FILES = 10;
@@ -100,6 +101,7 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
   const [previewError, setPreviewError] = useState("");
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [mail, setMail] = useState(null); // {subject, body}; null while filling the form
 
   useEffect(() => {
     let live = true;
@@ -225,8 +227,21 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
     });
   };
 
-  const submit = async () => {
+  // The mail the first approvers will get, written in the employee's words.
+  const writeMail = () => {
     if (!ready) return;
+    setMail({
+      subject: `Leave request: ${leaveType}, ${fmtRange(from, to)}`,
+      body: [
+        `I would like to apply for ${leaveType} for ${fmtRange(from, to)} (${daysText(days)}${half ? `, ${dayPart.toLowerCase()}` : ""}).`,
+        `Reason: ${description.trim()}`,
+        "Kindly review and approve my request.",
+      ].join("\n\n"),
+    });
+  };
+
+  const submit = async () => {
+    if (!ready || !mailReady(mail)) return;
     setSubmitting(true);
     try {
       const result = await applyForLeave(
@@ -243,6 +258,7 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
           handoverNotes,
         },
         files,
+        mail,
       );
       if (result?.clubbing) {
         const ids = result.clubbing.parts
@@ -260,6 +276,26 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
       setSubmitting(false);
     }
   };
+
+  if (mail) {
+    return (
+      <div className="space-y-4">
+        <p className="text-muted-foreground text-sm">
+          This mail goes to your first approver. You can edit it before it is sent.
+        </p>
+        <LeaveMailFields mail={mail} onChange={setMail} />
+        <div className="border-border flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
+          <Button variant="outline" onClick={() => setMail(null)} disabled={submitting}>
+            Back
+          </Button>
+          <Button onClick={submit} disabled={!ready || !mailReady(mail) || submitting}>
+            {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+            {submitting ? "Sending…" : "Send for approval"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -603,9 +639,8 @@ export function ApplyLeaveForm({ types, balances, requests, holidays, steps, onD
         <Button variant="outline" onClick={onCancel} disabled={submitting}>
           Cancel
         </Button>
-        <Button onClick={submit} disabled={!ready || submitting}>
-          {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-          {submitting ? "Sending…" : "Send for approval"}
+        <Button onClick={writeMail} disabled={!ready}>
+          Next: review mail
         </Button>
       </div>
     </div>

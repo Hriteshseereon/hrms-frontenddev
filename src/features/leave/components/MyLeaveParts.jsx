@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { namesText, withdrawLeaveRequest } from "@/features/leave/data/leaveRequestAdapter";
+import { LeaveMailFields, mailReady } from "@/features/leave/components/LeaveMailFields";
 import {
   TONES,
   Panel,
@@ -443,14 +444,35 @@ export function RequestDetail({ r, steps, onClose, onWithdraw }) {
 export function WithdrawDialog({ r, onClose, onDone }) {
   const [remark, setRemark] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mail, setMail] = useState(null); // {subject, body}; null on the remark step
   const approved = r?.status === "Approved";
 
+  const close = () => {
+    setMail(null);
+    onClose();
+  };
+
+  // The mail the approvers will get, ready to be edited.
+  const writeMail = () => {
+    const leave = `${r.leaveType} for ${fmtRange(r.from, r.to)} (${daysText(r.days)})`;
+    setMail({
+      subject: approved ? `Approved leave ${r.id} cancelled` : `Leave request ${r.id} withdrawn`,
+      body: [
+        approved
+          ? `I have cancelled my approved leave ${r.id}, ${leave}.`
+          : `I am withdrawing my leave request ${r.id}, ${leave}.`,
+        `Reason: ${remark.trim()}`,
+        "No further action is needed.",
+      ].join("\n\n"),
+    });
+  };
+
   const confirm = async () => {
-    if (!remark.trim()) return;
+    if (!remark.trim() || !mailReady(mail)) return;
     setBusy(true);
     try {
       // POST /leave-requests/{id}/withdraw — a Pending request, or Approved before its first day.
-      await withdrawLeaveRequest(r._apiId ?? r.id, remark.trim());
+      await withdrawLeaveRequest(r._apiId ?? r.id, remark.trim(), mail);
       toast.success(approved ? `Leave ${r.id} cancelled.` : `Leave request ${r.id} withdrawn.`);
     } catch (err) {
       const msg = errorText(
@@ -462,13 +484,14 @@ export function WithdrawDialog({ r, onClose, onDone }) {
     } finally {
       setBusy(false);
       setRemark("");
+      setMail(null);
       onDone();
     }
   };
 
   return (
-    <Dialog open={!!r} onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={!!r} onOpenChange={(o) => !o && !busy && close()}>
+      <DialogContent className={mail ? "sm:max-w-xl" : "sm:max-w-md"}>
         <DialogHeader>
           <DialogTitle>
             {approved ? "Cancel this approved leave?" : "Withdraw this request?"}
@@ -487,7 +510,15 @@ export function WithdrawDialog({ r, onClose, onDone }) {
               : ""}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-1.5">
+        {mail && (
+          <>
+            <p className="text-muted-foreground text-sm">
+              This mail goes to your approvers. You can edit it before it is sent.
+            </p>
+            <LeaveMailFields mail={mail} onChange={setMail} />
+          </>
+        )}
+        <div className={mail ? "hidden" : "space-y-1.5"}>
           <label className="text-muted-foreground text-xs font-semibold">
             Remark <span className="text-destructive">*</span>
           </label>
@@ -499,17 +530,23 @@ export function WithdrawDialog({ r, onClose, onDone }) {
           />
         </div>
         <DialogFooter className="gap-2">
-          <Button variant="outline" disabled={busy} onClick={onClose}>
-            {approved ? "Keep leave" : "Keep request"}
+          <Button variant="outline" disabled={busy} onClick={() => (mail ? setMail(null) : close())}>
+            {mail ? "Back" : approved ? "Keep leave" : "Keep request"}
           </Button>
-          <Button variant="destructive" disabled={!remark.trim() || busy} onClick={confirm}>
+          <Button
+            variant="destructive"
+            disabled={!remark.trim() || (mail && !mailReady(mail)) || busy}
+            onClick={mail ? confirm : writeMail}
+          >
             {busy
               ? approved
                 ? "Cancelling…"
                 : "Withdrawing…"
-              : approved
-                ? "Cancel leave"
-                : "Withdraw"}
+              : !mail
+                ? "Next: review mail"
+                : approved
+                  ? "Send & cancel leave"
+                  : "Send & withdraw"}
           </Button>
         </DialogFooter>
       </DialogContent>
