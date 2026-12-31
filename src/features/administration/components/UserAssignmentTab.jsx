@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { UserPlus, Check, ShieldCheck, Building2, MapPin, Loader2, Search, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { UserPlus, Check, ChevronDown, ShieldCheck, Building2, MapPin, Loader2, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -49,6 +49,19 @@ function listOf(res) {
 const employeeName = (e) =>
   e.full_name || [e.first_name, e.last_name].filter(Boolean).join(" ") || e.name || e.work_email || e.email || "Employee";
 
+/** Every employee of the company: the API returns at most 100 per page. */
+async function getAllEmployees(company_id) {
+  const first = await getEmployees({ page: 1, limit: 100, company_id });
+  const pages = Math.ceil((first?.total ?? 0) / 100);
+  const rest = await Promise.all(
+    Array.from({ length: Math.max(0, pages - 1) }, (_, i) => getEmployees({ page: i + 2, limit: 100, company_id })),
+  );
+  return [first, ...rest].flatMap(listOf);
+}
+
+const employeeLabel = (e) =>
+  `${employeeName(e)} (${[e.employee_code, e.work_email || e.email].filter(Boolean).join(" · ")})`;
+
 const FIELD_ERROR_KEYS = ["company_id", "employee_id", "role_id", "branch_ids"];
 
 /** 422 → { field: message } using detail[0].loc[1]; other errors → null (shown as a toast). */
@@ -79,6 +92,12 @@ export function UserAssignmentTab() {
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [empId, setEmpId] = useState("");
+  const [chosenEmp, setChosenEmp] = useState(null); // stays listed when a later search no longer returns it
+  const [empQuery, setEmpQuery] = useState("");
+  const [empResults, setEmpResults] = useState(null); // null = not searching, show the default list
+  const [empSearching, setEmpSearching] = useState(false);
+  const [empListOpen, setEmpListOpen] = useState(false);
+  const empSearchId = useRef(0); // only the newest search may set the results
   const [roleId, setRoleId] = useState("");
   const [branchIds, setBranchIds] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
@@ -114,8 +133,8 @@ export function UserAssignmentTab() {
     }
     let alive = true;
     const params = isSuper ? { company_id: companyId } : undefined;
-    getEmployees({ limit: 100, company_id: isSuper ? companyId : "" })
-      .then((res) => alive && setEmployees(listOf(res)))
+    getAllEmployees(isSuper ? companyId : "")
+      .then((list) => alive && setEmployees(list))
       .catch(() => alive && setEmployees([]));
     rbacApi
       .getRoles(params)
@@ -151,7 +170,53 @@ export function UserAssignmentTab() {
     );
   }, [assignments, userSearch]);
 
+  const clearEmpSearch = () => {
+    empSearchId.current += 1;
+    setEmpQuery("");
+    setEmpResults(null);
+    setEmpSearching(false);
+  };
+
+  // A search of one company must not stay listed after switching to another.
+  useEffect(() => {
+    clearEmpSearch();
+    setEmpId("");
+    setChosenEmp(null);
+  }, [companyId]);
+
+  // Searched on the server, so it finds employees beyond the first 100 in the default list.
+  const searchEmployees = async () => {
+    const q = empQuery.trim();
+    if (!q) {
+      clearEmpSearch();
+      return;
+    }
+    const id = (empSearchId.current += 1);
+    setEmpSearching(true);
+    try {
+      const res = await getEmployees({ search: q, limit: 100, company_id: isSuper ? companyId : "" });
+      if (id !== empSearchId.current) return;
+      const found = listOf(res);
+      setEmpResults(found);
+    } catch (err) {
+      if (id === empSearchId.current) toast.error(extractErrorMessage(err));
+    } finally {
+      if (id === empSearchId.current) setEmpSearching(false);
+    }
+  };
+
+  const listed = empResults ?? employees;
+
+  const chooseEmployee = (e) => {
+    setEmpId(String(e.id));
+    setChosenEmp(e);
+    setEmpListOpen(false);
+  };
+
   const resetForm = () => {
+    clearEmpSearch();
+    setEmpListOpen(false);
+    setChosenEmp(null);
     setEmpId("");
     setRoleId("");
     setBranchIds({});
@@ -173,7 +238,7 @@ export function UserAssignmentTab() {
         branch_ids: chosenBranchIds,
         ...(isSuper ? { company_id: companyId } : {}),
       });
-      const who = employees.find((e) => String(e.id) === empId);
+      const who = chosenEmp;
       const what = roles.find((r) => String(r.id) === roleId);
       toast.success(`Assigned "${what?.name ?? "role"}" to ${who ? employeeName(who) : "employee"}`);
       resetForm();
@@ -321,7 +386,14 @@ export function UserAssignmentTab() {
       </Card>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent
+          className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+          onEscapeKeyDown={(e) => {
+            if (!empListOpen) return;
+            e.preventDefault(); // Escape closes the employee list first, not the dialog.
+            setEmpListOpen(false);
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <ShieldCheck className="text-primary h-5 w-5" /> Assign Role to Employee
@@ -350,18 +422,91 @@ export function UserAssignmentTab() {
               <Label className="text-xs font-medium">
                 Employee <span className="text-destructive">*</span>
               </Label>
-              <Select value={empId} onValueChange={setEmpId} disabled={needsCompany}>
-                <SelectTrigger className="text-xs">
-                  <SelectValue placeholder={needsCompany ? "Select a company first" : "Choose an employee..."} />
-                </SelectTrigger>
-                <SelectContent className="max-h-56">
-                  {employees.map((e) => (
-                    <SelectItem key={e.id} value={String(e.id)} className="text-xs">
-                      {employeeName(e)} ({[e.employee_code, e.work_email || e.email].filter(Boolean).join(" · ")})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {/* Drawn inside the dialog (no portal), so the list scrolls and the search box keeps the focus. */}
+              <div
+                className="relative"
+                onBlur={(e) => {
+                  if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setEmpListOpen(false);
+                }}
+              >
+                <button
+                  type="button"
+                  className="border-input bg-background flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-haspopup="listbox"
+                  aria-expanded={empListOpen}
+                  disabled={needsCompany}
+                  onClick={() => setEmpListOpen((v) => !v)}
+                >
+                  <span className={chosenEmp ? "truncate" : "text-muted-foreground truncate"}>
+                    {chosenEmp
+                      ? employeeLabel(chosenEmp)
+                      : needsCompany
+                        ? "Select a company first"
+                        : "Choose an employee..."}
+                  </span>
+                  <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
+                </button>
+
+                {empListOpen && !needsCompany && (
+                  <div className="bg-popover text-popover-foreground absolute top-full right-0 left-0 z-50 mt-1 rounded-md border shadow-md">
+                    <div className="flex gap-2 border-b p-2">
+                      <Input
+                        autoFocus
+                        placeholder="Search by name, code or email..."
+                        aria-label="Search employee"
+                        value={empQuery}
+                        onChange={(e) => {
+                          if (e.target.value) setEmpQuery(e.target.value);
+                          else clearEmpSearch();
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter") return;
+                          e.preventDefault();
+                          searchEmployees();
+                        }}
+                        className="h-8 text-xs"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onMouseDown={(ev) => ev.preventDefault()} // keep focus, or the list closes before the click
+                        onClick={searchEmployees}
+                        disabled={empSearching || !empQuery.trim()}
+                      >
+                        {empSearching ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Search className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        Search
+                      </Button>
+                    </div>
+                    <div role="listbox" aria-label="Employees" className="max-h-52 overflow-y-auto p-1">
+                      {listed.map((e) => (
+                        <button
+                          key={e.id}
+                          type="button"
+                          role="option"
+                          aria-selected={String(e.id) === empId}
+                          className="hover:bg-accent focus:bg-accent flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-xs outline-none"
+                          onMouseDown={(ev) => ev.preventDefault()} // keep focus, or the list closes before the click
+                          onClick={() => chooseEmployee(e)}
+                        >
+                          <span>{employeeLabel(e)}</span>
+                          {String(e.id) === empId && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        </button>
+                      ))}
+                      {listed.length === 0 && (
+                        <p className="text-muted-foreground px-2 py-1.5 text-xs">
+                          {empResults ? "No employee matches your search." : "No employees found."}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
               <FieldError name="employee_id" />
             </div>
 
