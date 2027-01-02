@@ -122,10 +122,14 @@ export async function listLeaveApprovals(params = {}) {
 }
 
 /** POST {manager | hr}/leave-approvals/{id}/approve | /reject, on the step the row belongs to. */
-export async function decideLeaveApproval(row, action, remarks = "") {
+export async function decideLeaveApproval(row, action, remarks = "", mail) {
   const api = row._level === "hr" ? Leave_approval_hr : Leave_approval_manager;
   const id = row._apiId ?? row.id;
-  const payload = { remarks: String(remarks ?? "").trim() };
+  const payload = {
+    remarks: String(remarks ?? "").trim(),
+    email_subject: mail?.subject,
+    email_message: mail?.body,
+  };
   const res = action === "Approved" ? await api.approve(id, payload) : await api.reject(id, payload);
   return fromApproval(unwrap(res), row._level);
 }

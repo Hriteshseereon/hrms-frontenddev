@@ -386,8 +386,12 @@ export async function loadTeamMembers() {
  * The employee withdraws their own Pending request with a remark (Pending -> Cancelled, days go back to the
  * balance). The remark is stored as the request's decision_reason, so managers and HR see it too.
  */
-export async function withdrawLeaveRequest(id, remarks) {
-  const res = await Employee_leaveRequest.withdraw(id, { remarks: clean(remarks) });
+export async function withdrawLeaveRequest(id, remarks, mail) {
+  const res = await Employee_leaveRequest.withdraw(id, {
+    remarks: clean(remarks),
+    email_subject: mail?.subject,
+    email_message: mail?.body,
+  });
   return fromApi(unwrap(res));
 }
 
@@ -464,8 +468,11 @@ export const dayPartToApi = (v) =>
  * POST /leave-requests
  * Sends actual File objects using multipart/form-data.
  */
-export async function applyForLeave(form, files = []) {
+export async function applyForLeave(form, files = [], mail) {
   const fd = new FormData();
+
+  if (mail?.subject) fd.append("email_subject", mail.subject);
+  if (mail?.body) fd.append("email_message", mail.body);
 
   fd.append("leave_type", clean(form.leaveType));
   fd.append("from_date", form.from);
